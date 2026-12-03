@@ -113,7 +113,16 @@ Sessions need a model provider. There are two ways to configure them, and they c
   A provider the server's config declares keeps its server credential (read-only) and can still
   get UI accounts next to it; an account never takes a server-declared provider's id.
 - **Test** sends one cheap request (e.g. the model list) with the key or token, through the
-  provider's route, and shows *ok* or the HTTP status.
+  provider's route, and shows *ok* or the HTTP status. A sign-in's test gets its token as a
+  session does (from the agent daemon's token broker, valid as long as a session asks for), so
+  it can't pass while sessions fail.
+- **Sign-ins stay fresh in the agent daemon.** It holds each sign-in's access token in memory
+  and refreshes it about 15 minutes before it expires (pi's own refresh, under pi's
+  `auth.json` lock); sessions get the cached token. A sign-in's row shows when its token was
+  last refreshed, and *refresh failed* with *Sign-in needs attention: <reason>* while its
+  refresh fails (it retries with a backoff). A session whose requests can't get their
+  credential pins *<provider> sign-in needs attention* with a link here. Sign in again (or run
+  `controlroom-agentd login`) to fix it: the agent daemon picks the new token up at once.
 - **Defaults**: the provider, model and thinking level of new sessions, from the models pi
   offers with what is configured.
 
@@ -452,6 +461,10 @@ journalctl -u controlroom -u controlroom-agent -e
 - To roll the server back: `nixos-rebuild switch --rollback` (or boot the previous generation).
   Daemons are never downgraded: hosts that were already upgraded keep the newer daemon (the
   previous ones stay under `~/.local/share/controlroom/versions/`).
+- **The token broker release**: sessions launched before it still run the previous
+  `controlroom-agentd credential` (their nono profile names its store path), which refreshes per
+  request. Use *⋯ › Restart agent* on each running session after upgrading, so its credential
+  captures go to the broker.
 - The database has no migrations yet: a server version with a different schema refuses to start
   ("delete the database"). Moving to it means removing `controlroom.sqlite` and adding the
   machines again; the daemons and their sessions on the hosts are unaffected.
