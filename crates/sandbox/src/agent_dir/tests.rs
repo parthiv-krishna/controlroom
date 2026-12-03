@@ -272,7 +272,12 @@ fn an_allow_list_leaves_out_every_other_provider() {
         let provider = crate::names::Name::new(refused).unwrap();
         assert!(
             matches!(
-                crate::credential::resolve_credential(&manifest, &provider, 600),
+                crate::credential::resolve_credential(
+                    &manifest,
+                    &provider,
+                    600,
+                    std::time::Duration::from_secs(1)
+                ),
                 Err(crate::credential::CredentialError::UnknownProvider(_))
             ),
             "{refused}"

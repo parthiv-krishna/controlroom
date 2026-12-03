@@ -43,7 +43,7 @@ use controlroom_protocol::session::DeviceRef;
 use controlroom_protocol::{ErrorData, Resource, RpcError, UnixMillis};
 use controlroom_sandbox::agent_dir::{AgentDirSpec, build_agent_config};
 use controlroom_sandbox::credential::{
-    CredentialManifest, KeyStore, OAuthAccount, StoredKeys, resolve_credential,
+    CredentialManifest, KeyStore, OAuthAccount, OAuthSource, StoredKeys, capture_validity_secs,
 };
 use controlroom_sandbox::{AbsPath, Name};
 use serde_json::{Map, Value};
@@ -54,7 +54,8 @@ use self::login::{LOGIN_TIMEOUT, Logins};
 use self::probe::ProbeRequest;
 use self::server::{ServerConfig, signed_in_as};
 use self::store::{Store, Stored, StoredProvider};
-use crate::config::sandbox::{self as sandbox_config, SandboxSettings};
+use crate::broker::{Broker, Health, Labels};
+use crate::config::sandbox::{self as sandbox_config, DEFAULT_CACHE_TTL_SECS, SandboxSettings};
 use crate::dirs::{Dirs, create_private_dir, home};
 use crate::launch::find_program;
 use crate::shell::login_shell;
@@ -90,6 +91,8 @@ pub struct Models {
     usage: Option<UsageSource>,
     /// Told which provider's credential or route changed, when sessions run here.
     credentials: Option<CredentialsChanged>,
+    /// The token broker: sign-ins' refresh state, and tests through the sessions' path.
+    broker: Broker,
 }
 
 #[derive(Default)]
@@ -114,6 +117,8 @@ struct Context {
     account_auth: BTreeMap<String, Map<String, Value>>,
     /// Usage per provider id.
     usage: BTreeMap<String, AccountUsage>,
+    /// The token broker's view of each sign-in, by provider (account) id.
+    health: BTreeMap<String, Health>,
 }
 
 impl Context {
@@ -121,13 +126,20 @@ impl Context {
     fn sign_in(&self, id: &str) -> Option<SignedIn> {
         if self.stored.is_account(id) {
             let entry = self.account_auth.get(id)?.get(self.stored.base_of(id))?;
-            (entry.get("type").and_then(Value::as_str) == Some("oauth")).then(|| SignedIn {
-                account: signed_in_as(entry),
-            })
+            (entry.get("type").and_then(Value::as_str) == Some("oauth"))
+                .then(|| self.signed_in_with(id, signed_in_as(entry)))
         } else {
-            (self.server.auth_type(id) == Some("oauth")).then(|| SignedIn {
-                account: self.server.account(id),
-            })
+            (self.server.auth_type(id) == Some("oauth"))
+                .then(|| self.signed_in_with(id, self.server.account(id)))
+        }
+    }
+
+    fn signed_in_with(&self, id: &str, account: Option<String>) -> SignedIn {
+        let health = self.health.get(id).cloned().unwrap_or_default();
+        SignedIn {
+            account,
+            refreshed_at: health.refreshed_at,
+            problem: health.problem,
         }
     }
 
@@ -137,8 +149,8 @@ impl Context {
 }
 
 impl Models {
-    /// The service for `dirs`.
-    pub fn new(dirs: Dirs) -> Self {
+    /// The service for `dirs`, with the agent daemon's token `broker`.
+    pub fn new(dirs: Dirs, broker: Broker) -> Self {
         Self {
             store: Store::new(dirs.models()),
             dirs,
@@ -149,6 +161,7 @@ impl Models {
             programs: Mutex::new(Programs::default()),
             usage: None,
             credentials: None,
+            broker,
         }
     }
 
@@ -428,21 +441,32 @@ impl Models {
     }
 
     /// `models.test`: one cheap request with the provider's credential, through its route's
-    /// upstream and header; a sign-in is tested by getting a fresh token. A pasted subscription
-    /// token is tested as it is (it is never refreshed). The result is kept.
+    /// upstream and header; a sign-in is tested by getting its token. The credential comes from
+    /// the token broker as a session's does, valid as long as a session asks for, so a test
+    /// can't pass while sessions fail. A pasted subscription token is tested as it is (it is
+    /// never refreshed). The result is kept.
     pub async fn test(&self, p: ModelsProviderParams) -> Result<ModelsState, RpcError> {
         let id = p.provider.clone();
         let ctx = self.context()?;
         let manifest = self.manifest(&ctx)?;
         let target = probe_target(&ctx, &id)?;
         let provider = Name::new(&id).map_err(|e| invalid(e.to_string()))?;
-        let secret =
-            tokio::task::spawn_blocking(move || resolve_credential(&manifest, &provider, 60))
-                .await
-                .map_err(internal)?;
+        let cache_ttl = ctx
+            .server
+            .route(&id)
+            .map_or(DEFAULT_CACHE_TTL_SECS, |r| r.cache_ttl_secs);
+        let valid_for = capture_validity_secs(cache_ttl);
+        let secret = self
+            .broker
+            .credential(&manifest, &provider, valid_for)
+            .await;
         let outcome = match (secret, target) {
-            (Err(e), _) => Err(e.to_string()),
-            (Ok(_), None) => Ok("signed in; the token is valid".to_owned()),
+            (Err(e), _) if e.sign_in => Err(format!("Sign-in needs attention: {}", e.message)),
+            (Err(e), _) => Err(e.message),
+            (Ok(_), None) => Ok(format!(
+                "signed in; the token is valid for at least {} min",
+                valid_for / 60
+            )),
             (Ok(secret), Some(request)) => probe::probe(&request, secret.expose()).await,
         };
         let test = ProviderTest {
@@ -539,14 +563,34 @@ impl Models {
             .as_ref()
             .map(|source| accounts::usage(source, UnixMillis::now()))
             .unwrap_or_default();
-        Ok(Context {
+        let mut ctx = Context {
             server: ServerConfig::load(&sandbox),
             stored,
             keys,
             account_auth,
             usage,
             sandbox,
-        })
+            health: BTreeMap::new(),
+        };
+        ctx.health = self.sign_in_health(&ctx);
+        Ok(ctx)
+    }
+
+    /// The token broker's view of each sign-in (which it keeps fresh from now on).
+    fn sign_in_health(&self, ctx: &Context) -> BTreeMap<String, Health> {
+        let accounts = ctx.account_auth.keys().cloned();
+        accounts
+            .chain(ctx.server.signed_in())
+            .filter(|id| ctx.signed_in(id))
+            .filter_map(|id| {
+                let (agent_dir, provider) = self.login_dir(ctx, &id).ok()?;
+                let health = self.broker.health(&OAuthSource {
+                    agent_dir,
+                    provider,
+                });
+                Some((id, health))
+            })
+            .collect()
     }
 
     /// Where `id` signs in, and the provider pi signs in to there: the agent daemon's agent dir
@@ -1026,4 +1070,20 @@ fn not_found(resource: Resource, id: &str) -> RpcError {
         },
         format!("{id} has nothing stored here"),
     )
+}
+
+/// Display names of providers (accounts) for the token broker's notices: the preset's label,
+/// with the account's name for an added account, as the sessions' model lists name it.
+pub fn labels(dirs: &Dirs) -> Labels {
+    let store = Store::new(dirs.models());
+    Arc::new(move |id| {
+        let stored = store.load().unwrap_or_default();
+        let base = stored.base_of(id);
+        let label = presets::preset(base).map_or_else(|| base.to_owned(), |p| p.label.to_owned());
+        if stored.is_account(id) {
+            format!("{label} ({})", stored.account_name(id))
+        } else {
+            label
+        }
+    })
 }

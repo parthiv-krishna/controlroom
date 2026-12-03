@@ -1,4 +1,6 @@
-//! `controlroom-agentd credential` end to end: a built session dir, the real binary.
+//! `controlroom-agentd credential` end to end: a built session dir, the real binary. Without a
+//! running agent daemon it resolves credentials itself (the fallback); with one, it asks its
+//! token broker.
 
 use std::process::Command;
 
@@ -115,7 +117,7 @@ fn oauth_tokens_come_from_the_helper() {
     assert_eq!(
         args.trim(),
         format!(
-            "--agent-dir {} --provider sub --valid-for-secs 900",
+            "--agent-dir {} --provider sub --valid-for-secs 900 --timeout-secs 20",
             root.join("user-agent")
         )
     );
@@ -137,6 +139,109 @@ fn a_failing_oauth_helper_fails_closed_with_its_message() {
     assert_fails_closed(&state, &[SESSION, "sub"]);
     let out = controlroomd(&state, &[SESSION, "sub"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("invalid_grant"));
+}
+
+/// With the agent daemon running, captures come from its token broker's memory: no helper
+/// runs (the broker has none here), keys included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_agent_daemon_serves_from_its_broker() {
+    use controlroom_agentd::broker::{Broker, BrokerConfig, Timing, socket};
+    use controlroom_agentd::dirs::credentials_socket;
+
+    let t = tempfile::tempdir().expect("tempdir");
+    let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
+    let state = session(&root, Some("printf helper-token"));
+    let expires = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_millis()
+        + 3_600_000;
+    std::fs::write(
+        root.join("user-agent/auth.json").as_path(),
+        serde_json::json!({
+            "gateway": {"type": "api_key", "key": "!printf sk-test-key"},
+            "sub": {"type": "oauth", "access": "cached-token", "refresh": "r", "expires": expires}
+        })
+        .to_string(),
+    )
+    .expect("auth");
+    let broker = Broker::new(BrokerConfig {
+        state_dir: state.clone(),
+        helper: std::sync::Arc::new(|| None),
+        timing: Timing::default(),
+        report: None,
+        labels: std::sync::Arc::new(str::to_owned),
+    });
+    let path = credentials_socket(&state);
+    std::fs::create_dir_all(state.join("run").as_path()).expect("run dir");
+    let listener = socket::bind(&path).expect("bind");
+    let server = tokio::spawn(socket::serve(broker, listener));
+
+    let run = |provider: &'static str| {
+        let state = state.clone();
+        tokio::task::spawn_blocking(move || controlroomd(&state, &[SESSION, provider]))
+    };
+    let out = run("sub").await.expect("join");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"cached-token");
+    assert!(out.stderr.is_empty(), "no fallback");
+    assert_eq!(run("gateway").await.expect("join").stdout, b"sk-test-key");
+    assert!(
+        !root.join("helper-args").as_path().exists(),
+        "no helper ran"
+    );
+    // Its errors pass through, without a fallback.
+    let out = run("missing").await.expect("join");
+    assert!(!out.status.success() && out.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("missing") && !stderr.contains("reached"),
+        "{stderr}"
+    );
+    server.abort();
+}
+
+/// While the agent daemon can't be reached (its socket is left from a stopped one), the
+/// command refreshes itself, bounded: a stale `auth.json.lock` is removed first, and the
+/// helper is told the fallback's timeout.
+#[test]
+fn an_unreachable_agent_daemon_falls_back_quickly() {
+    let t = tempfile::tempdir().expect("tempdir");
+    let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
+    let lock = root.join("user-agent/auth.json.lock");
+    let state = session(
+        &root,
+        Some(&format!(
+            "test -e {lock} && {{ echo 'controlroom-pi-oauth: locked' >&2; exit 1; }}; printf helper-token"
+        )),
+    );
+    std::fs::create_dir_all(state.join("run").as_path()).expect("run dir");
+    let socket = controlroom_agentd::dirs::credentials_socket(&state);
+    drop(std::os::unix::net::UnixListener::bind(socket.as_path()).expect("bind"));
+    std::fs::create_dir(lock.as_path()).expect("lock");
+    std::fs::File::open(lock.as_path())
+        .expect("open lock")
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .expect("age lock");
+
+    let started = std::time::Instant::now();
+    let out = controlroomd(&state, &[SESSION, "sub"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"helper-token");
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert!(!lock.as_path().exists());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("can't be reached"), "{stderr}");
+    let args = std::fs::read_to_string(root.join("helper-args").as_path()).expect("args");
+    assert!(args.trim().ends_with("--timeout-secs 20"), "{args}");
 }
 
 /// Keys added in Settings › Models: the launch merge gives each preset its route (origin and
@@ -475,10 +580,12 @@ fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
         calls,
         [
             format!(
-                "--agent-dir {} --provider openai-codex --valid-for-secs 600",
+                "--agent-dir {} --provider openai-codex --valid-for-secs 600 --timeout-secs 20",
                 dirs.pi_agent_dir()
             ),
-            format!("--agent-dir {work_dir} --provider openai-codex --valid-for-secs 600"),
+            format!(
+                "--agent-dir {work_dir} --provider openai-codex --valid-for-secs 600 --timeout-secs 20"
+            ),
         ]
     );
 }

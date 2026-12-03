@@ -38,6 +38,7 @@ export type * from "./ContentPart";
 export type * from "./ContextUsage";
 export type * from "./ControllerId";
 export type * from "./ControlroomKey";
+export type * from "./CredentialProblem";
 export type * from "./DaemonId";
 export type * from "./DaemonSettings";
 export type * from "./DefaultsChange";

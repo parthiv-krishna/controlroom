@@ -15,7 +15,7 @@ use controlroom_protocol::agentd::{
 };
 use controlroom_protocol::ids::{DaemonId, HostOpId, Rev, Seq, SessionId, SubscriptionId};
 use controlroom_protocol::jsonrpc::RpcOutcome;
-use controlroom_protocol::session::{SessionDetail, SessionSummary};
+use controlroom_protocol::session::{CredentialProblem, SessionDetail, SessionSummary};
 use controlroom_protocol::timeline::{RawFrame, TimelineItem};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -457,6 +457,21 @@ impl Runtime {
     pub fn credentials_changed(&self, providers: Vec<String>) -> Result<(), RpcError> {
         self.inner.transact(|core| {
             core.credentials_changed(&providers);
+            Ok(())
+        })
+    }
+
+    /// The agent daemon's token broker couldn't produce `provider`'s credential for session
+    /// `id` (`problem`), or served it again (`None`). The summary carries the open problem
+    /// (`credential_problem`); it isn't persisted, since the broker reports it again.
+    pub fn credential_served(
+        &self,
+        id: SessionId,
+        provider: &str,
+        problem: Option<CredentialProblem>,
+    ) -> Result<(), RpcError> {
+        self.inner.transact(|core| {
+            core.credential_served(id, provider, problem);
             Ok(())
         })
     }

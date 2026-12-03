@@ -2,16 +2,18 @@
 //! policy), a running run stops with it, a stopped agent starts, op ids dedup, and it is refused
 //! while the agent is starting and for closed sessions. `stale_credentials`: set when a model
 //! request failed at the connection level after the credentials of the session's provider or
-//! its profile's policy changed, and only then; a restart clears it.
+//! its profile's policy changed, and only then; a restart clears it. `credential_problem`: the
+//! token broker's report, until it serves that provider again.
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::ErrorData;
 use controlroom_protocol::agentd::{
     ModelDefaults, ModelPolicy, ProfilePolicy, SessionCreateParams, SessionRestartParams,
 };
+use controlroom_protocol::ids::UnixMillis;
 use controlroom_protocol::ids::{OpId, ProfileId, SessionId};
 use controlroom_protocol::session::{
-    OptionChoice, OptionControl, SessionOption, SessionState, StartedBy,
+    CredentialProblem, OptionChoice, OptionControl, SessionOption, SessionState, StartedBy,
 };
 
 use super::Harness;
@@ -235,4 +237,37 @@ async fn other_failures_are_never_stale() {
     h.rt.credentials_changed(vec!["anthropic".into()]).unwrap();
     run(&mut h, id, "go").await;
     assert!(!h.summary(id).stale_credentials);
+}
+
+#[tokio::test]
+async fn a_credential_problem_shows_until_its_provider_is_served_again() {
+    let mut h = Harness::new(script("503 Service Unavailable")).await;
+    let garden = ProfileId::generate();
+    h.rt.profiles_report(vec![only(garden, &["anthropic"])])
+        .unwrap();
+    let id = create_in(&mut h, garden).await;
+    assert_eq!(h.summary(id).credential_problem, None);
+
+    let problem = CredentialProblem {
+        provider: "anthropic".into(),
+        label: "Anthropic".into(),
+        sign_in: true,
+        reason: "refreshing anthropic failed: invalid_grant".into(),
+        at: UnixMillis(5),
+    };
+    h.rt.credential_served(id, "anthropic", Some(problem.clone()))
+        .unwrap();
+    h.wait(id, "the credential problem", |s| {
+        s.credential_problem.as_ref() == Some(&problem)
+    })
+    .await;
+    // Another provider served says nothing about this one.
+    h.rt.credential_served(id, "openai", None).unwrap();
+    assert_eq!(h.summary(id).credential_problem, Some(problem));
+    h.rt.credential_served(id, "anthropic", None).unwrap();
+    h.wait(id, "the problem's end", |s| s.credential_problem.is_none())
+        .await;
+    // Unknown sessions are ignored.
+    h.rt.credential_served(SessionId::generate(), "anthropic", None)
+        .unwrap();
 }

@@ -109,6 +109,23 @@ pub struct OpenNotice {
     pub origin_child: Option<SessionId>,
 }
 
+/// A provider whose credential the agent's model requests can't get: the agent daemon's token
+/// broker couldn't produce it (a sign-in that can't be refreshed, a key that can't be read), so
+/// the requests fail before they reach the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct CredentialProblem {
+    /// The provider (account) id, as in Settings › Models.
+    pub provider: String,
+    /// Its display name, e.g. `ChatGPT (Codex)` or `Anthropic (work)`.
+    pub label: String,
+    /// A subscription sign-in (else an API key or a pasted token).
+    pub sign_in: bool,
+    /// Why, as the broker last saw it (never credential material).
+    pub reason: String,
+    /// When a request last failed for it.
+    pub at: UnixMillis,
+}
+
 /// The todo roll-up shown in lists and the session header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TodoRollup {
@@ -293,4 +310,9 @@ pub struct SessionSummary {
     /// (`session.restart`) gives it the current ones. Cleared when the agent next starts.
     #[serde(default)]
     pub stale_credentials: bool,
+    /// The agent's model requests can't get their provider's credential (see
+    /// [`CredentialProblem`]); fixed in Settings › Models. Cleared once the provider's credential
+    /// is served again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_problem: Option<CredentialProblem>,
 }

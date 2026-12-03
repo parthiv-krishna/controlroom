@@ -20,7 +20,9 @@ use controlroom_protocol::agent::{AgentState, SessionInfo};
 use controlroom_protocol::agentd::{DaemonSettings, HostOpRequest, SessionsChange, SessionsEvent};
 use controlroom_protocol::host::HostRequest;
 use controlroom_protocol::ids::{CallId, DaemonId, HostOpId, MachineId, Rev, SessionId};
-use controlroom_protocol::session::{AttentionRollup, OpenNotice, SessionDetail, SessionSummary};
+use controlroom_protocol::session::{
+    AttentionRollup, CredentialProblem, OpenNotice, SessionDetail, SessionSummary,
+};
 use tokio::sync::{broadcast, watch};
 
 use crate::credentials::CredentialChanges;
@@ -126,6 +128,9 @@ pub(crate) struct Core {
     pub profiles: Profiles,
     /// When credentials and model policies last changed (see `credentials`).
     pub credentials: CredentialChanges,
+    /// The token broker's open credential problems, by session (see `credentials`; not
+    /// persisted: the broker reports again on the next failed request).
+    pub credential_problems: BTreeMap<SessionId, CredentialProblem>,
     /// Pending host requests (outside the lock; staged by transactions).
     pub bridge: Arc<Bridge>,
     /// Per host: results to release with `journal.ack`.
@@ -158,6 +163,7 @@ impl Core {
             machines: Arc::new(Machines::default()),
             profiles: Profiles::default(),
             credentials: CredentialChanges::default(),
+            credential_problems: BTreeMap::new(),
             bridge,
             acks: BTreeMap::new(),
             sync: BTreeMap::new(),
@@ -654,6 +660,7 @@ impl Core {
             sandbox: data.sandbox_info(),
             resumable: session.resumable(),
             stale_credentials: self.stale_credentials(id),
+            credential_problem: self.credential_problems.get(&id).cloned(),
         }
     }
 

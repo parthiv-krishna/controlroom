@@ -35,6 +35,7 @@ use controlroom_runtime::{Runtime, RuntimeConfig};
 use controlroom_sandbox::AbsPath;
 use tokio::signal::unix::{SignalKind, signal};
 
+use crate::broker::{self, Broker, BrokerConfig, Timing};
 use crate::config::sandbox as sandbox_config;
 use crate::dirs::{Dirs, Overrides};
 use crate::instance;
@@ -172,11 +173,12 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
         }
     });
 
+    let broker = start_broker(&dirs, &runtime)?;
     let shared = Arc::new(Shared {
         runtime: runtime.clone(),
         dirs: dirs.clone(),
         controllers: controller::Controllers::default(),
-        models: crate::models::Models::new(dirs.clone())
+        models: crate::models::Models::new(dirs.clone(), broker)
             .with_usage(Arc::new({
                 let runtime = runtime.clone();
                 move |since| runtime.provider_usage(since)
@@ -217,6 +219,31 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
     ticker.abort();
     runtime.shutdown().await;
     Ok(())
+}
+
+/// The token broker: it loads every sign-in (refreshing those near expiry at once) and serves
+/// nono's credential captures on its socket while the agent daemon runs.
+fn start_broker(dirs: &Dirs, runtime: &Runtime) -> anyhow::Result<Broker> {
+    let runtime = runtime.clone();
+    let broker = Broker::new(BrokerConfig {
+        state_dir: dirs.state().clone(),
+        helper: broker::helper_lookup(dirs.clone()),
+        timing: Timing::default(),
+        report: Some(Arc::new(move |session, provider, problem| {
+            if let Err(e) = runtime.credential_served(session, provider, problem) {
+                tracing::warn!(%provider, "recording a credential problem: {e}");
+            }
+        })),
+        labels: crate::models::labels(dirs),
+    });
+    for source in broker::sign_ins(dirs) {
+        broker.watch(&source);
+    }
+    let socket = dirs.credentials_socket();
+    let listener = broker::socket::bind(&socket)
+        .with_context(|| format!("binding the credentials socket {socket}"))?;
+    tokio::spawn(broker::socket::serve(broker.clone(), listener));
+    Ok(broker)
 }
 
 fn init_logging() {

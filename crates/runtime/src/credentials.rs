@@ -13,12 +13,18 @@
 //! - when the agent started (its `meta` record) and whether its last failed model request
 //!   failed at the connection level, folded from the transcript, so both survive a restart of
 //!   the agent daemon (the agent outlives it).
+//!
+//! Credential problems are the other case: the agent's routes are current, but the agent
+//! daemon's token broker can't produce the provider's credential (a sign-in whose refresh
+//! fails, a key that can't be read), so nono fails the requests before they leave. The broker
+//! reports each session's problem and its end ([`crate::Runtime::credential_served`]); the
+//! summary carries it (`credential_problem`) so the session says why its requests fail.
 
 use std::collections::BTreeMap;
 
 use controlroom_drivers::{DriverEvent, FoldOut, MODEL_OPTION, model_provider};
 use controlroom_protocol::ids::{ProfileId, SessionId, UnixMillis};
-use controlroom_protocol::session::{OptionControl, RunOutcome};
+use controlroom_protocol::session::{CredentialProblem, OptionControl, RunOutcome};
 use controlroom_protocol::timeline::{ItemBody, RetryPhase, TimelineOp};
 use serde::{Deserialize, Serialize};
 
@@ -134,6 +140,36 @@ impl Core {
             changes.profiles.insert(*id, now);
         }
         self.touch_all();
+    }
+
+    /// The token broker's verdict on `provider`'s credential for session `id`: `problem`, or
+    /// `None` once it was served again (which ends only a problem with that provider).
+    pub(crate) fn credential_served(
+        &mut self,
+        id: SessionId,
+        provider: &str,
+        problem: Option<CredentialProblem>,
+    ) {
+        let changed = match problem {
+            Some(problem) => {
+                let same = self.credential_problems.get(&id).is_some_and(|open| {
+                    open.provider == problem.provider && open.reason == problem.reason
+                });
+                self.credential_problems.insert(id, problem);
+                !same
+            }
+            None => {
+                let open = self.credential_problems.get(&id);
+                let ends = open.is_some_and(|p| p.provider == provider);
+                if ends {
+                    self.credential_problems.remove(&id);
+                }
+                ends
+            }
+        };
+        if changed && self.sessions.contains_key(&id) {
+            self.touch(id);
+        }
     }
 
     /// The summary's `stale_credentials` (see the module docs).

@@ -9,6 +9,7 @@
 //!     run/agentd.lock                        the instance lock
 //!     run/<id>.sock                          supervisor sockets
 //!     run/<id>.agent.sock                    agent sockets (@controlroom/pi)
+//!     run/credentials.sock                   the token broker (nono's credential captures)
 //!     sessions/<id>/                         transcript, supervisor files, sandbox dirs
 //!     sessions/<id>/work/                    the agent's empty working directory
 //!     sessions/<id>/agent.token              the running launch's agent token
@@ -297,6 +298,11 @@ impl Dirs {
         self.run().join(&format!("{id}.sock"))
     }
 
+    /// `<state>/run/credentials.sock`: the token broker, which no sandbox may reach.
+    pub fn credentials_socket(&self) -> AbsPath {
+        credentials_socket(&self.state)
+    }
+
     /// `<state>/run/<id>.agent.sock`: the session's agent socket, which its sandbox may reach.
     pub fn agent_socket(&self, id: &str) -> AbsPath {
         self.run().join(&format!("{id}.agent.sock"))
@@ -356,6 +362,11 @@ pub fn write_private_file(path: &AbsPath, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     std::fs::rename(&tmp, path.as_path())
+}
+
+/// The token broker's socket of the agent daemon with state dir `state`.
+pub fn credentials_socket(state: &AbsPath) -> AbsPath {
+    state.join("run/credentials.sock")
 }
 
 /// Creates `dir` and its missing parents with mode 0700.

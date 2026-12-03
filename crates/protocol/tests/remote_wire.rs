@@ -171,6 +171,7 @@ fn summary() -> SessionSummary {
         },
         resumable: true,
         stale_credentials: false,
+        credential_problem: None,
     }
 }
 

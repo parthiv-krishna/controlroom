@@ -1,28 +1,35 @@
-//! Host-side credential lookup for `controlroomd credential <session> <provider>` (§11.3).
+//! Host-side credential lookup for `controlroom-agentd credential <session> <provider>` (§11.3).
 //!
-//! nono's `credential_capture` runs `controlroomd credential` unsandboxed and injects its
-//! stdout into requests on the provider's route. It reads the session's [`CredentialManifest`]
-//! (written next to, not inside, the sandboxed agent dir) and produces the provider's real
-//! credential host-side, so it never enters the sandbox:
+//! nono's `credential_capture` runs `controlroom-agentd credential` unsandboxed and injects its
+//! stdout into requests on the provider's route. A session's [`CredentialManifest`] (written
+//! next to, not inside, the sandboxed agent dir) says where each provider's real credential
+//! comes from ([`credential_source`]), so it never enters the sandbox:
 //!
-//! - [`api_key`]: API keys, resolved from the user's real pi config as pi would;
-//! - [`oauth`]: OAuth access tokens, refreshed by pi itself through the bundle's helper, from
-//!   the user's real `auth.json` or, for an account added in Settings › Models, from the
-//!   account's own ([`OAuthAccount`]), so refreshes never cross accounts.
+//! - API keys and pasted tokens, resolved from the user's real pi config as pi would, else
+//!   from the [`KeyStore`] ([`resolve_key`]);
+//! - OAuth access tokens in pi's `auth.json` (the user's real one or, for an account added in
+//!   Settings › Models, the account's own: [`OAuthAccount`], so refreshes never cross
+//!   accounts), refreshed by pi itself through the bundle's helper ([`refresh_oauth_token`]);
+//! - [`lock`]: pi's `auth.json` lock and taking over a stale one.
+//!
+//! The agent daemon's token broker serves these to sessions; [`resolve_credential`] is the
+//! direct path `controlroom-agentd credential` falls back to when the broker can't be reached.
 
 mod api_key;
 mod key_store;
+pub mod lock;
 mod oauth;
 mod process;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 pub use api_key::{models_api_key_providers, resolve_api_key, resolve_config_value};
 pub use key_store::{KeyStore, StoredKeys, resolve_stored_key};
-pub use oauth::{fresh_account_token, fresh_oauth_token};
+pub use oauth::{OAuthSource, StoredToken, read_stored_token, refresh_oauth_token};
 
 use crate::layout::SessionLayout;
 use crate::names::Name;
@@ -60,10 +67,25 @@ pub struct OAuthAccount {
     pub provider: String,
 }
 
+/// How much longer than nono caches it a captured OAuth token must stay valid.
+pub const TOKEN_VALIDITY_MARGIN_SECS: u32 = 300;
+
+/// How long a captured token must stay valid when nono caches it for `cache_ttl_secs`: what
+/// `controlroom-agentd credential --valid-for-secs` asks for.
+pub fn capture_validity_secs(cache_ttl_secs: u32) -> u32 {
+    cache_ttl_secs + TOKEN_VALIDITY_MARGIN_SECS
+}
+
 /// A resolved credential. `Debug` does not print it.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
 impl Secret {
+    /// Wraps a credential.
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
     /// The credential. Write it only to the helper's stdout.
     pub fn expose(&self) -> &str {
         &self.0
@@ -126,23 +148,40 @@ pub fn load_manifest(layout: &SessionLayout) -> Result<CredentialManifest, Crede
     })
 }
 
-/// `provider`'s credential: a fresh OAuth access token, valid for at least `valid_for_secs`, if
-/// the user's `auth.json` stores OAuth for it (pi prefers a stored credential) or it is a
-/// signed-in account, else its API key from the user's config, else its key from the key store.
-pub fn resolve_credential(
+/// Where a session's provider credential comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialSource {
+    /// An OAuth sign-in, refreshed by pi.
+    OAuth(OAuthSource),
+    /// An API key or a pasted token, never refreshed ([`resolve_key`]).
+    Key,
+}
+
+/// Where `provider`'s credential comes from: OAuth if the user's `auth.json` stores OAuth for it
+/// (pi prefers a stored credential) or it is a signed-in account, else a key.
+pub fn credential_source(manifest: &CredentialManifest, provider: &Name) -> CredentialSource {
+    let name = provider.as_str();
+    if manifest.oauth_providers.iter().any(|p| p == name) {
+        CredentialSource::OAuth(OAuthSource {
+            agent_dir: manifest.agent_dir.clone(),
+            provider: name.to_owned(),
+        })
+    } else if let Some(account) = manifest.oauth_accounts.get(name) {
+        CredentialSource::OAuth(OAuthSource {
+            agent_dir: account.agent_dir.clone(),
+            provider: account.provider.clone(),
+        })
+    } else {
+        CredentialSource::Key
+    }
+}
+
+/// `provider`'s key: from the user's config, else from the key store.
+pub fn resolve_key(
     manifest: &CredentialManifest,
     provider: &Name,
-    valid_for_secs: u32,
 ) -> Result<Secret, CredentialError> {
     if manifest
-        .oauth_providers
-        .iter()
-        .any(|p| p == provider.as_str())
-    {
-        fresh_oauth_token(manifest, provider, valid_for_secs)
-    } else if let Some(account) = manifest.oauth_accounts.get(provider.as_str()) {
-        fresh_account_token(manifest, provider, account, valid_for_secs)
-    } else if manifest
         .api_key_providers
         .iter()
         .any(|p| p == provider.as_str())
@@ -155,10 +194,33 @@ pub fn resolve_credential(
     }
 }
 
+/// `provider`'s credential without the agent daemon: its key, or an OAuth access token valid
+/// for at least `valid_for_secs`, refreshed through the manifest's helper, which gives up after
+/// `timeout`.
+pub fn resolve_credential(
+    manifest: &CredentialManifest,
+    provider: &Name,
+    valid_for_secs: u32,
+    timeout: Duration,
+) -> Result<Secret, CredentialError> {
+    match credential_source(manifest, provider) {
+        CredentialSource::OAuth(source) => {
+            let helper = manifest
+                .oauth_helper
+                .as_ref()
+                .ok_or_else(|| CredentialError::NoOAuthHelper(provider.to_string()))?;
+            refresh_oauth_token(helper, &source, provider.as_str(), valid_for_secs, timeout)
+        }
+        CredentialSource::Key => resolve_key(manifest, provider),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::names::SessionId;
+
+    const SECOND: Duration = Duration::from_secs(1);
 
     #[test]
     fn manifest_round_trip() {
@@ -204,7 +266,7 @@ mod tests {
         };
         let sub = Name::new("sub").unwrap();
         assert!(matches!(
-            resolve_credential(&m, &sub, 600),
+            resolve_credential(&m, &sub, 600, SECOND),
             Err(CredentialError::NoOAuthHelper(_))
         ));
     }
@@ -233,7 +295,7 @@ mod tests {
             }),
             oauth_accounts: Default::default(),
         };
-        let get = |p: &str| resolve_credential(&m, &Name::new(p).unwrap(), 600);
+        let get = |p: &str| resolve_credential(&m, &Name::new(p).unwrap(), 600, SECOND);
         assert_eq!(get("gateway").unwrap().expose(), "from-models");
         assert_eq!(get("anthropic").unwrap().expose(), "stored-key");
         assert!(matches!(

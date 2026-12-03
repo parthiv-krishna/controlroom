@@ -8,10 +8,12 @@
 //! - [`environment`]: the inherited variables removed at startup (`NONO_*`, provider keys);
 //! - [`instance`], [`serve`]: the single instance and the APIs it serves;
 //! - [`launch`]: pi launch glue (session dirs, nono profile, supervisor spawn spec);
-//! - [`login`], [`credential`]: model credentials (OAuth sign-in, nono's credential helper);
+//! - [`login`], [`credential`], [`broker`]: model credentials (OAuth sign-in, nono's credential
+//!   helper, the token broker that keeps sign-ins fresh and serves it);
 //! - [`doctor`], [`ctl`]: environment checks and the debug client;
 //! - [`supervise`]: the supervisor entry point.
 
+pub mod broker;
 pub mod config;
 pub mod credential;
 pub mod ctl;

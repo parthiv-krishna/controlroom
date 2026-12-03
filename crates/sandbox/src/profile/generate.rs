@@ -57,12 +57,11 @@ pub const RUNTIME_READS: [&str; 1] = ["/proc/sys"];
 /// even though direct `ssh` is denied.
 const CHAINS: [(&str, &str); 1] = [("git", "ssh")];
 
-/// Timeout of the host-side credential helper: an OAuth refresh may wait up to 30 s for pi's
-/// `auth.json` lock and 15 s for the provider (the helper gives up after 55 s).
+/// nono's timeout for the host-side credential command (nono 0.80: per `credential_capture`
+/// entry, 5 s when unset, at most 300 s). `controlroom-agentd credential` answers from the agent
+/// daemon's token broker at once, or, when the agent daemon can't be reached, from its own
+/// refresh, which gives up well before this.
 const CREDENTIAL_TIMEOUT_SECS: u32 = 60;
-
-/// How much longer than nono caches it an OAuth token must stay valid.
-const TOKEN_VALIDITY_MARGIN_SECS: u32 = 300;
 
 /// Generates the nono profile of an agent session, after validating it.
 pub fn generate_profile(spec: &SessionSandboxSpec) -> Result<NonoProfile, ProfileError> {
@@ -254,7 +253,7 @@ fn credential_capture(spec: &Input) -> BTreeMap<String, CredentialCapture> {
                 "--state-dir".to_owned(),
                 helper.state_dir.to_string(),
                 "--valid-for-secs".to_owned(),
-                (r.cache_ttl_secs + TOKEN_VALIDITY_MARGIN_SECS).to_string(),
+                crate::credential::capture_validity_secs(r.cache_ttl_secs).to_string(),
                 session.to_string(),
                 r.provider.to_string(),
             ];

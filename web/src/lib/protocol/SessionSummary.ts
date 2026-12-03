@@ -2,6 +2,7 @@
 import type { Attention } from "./Attention";
 import type { AttentionRollup } from "./AttentionRollup";
 import type { ContextUsage } from "./ContextUsage";
+import type { CredentialProblem } from "./CredentialProblem";
 import type { LiveWork } from "./LiveWork";
 import type { OpenNotice } from "./OpenNotice";
 import type { ProfileId } from "./ProfileId";
@@ -153,4 +154,10 @@ resumable: boolean,
  * it started: it still has its launch's credential routes, and a restart
  * (`session.restart`) gives it the current ones. Cleared when the agent next starts.
  */
-stale_credentials: boolean, };
+stale_credentials: boolean, 
+/**
+ * The agent's model requests can't get their provider's credential (see
+ * [`CredentialProblem`]); fixed in Settings › Models. Cleared once the provider's credential
+ * is served again.
+ */
+credential_problem?: CredentialProblem | null, };

@@ -115,6 +115,13 @@ pub struct ProviderTest {
 pub struct SignedIn {
     /// The account, when the credential names one (e.g. an email address).
     pub account: Option<String>,
+    /// When the agent daemon last saw a fresh token: its own refresh, or a sign-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed_at: Option<UnixMillis>,
+    /// Why the token can't be refreshed (the last attempt's error), while it can't: sessions'
+    /// requests fail once the token expires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// One model provider (or one account of a provider) as Settings › Models shows it.

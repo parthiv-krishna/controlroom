@@ -11,9 +11,12 @@ use controlroom_protocol::ids::DeviceId;
 use controlroom_protocol::session::DeviceRef;
 use controlroom_sandbox::AbsPath;
 use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
 
 use super::Models;
 use super::test_support::one_request_server;
+use crate::broker::{Broker, BrokerConfig, Timing};
 use crate::dirs::Dirs;
 
 struct Fixture {
@@ -76,11 +79,39 @@ printf '}}'
         json!({"defaultProvider": "mock", "defaultModel": "mock-model"}).to_string(),
     )
     .unwrap();
+    let oauth = tmp.path().join("controlroom-pi-oauth");
+    super::test_support::write_executable(
+        &oauth,
+        r#"#!/bin/sh
+# The OAuth helper: logs its arguments; refreshes from next-auth.json unless `fail` exists.
+echo "$*" >> "$2/refreshes"
+if [ -e "$2/fail" ]; then echo "controlroom-pi-oauth: refreshing $4 failed: invalid_grant" >&2; exit 1; fi
+cp "$2/next-auth.json" "$2/auth.json" && printf ok
+"#,
+    );
     Fixture {
-        models: Models::new(dirs.clone()),
+        models: Models::new(
+            dirs.clone(),
+            broker(&dirs, AbsPath::from_path(&oauth).unwrap()),
+        ),
         dirs,
         _tmp: tmp,
     }
+}
+
+/// A token broker with `helper`, refreshing a minute ahead and retrying at once.
+fn broker(dirs: &Dirs, helper: AbsPath) -> Broker {
+    Broker::new(BrokerConfig {
+        state_dir: dirs.state().clone(),
+        helper: Arc::new(move || Some(helper.clone())),
+        timing: Timing {
+            lead: Duration::from_secs(60),
+            backoff: Duration::ZERO,
+            ..Timing::default()
+        },
+        report: None,
+        labels: super::labels(dirs),
+    })
 }
 
 fn laptop() -> Option<DeviceRef> {
@@ -721,18 +752,20 @@ async fn an_account_signs_in_with_its_own_dir() {
 #[tokio::test]
 async fn usage_per_account() {
     let f = fixture();
-    let models = Models::new(f.dirs.clone()).with_usage(std::sync::Arc::new(|since| {
-        let totals = |cost: f64| UsageTotals {
-            cost,
-            ..UsageTotals::default()
-        };
-        assert_eq!(since.len(), 3);
-        [(
-            "anthropic".to_owned(),
-            vec![totals(1.0), totals(2.0), totals(3.0)],
-        )]
-        .into()
-    }));
+    let models = Models::new(f.dirs.clone(), f.models.broker.clone()).with_usage(
+        std::sync::Arc::new(|since| {
+            let totals = |cost: f64| UsageTotals {
+                cost,
+                ..UsageTotals::default()
+            };
+            assert_eq!(since.len(), 3);
+            [(
+                "anthropic".to_owned(),
+                vec![totals(1.0), totals(2.0), totals(3.0)],
+            )]
+            .into()
+        }),
+    );
     let state = models.list().await.unwrap();
     let usage = row(&state, "anthropic").usage.unwrap();
     assert_eq!(
@@ -746,10 +779,12 @@ async fn usage_per_account() {
 async fn credential_changes_are_reported_and_other_edits_are_not() {
     let f = fixture();
     let changed = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
-    let models = Models::new(f.dirs.clone()).with_credential_changes(std::sync::Arc::new({
-        let changed = changed.clone();
-        move |provider| changed.lock().unwrap().push(provider.to_owned())
-    }));
+    let models = Models::new(f.dirs.clone(), f.models.broker.clone()).with_credential_changes(
+        std::sync::Arc::new({
+            let changed = changed.clone();
+            move |provider| changed.lock().unwrap().push(provider.to_owned())
+        }),
+    );
     models
         .set_key(key("anthropic", "sk-ant-secret-4f2a"))
         .await
@@ -767,4 +802,50 @@ async fn credential_changes_are_reported_and_other_edits_are_not() {
         .unwrap();
     models.remove(provider("anthropic")).await.unwrap();
     assert_eq!(*changed.lock().unwrap(), ["anthropic", "anthropic"]);
+}
+
+/// A sign-in is tested through the token broker with the validity a session asks for (600 s):
+/// a token with 4 minutes left that can't be refreshed fails the test as it fails sessions
+/// (the old test asked for 60 s and passed), and Settings › Models says why.
+#[tokio::test]
+async fn a_sign_in_is_tested_as_sessions_get_it() {
+    let f = fixture();
+    let agent = f.dirs.pi_agent_dir();
+    let token = |access: &str, minutes: i64| {
+        let expires = controlroom_protocol::UnixMillis::now().0 + minutes * 60_000;
+        json!({"openai-codex": {"type": "oauth", "access": access, "refresh": "r", "expires": expires}})
+            .to_string()
+    };
+    std::fs::write(agent.join("auth.json").as_path(), token("a-1", 4)).unwrap();
+    std::fs::write(agent.join("next-auth.json").as_path(), token("a-2", 60)).unwrap();
+    std::fs::write(agent.join("fail").as_path(), "").unwrap();
+
+    let state = f.models.test(provider("openai-codex")).await.unwrap();
+    let codex = row(&state, "openai-codex");
+    let test = codex.test.as_ref().unwrap();
+    assert!(!test.ok);
+    assert_eq!(
+        test.message,
+        "Sign-in needs attention: refreshing openai-codex failed: invalid_grant"
+    );
+    let signed_in = codex.signed_in.as_ref().unwrap();
+    assert_eq!(
+        signed_in.problem.as_deref(),
+        Some("refreshing openai-codex failed: invalid_grant")
+    );
+    let runs = std::fs::read_to_string(agent.join("refreshes").as_path()).unwrap();
+    assert!(runs.contains("--valid-for-secs 600"), "{runs}");
+
+    // Once the refresh works, the test passes and the sign-in shows its refresh.
+    std::fs::remove_file(agent.join("fail").as_path()).unwrap();
+    let state = f.models.test(provider("openai-codex")).await.unwrap();
+    let codex = row(&state, "openai-codex");
+    let test = codex.test.as_ref().unwrap();
+    assert!(test.ok, "{}", test.message);
+    assert_eq!(
+        test.message,
+        "signed in; the token is valid for at least 10 min"
+    );
+    let signed_in = codex.signed_in.as_ref().unwrap();
+    assert!(signed_in.problem.is_none() && signed_in.refreshed_at.is_some());
 }
