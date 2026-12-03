@@ -80,4 +80,15 @@ helper 2>/dev/null || status=$?
 
 # Nothing but auth.json (and pi's transient lock) is ever written into the agent dir.
 [ "$(cd "$agent" && echo *)" = "auth.json models.json" ] || fail "agent dir: $(ls -A "$agent")"
+
+# A held lock (a live refresh elsewhere) bounds the wait at --timeout-secs, not pi's 30 s. pi
+# reads auth.json under the lock too, so this holds for a token that needs no refresh.
+credential access-held refresh-held "$((($(date +%s) + 3600) * 1000))" >"$agent/auth.json"
+mkdir "$agent/auth.json.lock"
+start=$(date +%s)
+if helper --provider mock-sub --timeout-secs 2 >"$work/out" 2>"$work/err"; then fail "served under a held lock"; fi
+[ "$(($(date +%s) - start))" -lt 10 ] || fail "waited $(($(date +%s) - start)) s for the lock"
+grep -q 'timed out after 2 s' "$work/err" || fail "stderr: $(cat "$work/err")"
+rmdir "$agent/auth.json.lock"
+if helper --provider mock-sub --timeout-secs 0 2>/dev/null; then fail "a zero timeout was accepted"; fi
 echo "oauth helper: ok"

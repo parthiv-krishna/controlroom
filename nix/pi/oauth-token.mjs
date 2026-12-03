@@ -1,14 +1,18 @@
 // controlroom-pi-oauth: prints a fresh access token of one OAuth provider (spec §11.3, §20).
 //
-//   controlroom-pi-oauth --agent-dir DIR --provider ID [--valid-for-secs N]
+//   controlroom-pi-oauth --agent-dir DIR --provider ID [--valid-for-secs N] [--timeout-secs N]
 //
-// controlroomd runs this host-side, for nono's credential capture; sandboxed pi only ever sees
-// a synthetic token. The token is refreshed by pi itself: `Models.getAuth` with a minimum
-// validity runs pi-ai's `refreshStoredOAuthCredential`, which refreshes under the auth.json
-// file lock and persists the rotated tokens before releasing it. This process therefore
-// coordinates with the user's own pi processes, and is the only refresher of the session
-// credentials. The token goes to stdout without a newline; errors go to stderr and never
-// contain token material. Exit status: 0 printed, 1 failed, 2 usage.
+// The agent daemon's token broker runs this host-side, ahead of expiry (and `controlroom-agentd
+// credential` does when the agent daemon can't be reached); sandboxed pi only ever sees a
+// synthetic token. The token is refreshed by pi itself: `Models.getAuth` with a minimum validity
+// runs pi-ai's `refreshStoredOAuthCredential`, which refreshes under the auth.json file lock and
+// persists the rotated tokens before releasing it. This process therefore coordinates with the
+// user's own pi processes, and is the only refresher of the session credentials.
+//
+// `--timeout-secs` (default 50) bounds the whole run, the wait for pi's lock included: the
+// caller removes a stale lock first, so a lock still held after that belongs to a live refresh.
+// The token goes to stdout without a newline; errors go to stderr and never contain token
+// material. Exit status: 0 printed, 1 failed, 2 usage.
 
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -16,8 +20,6 @@ import { parseArgs } from "node:util";
 import { InMemoryModelsStore } from "@earendil-works/pi-ai";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
 
-/** Upper bound for the whole run: pi waits up to 30 s for the lock and 15 s for a refresh. */
-const DEADLINE_MS = 50_000;
 
 function fail(message, status = 1) {
   process.stderr.write(`controlroom-pi-oauth: ${message}\n`);
@@ -44,6 +46,7 @@ try {
       "agent-dir": { type: "string" },
       provider: { type: "string" },
       "valid-for-secs": { type: "string", default: "600" },
+      "timeout-secs": { type: "string", default: "50" },
     },
     strict: true,
   }));
@@ -53,8 +56,10 @@ try {
 const agentDir = options["agent-dir"];
 const provider = options.provider;
 const validForSecs = Number(options["valid-for-secs"]);
-if (!agentDir?.startsWith("/") || !provider || !Number.isInteger(validForSecs) || validForSecs < 0) {
-  fail("usage: --agent-dir ABSOLUTE_DIR --provider ID [--valid-for-secs N]", 2);
+const timeoutSecs = Number(options["timeout-secs"]);
+const count = (n, min) => Number.isInteger(n) && n >= min;
+if (!agentDir?.startsWith("/") || !provider || !count(validForSecs, 0) || !count(timeoutSecs, 1)) {
+  fail("usage: --agent-dir ABSOLUTE_DIR --provider ID [--valid-for-secs N] [--timeout-secs N]", 2);
 }
 
 const authPath = join(agentDir, "auth.json");
@@ -63,6 +68,7 @@ if (readStoredCredential(provider, authPath)?.type !== "oauth") {
 }
 
 const validForMs = validForSecs * 1000;
+const deadline = AbortSignal.timeout(timeoutSecs * 1000);
 try {
   const runtime = await ModelRuntime.create({
     authPath,
@@ -73,10 +79,13 @@ try {
   });
   const auth = await runtime.getAuth(provider, {
     minOAuthValidityMs: validForMs,
-    signal: AbortSignal.timeout(DEADLINE_MS),
+    signal: deadline,
   });
   if (!auth) fail(`provider ${provider} is not an OAuth provider pi knows`);
 } catch (error) {
+  if (deadline.aborted) {
+    fail(`refreshing ${provider} timed out after ${timeoutSecs} s (auth.json stayed locked, or the provider didn't answer)`);
+  }
   fail(`refreshing ${provider} failed: ${describe(error)}`);
 }
 
