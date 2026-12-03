@@ -8,8 +8,12 @@ export type Tone = 'ok' | 'bad' | 'warn' | 'muted';
 /** A stored key is a pasted subscription token (e.g. Anthropic's `sk-ant-oat…`) rather than an API key. */
 export const isToken = (key: StoredKey | null): boolean => key?.kind === 'subscription_token';
 
-/** The status chip: ok, test failed, signed in, from server config, key/token set …4f2a, not signed in or no key. */
+/**
+ * The status chip: refresh failed (a sign-in whose token can't be refreshed), ok, test failed,
+ * signed in, from server config, key/token set …4f2a, not signed in or no key.
+ */
 export function providerStatus(p: ModelProvider): { text: string; tone: Tone } {
+  if (p.signed_in?.problem) return { text: 'refresh failed', tone: 'bad' };
   if (p.test && !p.test.ok) return { text: 'test failed', tone: 'bad' };
   if (p.test?.ok) return { text: 'ok', tone: 'ok' };
   if (p.signed_in) return { text: 'signed in', tone: 'ok' };
@@ -17,6 +21,15 @@ export function providerStatus(p: ModelProvider): { text: string; tone: Tone } {
   if (p.key) return { text: `${isToken(p.key) ? 'token' : 'key'} set …${p.key.last4}`, tone: 'ok' };
   if (p.can_sign_in && !p.takes_key) return { text: 'not signed in', tone: 'muted' };
   return { text: p.can_sign_in ? 'not set up' : 'no key', tone: 'muted' };
+}
+
+/** Why a sign-in's token can't be refreshed, as the action it needs; null while it refreshes. */
+export const signInProblem = (p: ModelProvider): string | null => (p.signed_in?.problem ? `Sign-in needs attention: ${p.signed_in.problem}` : null);
+
+/** When the agent daemon last saw a fresh token of a sign-in, e.g. "Token refreshed 5m ago". */
+export function refreshedLine(p: ModelProvider, now = Date.now()): string | null {
+  const at = p.signed_in?.refreshed_at;
+  return at == null ? null : `Token refreshed ${ago(at, now)}`;
 }
 
 /**
@@ -28,7 +41,8 @@ export function providerDetail(p: ModelProvider): string {
   const parts: string[] = [];
   if (p.signed_in?.account) parts.push(`as ${p.signed_in.account}`);
   if (p.gateway) parts.push(`${p.gateway.base_url} (${p.gateway.models.join(', ')})`);
-  if (p.test && !p.test.ok) parts.push(p.test.message);
+  // A failing sign-in says why on its own line (signInProblem).
+  if (p.test && !p.test.ok && !p.signed_in?.problem) parts.push(p.test.message);
   return parts.join('; ');
 }
 

@@ -2,8 +2,9 @@
   // Banners above the timeline: each machine of the session's workspaces that can't be reached
   // (unreachable, connecting, action required, outdated; the session keeps running, only tool
   // calls there wait), asleep, interrupted, failed, archived, a send-now waiting for a safe point,
-  // and stale credentials (the agent's requests fail and its credentials changed after it started:
-  // a restart gives it the current ones).
+  // stale credentials (the agent's requests fail and its credentials changed after it started:
+  // a restart gives it the current ones), and a credential problem (the agent daemon can't produce
+  // the provider's credential, e.g. a sign-in whose refresh fails: fixed in Settings › Models).
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { ago, connLabel, duration } from '../model/status';
@@ -55,6 +56,13 @@
 {#if s.stale_credentials}
   <div class="banner warn" role="status" title="The agent keeps the credentials it started with until it restarts">⚠ Credentials changed since this agent started.
     <button class="btn sm primary" disabled={!online} onclick={() => app.restartAgent(s)}>Restart agent</button>
+  </div>
+{/if}
+{#if s.credential_problem}
+  {@const p = s.credential_problem}
+  {@const what = p.sign_in ? 'sign-in' : 'key'}
+  <div class="banner bad" role="status" data-credential-problem title={p.reason}>⚠ {p.label} {what} needs attention
+    <button class="btn sm" aria-label="Open Settings › Models to fix the {p.label} {what}" onclick={() => app.openSettings('models')}>Settings › Models</button>
   </div>
 {/if}
 {#if s.queue.send_now_pending}

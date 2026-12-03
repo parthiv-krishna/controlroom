@@ -251,3 +251,23 @@ test('models: accounts at phone width', async ({ browser }) => {
   expect(overflow).toBe(false);
   await page.close();
 });
+
+test('models: a sign-in whose refresh fails needs attention; its last refresh shows', async ({ page }) => {
+  await start(page);
+  const state = structuredClone(fixture.responses['models.list']) as unknown as ModelsState;
+  const codex = state.providers.find((p) => p.id === 'openai-codex')!;
+  codex.signed_in = { account: 'alice@example.com', refreshed_at: Date.now() - 2 * 3_600_000, problem: 'refreshing openai-codex failed: invalid_grant' };
+  await page.evaluate((s) => window.__fixture!.reply('models.list', s), state);
+  const settings = await openModels(page);
+  const row = settings.locator('[data-provider="openai-codex"]');
+  await expect(row.locator('[data-status]')).toHaveText('refresh failed');
+  await expect(row.locator('[data-sign-in-problem]')).toHaveText('Sign-in needs attention: refreshing openai-codex failed: invalid_grant');
+  await expect(row.locator('[data-refreshed]')).toHaveText('Token refreshed 2h ago');
+  // A healthy sign-in shows its refresh only.
+  codex.signed_in = { account: 'alice@example.com', refreshed_at: Date.now() - 5 * 60_000 };
+  await page.evaluate((s) => window.__fixture!.reply('models.test', s), state);
+  await row.getByRole('button', { name: 'Test ChatGPT (Codex)' }).click();
+  await expect(row.locator('[data-status]')).toHaveText('signed in');
+  await expect(row.locator('[data-sign-in-problem]')).toHaveCount(0);
+  await expect(row.locator('[data-refreshed]')).toHaveText('Token refreshed 5m ago');
+});

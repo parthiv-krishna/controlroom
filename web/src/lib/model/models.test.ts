@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelProvider } from '../protocol';
-import { defaultProviders, isFinal, parseModels, providerDetail, providerHistory, providerStatus } from './models';
+import { defaultProviders, isFinal, parseModels, providerDetail, providerHistory, providerStatus, refreshedLine, signInProblem } from './models';
 
 const base: ModelProvider = {
   id: 'anthropic',
@@ -59,5 +59,20 @@ describe('helpers', () => {
     expect(defaultProviders([{ provider: 'gw', id: 'm', name: 'M', reasoning: false }], [base])).toEqual([{ value: 'gw', label: 'gw' }]);
     expect(isFinal({ kind: 'done', account: null })).toBe(true);
     expect(isFinal({ kind: 'progress', message: '' })).toBe(false);
+  });
+});
+
+describe('sign-in health', () => {
+  const signedIn = { ...base, signed_in: { account: 'alice@example.com', refreshed_at: NOW - 300_000 } };
+  it('shows the last refresh, and a failing refresh as the action it needs', () => {
+    expect(refreshedLine(signedIn, NOW)).toBe('Token refreshed 5m ago');
+    expect(signInProblem(signedIn)).toBeNull();
+    expect(refreshedLine(base, NOW)).toBeNull();
+    const failing = { ...signedIn, signed_in: { ...signedIn.signed_in, problem: 'refreshing openai-codex failed: invalid_grant' } };
+    expect(providerStatus(failing)).toEqual({ text: 'refresh failed', tone: 'bad' });
+    expect(signInProblem(failing)).toBe('Sign-in needs attention: refreshing openai-codex failed: invalid_grant');
+    // A test that failed for the same reason doesn't say it twice.
+    const tested = { ...failing, test: { ok: false, message: 'Sign-in needs attention: refreshing openai-codex failed: invalid_grant', at: NOW } };
+    expect(providerDetail(tested)).toBe('as alice@example.com');
   });
 });

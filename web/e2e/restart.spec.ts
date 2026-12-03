@@ -5,7 +5,7 @@ import { S, calls, emitState, start } from './helpers';
 
 // Restarting a session's agent (⋯ › Restart agent; a running turn stops after a one-line
 // confirm), and the stale-credential hint that offers it (the fixture's state doesn't change; the
-// calls are checked).
+// calls are checked), and the credential-problem notice that sends the user to Settings › Models.
 const header = (page: Page) => page.locator('[data-pane="header"]');
 const restarts = async (page: Page) => (await calls(page, 'session.restart')).map((c) => (c.params as { id: string }).id);
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
@@ -43,4 +43,21 @@ test('stale credentials: a pinned hint with Restart agent', async ({ page }) => 
   await expect.poll(() => restarts(page)).toEqual([S.blog]);
   await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), stale_credentials: false } }]);
   await expect(hint).toHaveCount(0);
+});
+
+test('a credential problem: a pinned notice that opens Settings › Models', async ({ page }) => {
+  await start(page, S.blog);
+  const notice = page.locator('[data-credential-problem]');
+  await expect(notice).toHaveCount(0);
+  const problem = { provider: 'openai-codex', label: 'ChatGPT (Codex)', sign_in: true, reason: 'refreshing openai-codex failed: invalid_grant', at: 1767592800000 };
+  await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), credential_problem: problem } }]);
+  await expect(notice).toHaveText(/ChatGPT \(Codex\) sign-in needs attention/);
+  await expect(notice).toHaveAttribute('title', problem.reason);
+  await expect(page.getByText('fetch failed')).toHaveCount(0);
+  await notice.getByRole('button', { name: 'Open Settings › Models to fix the ChatGPT (Codex) sign-in' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), credential_problem: undefined } }]);
+  await expect(notice).toHaveCount(0);
 });

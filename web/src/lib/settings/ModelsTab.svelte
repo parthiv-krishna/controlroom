@@ -4,14 +4,15 @@
   // own config shows read-only (it wins on a clash). Keys are sent once and never shown again.
   // Defaults pick the model and thinking level of new sessions. A preset or gateway can have
   // several named accounts (e.g. personal and work), each with its own key or sign-in and usage,
-  // listed under it. Changes apply to new sessions and restarts.
+  // listed under it. Changes apply to new sessions and restarts. A sign-in shows when its token was
+  // last refreshed, and why its refresh fails while it does (sessions then fail too).
   // With a profile picked, its policy comes first: "Accounts in <profile>: Any / Only the checked
   // ones" (a checkbox per account; the others dim), and the defaults are the profile's own, on top
   // of the server-wide ones. A private profile lists its accounts (never Any).
   import { useApp } from '../app/app.svelte';
   import { hasAccounts, providerName, usageLine } from '../model/accounts';
   import { admits } from '../model/profiles';
-  import { AUTH_HEADERS, THINKING_LEVELS, defaultProviders, isToken, parseModels, providerDetail, providerHistory, providerStatus } from '../model/models';
+  import { AUTH_HEADERS, THINKING_LEVELS, defaultProviders, isToken, parseModels, providerDetail, providerHistory, providerStatus, refreshedLine, signInProblem } from '../model/models';
   import type { AuthHeader, ModelDefaults, ModelPolicy, ModelProvider, ModelsState } from '../protocol';
   import Dropdown from '../ui/Dropdown.svelte';
   import SignIn from './SignIn.svelte';
@@ -223,6 +224,8 @@
       </div>
     </div>
     {#if providerDetail(p)}<div class="small muted detail">{providerDetail(p)}</div>{/if}
+    {#if signInProblem(p)}<div class="small bad-t detail" role="status" data-sign-in-problem>{signInProblem(p)}</div>{/if}
+    {#if refreshedLine(p)}<div class="small muted detail" data-refreshed title={new Date(p.signed_in?.refreshed_at ?? 0).toLocaleString()}>{refreshedLine(p)}</div>{/if}
     {#if usage}<div class="small muted detail" data-usage title="Tokens and cost of this server's sessions">{usage}</div>{/if}
     {#if p.clash}<div class="small warn-t">{p.clash}</div>{/if}
     {#if keyFor === p.id}
