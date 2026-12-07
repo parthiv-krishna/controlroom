@@ -74,7 +74,8 @@ pub enum ShellState {
         call_id: CallId,
     },
     /// The agent's command waits for terminal input (a password, a confirmation); the user
-    /// types it in the terminal.
+    /// types it in the terminal. It stays so while the user types (the echo doesn't end it),
+    /// until the command ends or stops reading the terminal.
     WaitingInput {
         /// The tool call.
         call_id: CallId,
@@ -91,7 +92,8 @@ pub enum ShellState {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellOwner {
-    /// The agent's: its `bash` runs there; the user watches and types along.
+    /// The agent's: its `bash` runs there; the user watches, and types only while a command waits
+    /// for input (`waiting_input`).
     #[default]
     Agent,
     /// The user's own terminal: private, never listed, readable or reachable by the agent.

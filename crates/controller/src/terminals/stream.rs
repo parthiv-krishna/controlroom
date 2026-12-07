@@ -10,6 +10,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
 
 use super::channel::{self, Io, Outcome, Position};
+use super::gate::{self, Gate, Typing};
 use super::target::Target;
 use super::{AUTH_RECHECK, Input, OUTPUT_QUEUE, Opener, TerminalFrame, closed};
 use crate::auth::reauthorize;
@@ -25,6 +26,10 @@ pub(super) struct Stream {
     pub hub: Arc<Hub>,
     pub id: ClientId,
     pub target: Target,
+    /// The shell's gate, kept up to date while the stream runs ([`gate::track`]).
+    pub gate: watch::Sender<Gate>,
+    /// Checks the browser's input against it.
+    pub typing: Typing,
     pub opener: Opener,
     pub input: mpsc::Receiver<Input>,
     pub output: mpsc::Sender<TerminalFrame>,
@@ -48,9 +53,11 @@ pub(super) async fn run(mut stream: Stream) {
         stream.opener.clone(),
         stream.close.clone(),
     );
+    let tracker = gate::track(hub.clone(), stream.target.clone(), stream.gate.clone());
     tokio::select! {
         () = stream.serve() => {}
         () = watchdog(&hub, &opener, &close) => {}
+        () = tracker => {}
     }
     stream.hub.remove_terminal(stream.id);
 }
@@ -116,6 +123,7 @@ impl Stream {
             let attaches = pos.attaches;
             let io = Io {
                 input: &mut self.input,
+                typing: &mut self.typing,
                 output: &self.output,
                 close: &mut close,
             };

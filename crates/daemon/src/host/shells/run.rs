@@ -5,7 +5,9 @@
 //!   group), then SIGKILL of the foreground group after [`KILL_AFTER`] if it is still running.
 //! - **Waiting for input**: no output for [`INPUT_IDLE`] while the foreground group's leader
 //!   sleeps in a terminal read flags the call (`tool.waiting_input`); unanswered for
-//!   [`INPUT_TIMEOUT`] it is interrupted like a timeout.
+//!   [`INPUT_TIMEOUT`] it is interrupted like a timeout. The user may type into it from then
+//!   until it ends or its foreground stops reading the terminal (the shell shows
+//!   `waiting_input`; the controller lets the user's input through only then).
 //! - Output streams as `tool.output` (complete lines, every [`TICK`]).
 
 use std::fs::File;
@@ -136,6 +138,7 @@ fn active(call_id: &CallId, marker: String, output: Output, done: oneshot::Sende
         output,
         last_output: Instant::now(),
         waiting: false,
+        input_open: false,
         waited: false,
         timed_out: false,
         cancelled: false,
@@ -314,7 +317,8 @@ fn check_waiting(host: &Arc<Host>, shell: &Shell, call_id: &CallId) -> bool {
     };
     let group = pid.and_then(proc::foreground_group);
     let foreground = group.and_then(proc::name);
-    let waiting = idle && group.is_some_and(proc::reads_terminal);
+    let reads = group.is_some_and(proc::reads_terminal);
+    let waiting = idle && reads;
     if idle {
         tracing::debug!(
             "shell {}: quiet; foreground group {group:?} ({foreground:?}) waiting for input: {waiting}",
@@ -328,14 +332,19 @@ fn check_waiting(host: &Arc<Host>, shell: &Shell, call_id: &CallId) -> bool {
             inner.foreground = foreground;
             changed = true;
         }
-        if let Some(active) = inner.active.as_mut()
-            && active.waiting != waiting
-        {
-            active.waiting = waiting;
-            active.waited |= waiting;
-            changed = true;
-            if waiting {
-                host.tools.waiting(call_id, true);
+        if let Some(active) = inner.active.as_mut() {
+            if active.waiting != waiting {
+                active.waiting = waiting;
+                active.waited |= waiting;
+                changed = true;
+                if waiting {
+                    host.tools.waiting(call_id, true);
+                }
+            }
+            let input_open = waiting || (active.input_open && reads);
+            if active.input_open != input_open {
+                active.input_open = input_open;
+                changed = true;
             }
         }
     }

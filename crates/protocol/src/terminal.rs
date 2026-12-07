@@ -3,7 +3,14 @@
 //! `GET /api/stream/terminal/<session id>/<shell name>` (the shell name URL-encoded) upgrades to
 //! a WebSocket under the same Origin, Host and login rules as the UI API's `/api/ws`. The
 //! controller runs `controlroomd pty attach` on the shell's machine (see
-//! [`crate::host::terminal`]); several browsers may attach to one shell, and any of them types.
+//! [`crate::host::terminal`]); several browsers may attach to one shell.
+//!
+//! **Who types.** Any attached browser types into one of the user's own terminals. The agent's
+//! shells are read-only for the user: the controller drops typed bytes, except while the agent's
+//! command waits for terminal input (the shell's state is `waiting_input`: everything goes
+//! through) or runs (`running`: a lone Ctrl-C goes through and interrupts it). The first
+//! refused input after a state change is answered with `input_refused`. Resizes always go
+//! through.
 //!
 //! - **Binary frames** carry raw terminal bytes: input from the browser, output to it.
 //! - **Text frames** carry one JSON object: [`TerminalCommand`] from the browser,
@@ -63,6 +70,9 @@ pub enum TerminalEvent {
         /// Why, for display.
         reason: String,
     },
+    /// Typed input was dropped: the agent's shell is read-only now. Sent for the first refused
+    /// input, and again for the first one after the shell's state changed.
+    InputRefused,
     /// An event this build doesn't know; ignore it.
     #[serde(other)]
     Unknown,
@@ -78,6 +88,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(TerminalEvent::Attached { reset: true }).unwrap(),
             json!({"kind": "attached", "reset": true})
+        );
+        assert_eq!(
+            serde_json::to_value(TerminalEvent::InputRefused).unwrap(),
+            json!({"kind": "input_refused"})
         );
         assert_eq!(
             serde_json::to_value(TerminalEvent::Foreground { name: None }).unwrap(),

@@ -19,4 +19,4 @@ name: string | null, } | { "kind": "ended",
 /**
  * Why, for display.
  */
-reason: string, } | { "kind": "unknown" };
+reason: string, } | { "kind": "input_refused" } | { "kind": "unknown" };

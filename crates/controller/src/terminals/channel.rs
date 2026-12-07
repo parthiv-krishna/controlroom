@@ -11,6 +11,7 @@ use controlroom_protocol::terminal::TerminalEvent;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::{mpsc, watch};
 
+use super::gate::{Typing, Verdict};
 use super::{Input, TerminalFrame, closed};
 use crate::hub::CloseReason;
 
@@ -48,6 +49,7 @@ pub(super) enum Outcome {
 /// The stream's queues.
 pub(super) struct Io<'a> {
     pub input: &'a mut mpsc::Receiver<Input>,
+    pub typing: &'a mut Typing,
     pub output: &'a mpsc::Sender<TerminalFrame>,
     pub close: &'a mut watch::Receiver<Option<CloseReason>>,
 }
@@ -131,10 +133,20 @@ pub(super) async fn attach(
                         pos.size = Some((cols, rows));
                         vec![ToHost::Resize { cols, rows }]
                     }
-                    Some(Input::Bytes(bytes)) => bytes
-                        .chunks(MAX_PAYLOAD)
-                        .map(|chunk| ToHost::Input(chunk.to_vec()))
-                        .collect(),
+                    Some(Input::Bytes(bytes)) => match io.typing.check(&bytes) {
+                        Verdict::Pass => bytes
+                            .chunks(MAX_PAYLOAD)
+                            .map(|chunk| ToHost::Input(chunk.to_vec()))
+                            .collect(),
+                        Verdict::Refuse => {
+                            let refused = TerminalFrame::Event(TerminalEvent::InputRefused);
+                            if let Err(why) = deliver(io.output, refused) {
+                                return why.into();
+                            }
+                            continue;
+                        }
+                        Verdict::Drop => continue,
+                    },
                 };
                 if send_all(&mut writer, &frames).await.is_err() {
                     break;

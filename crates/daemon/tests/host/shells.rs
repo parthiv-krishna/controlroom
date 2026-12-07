@@ -6,7 +6,7 @@ use controlroom_protocol::host::{HostResult, ShellListParams, ToolCallRef, metho
 use controlroom_protocol::ids::CallId;
 use controlroom_protocol::session::{SandboxLevel, ShellState};
 
-use crate::harness::{HostEnv, Session, bash_op, fifo, release, resize, type_into};
+use crate::harness::{HostEnv, Session, TIMEOUT, bash_op, fifo, release, resize, type_into};
 
 #[tokio::test]
 async fn shells_keep_cwd_env_and_functions_and_are_independent() {
@@ -232,18 +232,48 @@ async fn a_command_waiting_for_input_is_flagged_and_the_user_answers_in_the_term
     let client = env.controller().await;
     let session = Session::open(&env, &client, SandboxLevel::Off).await;
     session.shell(&client, "s").await;
+    let gate = env.dir.path().join("gate");
+    fifo(&gate);
+    let command = format!(
+        "read -r -p 'name? ' answer; echo got:$answer; cat {} > /dev/null",
+        gate.display()
+    );
     let running = client
-        .send::<methods::ToolRun>(session.run_params(
-            "ask",
-            bash_op("s", "read -r -p 'name? ' answer; echo got:$answer", None),
-        ))
+        .send::<methods::ToolRun>(session.run_params("ask", bash_op("s", &command, None)))
         .await;
     let waiting = client.note("tool.waiting_input").await;
     assert_eq!(waiting["call_id"], "ask");
     assert_eq!(waiting["waiting"], true);
+    let state = || async {
+        let list = client
+            .call::<methods::ShellList>(ShellListParams { workspace_id: None })
+            .await
+            .unwrap();
+        list.shells[0].shell.state.clone()
+    };
+    let call_id = CallId::new("ask");
+    let open = ShellState::WaitingInput {
+        call_id: call_id.clone(),
+    };
+    let moved_on = ShellState::Running { call_id };
+    assert_eq!(state().await, open);
 
-    // The user types in the terminal pane.
-    type_into(&env, &format!("{}/s", session.id), b"alice\n");
+    // The user types in the terminal pane. The echo withdraws the request, but the shell stays
+    // open for input (the controller lets typing through) while the command reads the terminal.
+    let shell_id = format!("{}/s", session.id);
+    type_into(&env, &shell_id, b"ali");
+    let echoed = client.note("tool.waiting_input").await;
+    assert_eq!(echoed["waiting"], false);
+    assert_eq!(state().await, open);
+    type_into(&env, &shell_id, b"ce\n");
+
+    // Answered, the command moves on: no longer open for input.
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while state().await != moved_on {
+        assert!(std::time::Instant::now() < deadline, "still open for input");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    release(&gate).await;
     let result: HostResult = serde_json::from_value(running.await.unwrap().unwrap()).unwrap();
     let HostResult::Bash {
         waited_for_input,
@@ -255,6 +285,7 @@ async fn a_command_waiting_for_input_is_flagged_and_the_user_answers_in_the_term
     };
     assert!(waited_for_input);
     assert!(output.ends_with("got:alice"), "{output:?}");
+    assert_eq!(state().await, ShellState::Idle);
 }
 
 #[tokio::test]

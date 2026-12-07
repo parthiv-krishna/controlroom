@@ -2,8 +2,11 @@
 //!
 //! Each [`TerminalStream`] runs `controlroomd pty attach <shell id> --framed` on its own exec
 //! channel of the controller's existing SSH connection to the shell's machine
-//! ([`controlroom_protocol::host::terminal`]). Several streams may attach to one shell, and
-//! each of them types into it.
+//! ([`controlroom_protocol::host::terminal`]). Several streams may attach to one shell.
+//!
+//! - **Typing.** Each of them types into one of the user's own terminals. The agent's shells are
+//!   read-only for the user except while its command waits for input (and Ctrl-C while it
+//!   runs); the stream drops other input and tells the browser (`input_refused`). See [`gate`].
 //!
 //! - **Replay and resume.** The stream starts with a replay of recent output. When the link
 //!   drops, it tells the browser (`detached`), waits for the machine to reconnect and resumes
@@ -21,6 +24,7 @@
 //!   removed, the stream sends `ended` and closes.
 
 mod channel;
+mod gate;
 mod stream;
 mod target;
 
@@ -147,6 +151,10 @@ pub(crate) fn open(
     shell: &str,
 ) -> Result<TerminalStream, RpcError> {
     let target = target::Target::resolve(&hub, &opener, session, shell)?;
+    let gate = hub
+        .session(session)
+        .map_or(gate::Gate::Closed, |s| gate::Gate::in_session(&s, shell));
+    let (gate_tx, gate_rx) = watch::channel(gate);
     let (in_tx, in_rx) = mpsc::channel(INPUT_QUEUE);
     let (out_tx, out_rx) = mpsc::channel(OUTPUT_QUEUE);
     let (close_tx, close_rx) = watch::channel(None);
@@ -161,6 +169,8 @@ pub(crate) fn open(
         hub,
         id,
         target,
+        gate: gate_tx,
+        typing: gate::Typing::new(gate_rx),
         opener,
         input: in_rx,
         output: out_tx,

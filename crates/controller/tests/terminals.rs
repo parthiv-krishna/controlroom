@@ -1,7 +1,8 @@
 //! Terminal streams end to end: the controller attaches to a real host daemon's shell over the
 //! in-process SSH server (through a relay that can cut the link), with a fake agent daemon
 //! publishing the session. Typing, reading, resizing, two browsers, the foreground program,
-//! revocation, a link drop with resume, and the end of the shell.
+//! revocation, a link drop with resume, the end of the shell, and the agent's shells being
+//! read-only except while a command waits for input.
 
 mod support;
 
@@ -15,7 +16,8 @@ use controlroom_controller::{
 };
 use controlroom_protocol::agentd::HostOpRequest;
 use controlroom_protocol::host::{
-    HostOp, HostRequest, ShellOpenParams, ToolRunParams, WorkspaceOpenParams,
+    HostNotification, HostOp, HostRequest, HostResult, ShellOpenParams, ToolRunParams,
+    WorkspaceOpenParams,
 };
 use controlroom_protocol::ids::{CallId, DeviceId, HostOpId, MachineId, SessionId, WorkspaceId};
 use controlroom_protocol::session::{
@@ -27,8 +29,13 @@ use support::{Setup, add_machine_at, controller_with_agentd, ui};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 
+/// The agent's shell.
+const AGENTS: &str = "devbox";
+/// The user's own terminal (unsandboxed).
+const MINE: &str = "you@devbox";
+
 /// A controller, a fake agent daemon and a real host daemon ("devbox", behind a relay) with
-/// one session whose shell "devbox" is open.
+/// one session whose agent shell [`AGENTS`] and user's terminal [`MINE`] are open.
 struct World {
     agentd: FakeAgentd,
     setup: Setup,
@@ -101,21 +108,115 @@ impl World {
             .host_call(
                 "shell",
                 machine,
-                HostRequest::ShellOpen(ShellOpenParams::agent(workspace, "devbox".into(), None)),
+                HostRequest::ShellOpen(ShellOpenParams::agent(workspace, AGENTS.into(), None)),
             )
             .await;
-        summary.shells.push(Shell {
-            name: "devbox".into(),
+        world
+            .host_call(
+                "mine",
+                machine,
+                HostRequest::ShellOpen(ShellOpenParams {
+                    owner: ShellOwner::User,
+                    sandbox: ShellSandbox::Unsandboxed,
+                    ..ShellOpenParams::agent(workspace, MINE.into(), None)
+                }),
+            )
+            .await;
+        let shell = |name: &str, owner, sandbox| Shell {
+            name: name.into(),
             workspace_id: workspace,
-            owner: ShellOwner::Agent,
-            sandbox: ShellSandbox::Workspace,
+            owner,
+            sandbox,
             cwd: world.host.work().into(),
             state: ShellState::Idle,
             reset_pending: false,
             foreground: None,
-        });
+        };
+        summary.shells = vec![
+            shell(AGENTS, ShellOwner::Agent, ShellSandbox::Workspace),
+            shell(MINE, ShellOwner::User, ShellSandbox::Unsandboxed),
+        ];
         world.agentd.upsert_session(summary);
         world
+    }
+
+    /// Publishes the agent shell's state as its host last reported it, once it matches `pred`
+    /// (the agent daemon's part: `shell.changed` into the session summary).
+    async fn relay_agent_shell(&self, what: &str, pred: impl Fn(&ShellState) -> bool) {
+        let deadline = Instant::now() + DEADLINE;
+        let state = loop {
+            let last =
+                self.agentd
+                    .notifies()
+                    .into_iter()
+                    .rev()
+                    .find_map(|n| match n.notification {
+                        HostNotification::ShellChanged(p) if p.shell.shell.name == AGENTS => {
+                            Some(p.shell.shell.state)
+                        }
+                        _ => None,
+                    });
+            match last {
+                Some(state) if pred(&state) => break state,
+                _ => {
+                    assert!(Instant::now() < deadline, "the host never reported {what}");
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+        };
+        self.set_agent_shell(state);
+    }
+
+    /// Publishes `state` as the agent shell's.
+    fn set_agent_shell(&self, state: ShellState) {
+        let mut summary = self.agentd.session(self.session).unwrap();
+        summary.shells[0].state = state;
+        self.agentd.upsert_session(summary);
+    }
+
+    /// Starts an agent command in the agent's shell; its outcome is [`Self::answer`]`(id)`.
+    fn start_bash(&self, id: &str, command: &str) {
+        self.agentd.request(HostOpRequest {
+            id: HostOpId::new(id),
+            machine_id: self.machine,
+            session_id: Some(self.session),
+            request: HostRequest::ToolRun(ToolRunParams {
+                call_id: CallId::new(id),
+                workspace_id: self.workspace,
+                op: HostOp::Bash {
+                    shell: AGENTS.into(),
+                    command: command.into(),
+                    timeout_s: None,
+                },
+            }),
+        });
+    }
+
+    /// The result of agent command `id`, if it finished.
+    fn answer(&self, id: &str) -> Option<HostResult> {
+        let outcome = self.agentd.responses(&HostOpId::new(id)).pop()?;
+        match outcome {
+            RpcOutcome::Result(value) => Some(serde_json::from_value(value).unwrap()),
+            RpcOutcome::Error(e) => panic!("{id}: {e:?}"),
+        }
+    }
+
+    /// Runs an agent command in the agent's shell to its end.
+    async fn bash(&self, id: &str, command: &str) -> HostResult {
+        self.start_bash(id, command);
+        self.finished(id).await
+    }
+
+    /// Waits for agent command `id` to finish.
+    async fn finished(&self, id: &str) -> HostResult {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Some(result) = self.answer(id) {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "{id} never finished");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
 
     fn controller(&self) -> &Controller {
@@ -188,7 +289,13 @@ impl Term {
         let frame = tokio::time::timeout(DEADLINE, self.output.recv())
             .await
             .unwrap_or_else(|_| panic!("no frame in time; screen: {:?}", self.screen))?;
-        match &frame {
+        self.apply(&frame);
+        Some(frame)
+    }
+
+    /// Applies a frame to the screen.
+    fn apply(&mut self, frame: &TerminalFrame) {
+        match frame {
             TerminalFrame::Output(data) => self.screen.push_str(&String::from_utf8_lossy(data)),
             TerminalFrame::Event(TerminalEvent::Attached { reset: true }) => {
                 self.resets += u32::from(!self.screen.is_empty());
@@ -199,7 +306,6 @@ impl Term {
             }
             TerminalFrame::Event(_) => {}
         }
-        Some(frame)
     }
 
     /// Reads until `pred` holds for the screen.
@@ -239,7 +345,7 @@ impl Term {
 async fn two_browsers_share_a_shell_type_resize_and_see_the_foreground() {
     let world = World::start().await;
     let auth = world.login(None);
-    let mut a = world.open(&auth, "devbox").await;
+    let mut a = world.open(&auth, MINE).await;
     a.event("the first attach", |e| {
         *e == TerminalEvent::Attached { reset: true }
     })
@@ -251,7 +357,7 @@ async fn two_browsers_share_a_shell_type_resize_and_see_the_foreground() {
     .await;
 
     // A second browser gets the replay, and typing from either reaches both.
-    let mut b = world.open(&auth, "devbox").await;
+    let mut b = world.open(&auth, MINE).await;
     b.until("the replay", |t| t.screen.contains("typed-42"))
         .await;
     b.type_line("echo from-$((1+1))-b").await;
@@ -279,7 +385,7 @@ async fn revoking_the_login_closes_its_streams() {
     let c = world.controller();
 
     let auth = world.login(None);
-    let mut term = world.open(&auth, "devbox").await;
+    let mut term = world.open(&auth, AGENTS).await;
     term.event("attached", |e| matches!(e, TerminalEvent::Attached { .. }))
         .await;
     c.logout(&auth).unwrap();
@@ -293,8 +399,8 @@ async fn revoking_the_login_closes_its_streams() {
     // Removing a device closes the streams of its logins; others stay open.
     let phone = world.login(Some("phone"));
     let laptop = world.login(Some("laptop"));
-    let mut on_phone = world.open(&phone, "devbox").await;
-    let mut on_laptop = world.open(&laptop, "devbox").await;
+    let mut on_phone = world.open(&phone, MINE).await;
+    let mut on_laptop = world.open(&laptop, MINE).await;
     on_phone
         .event("attached", |e| matches!(e, TerminalEvent::Attached { .. }))
         .await;
@@ -320,7 +426,7 @@ async fn revoking_the_login_closes_its_streams() {
 async fn a_link_drop_detaches_and_the_stream_resumes_without_loss() {
     let world = World::start().await;
     let auth = world.login(None);
-    let mut term = world.open(&auth, "devbox").await;
+    let mut term = world.open(&auth, MINE).await;
     term.type_line("echo be''fore").await;
     term.until("the first output", |t| t.screen.contains("before\r\n"))
         .await;
@@ -377,7 +483,7 @@ async fn the_stream_ends_with_the_shell_and_unknown_shells_are_refused() {
     let c = world.controller();
     let auth = world.login(None);
     let err = c
-        .open_terminal(&auth, SessionId::generate(), "devbox")
+        .open_terminal(&auth, SessionId::generate(), AGENTS)
         .err()
         .unwrap();
     assert!(
@@ -385,14 +491,17 @@ async fn the_stream_ends_with_the_shell_and_unknown_shells_are_refused() {
         "{err:?}"
     );
 
-    let mut term = world.open(&auth, "devbox").await;
+    let mut term = world.open(&auth, AGENTS).await;
     let err = c.open_terminal(&auth, world.session, "nope").err().unwrap();
     assert!(
         matches!(err.data, Some(ErrorData::ShellGone { .. })),
         "{err:?}"
     );
 
-    term.type_line("exit").await;
+    // The agent's command ends its shell.
+    term.event("attached", |e| matches!(e, TerminalEvent::Attached { .. }))
+        .await;
+    world.start_bash("exit", "exit");
     let ended = term
         .event("ended", |e| matches!(e, TerminalEvent::Ended { .. }))
         .await;
@@ -409,7 +518,7 @@ async fn a_browser_that_falls_behind_stalls_nothing_and_loses_nothing() {
     const LINES: u32 = 50_000;
     let world = World::start().await;
     let auth = world.login(None);
-    let mut slow = world.open(&auth, "devbox").await;
+    let mut slow = world.open(&auth, AGENTS).await;
     slow.event("attached", |e| matches!(e, TerminalEvent::Attached { .. }))
         .await;
 
@@ -423,7 +532,7 @@ async fn a_browser_that_falls_behind_stalls_nothing_and_loses_nothing() {
                 call_id: CallId::new("flood"),
                 workspace_id: world.workspace,
                 op: HostOp::Bash {
-                    shell: "devbox".into(),
+                    shell: AGENTS.into(),
                     command: format!("seq 1 {LINES}"),
                     timeout_s: None,
                 },
@@ -454,33 +563,9 @@ async fn a_browser_that_falls_behind_stalls_nothing_and_loses_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_users_terminal_streams_to_its_browser_and_the_agent_cant_run_in_it() {
     let world = World::start().await;
-    world
-        .host_call(
-            "mine",
-            world.machine,
-            HostRequest::ShellOpen(ShellOpenParams {
-                owner: ShellOwner::User,
-                sandbox: ShellSandbox::Unsandboxed,
-                ..ShellOpenParams::agent(world.workspace, "you@devbox".into(), None)
-            }),
-        )
-        .await;
-    let mut summary = world.agentd.session(world.session).unwrap();
-    summary.shells.push(Shell {
-        name: "you@devbox".into(),
-        workspace_id: world.workspace,
-        owner: ShellOwner::User,
-        sandbox: ShellSandbox::Unsandboxed,
-        cwd: world.host.work().into(),
-        state: ShellState::Idle,
-        reset_pending: false,
-        foreground: None,
-    });
-    world.agentd.upsert_session(summary);
-
     // The signed-in browser attaches and types.
     let auth = world.login(None);
-    let mut term = world.open(&auth, "you@devbox").await;
+    let mut term = world.open(&auth, MINE).await;
     term.type_line("echo mine-$((40+2))").await;
     term.until("the typed command's output", |t| {
         t.screen.contains("mine-42")
@@ -521,7 +606,7 @@ async fn a_users_terminal_streams_to_its_browser_and_the_agent_cant_run_in_it() 
                 call_id: CallId::new("fine"),
                 workspace_id: world.workspace,
                 op: HostOp::Bash {
-                    shell: "devbox".into(),
+                    shell: AGENTS.into(),
                     command: "true".into(),
                     timeout_s: None,
                 },
@@ -532,4 +617,124 @@ async fn a_users_terminal_streams_to_its_browser_and_the_agent_cant_run_in_it() 
     term.until("more output", |t| t.screen.contains("after\r\n"))
         .await;
     assert!(!term.screen.contains("sneaked-42"), "{:?}", term.screen);
+}
+
+impl Term {
+    /// Types `bytes` until `pred` holds for the screen (typing may be refused until the
+    /// controller learns that the shell's state changed). Idempotent input only.
+    async fn type_until(&mut self, bytes: &[u8], what: &str, pred: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + DEADLINE;
+        while !pred(self) {
+            assert!(Instant::now() < deadline, "never {what}: {:?}", self.screen);
+            self.input.send(bytes.to_vec()).await.unwrap();
+            let poll = Instant::now() + Duration::from_millis(200);
+            while !pred(self) {
+                match tokio::time::timeout_at(poll.into(), self.output.recv()).await {
+                    Ok(Some(frame)) => self.apply(&frame),
+                    Ok(None) => panic!("stream over waiting for {what}"),
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+
+    /// Types `bytes` until the stream refuses them (`input_refused`).
+    async fn type_until_refused(&mut self, bytes: &[u8]) {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            assert!(Instant::now() < deadline, "input never refused");
+            self.input.send(bytes.to_vec()).await.unwrap();
+            let poll = Instant::now() + Duration::from_millis(200);
+            loop {
+                match tokio::time::timeout_at(poll.into(), self.output.recv()).await {
+                    Ok(Some(TerminalFrame::Event(TerminalEvent::InputRefused))) => return,
+                    Ok(Some(frame)) => self.apply(&frame),
+                    Ok(None) => panic!("stream over waiting for a refusal"),
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_agents_shell_is_read_only_except_for_a_command_waiting_for_input() {
+    let world = World::start().await;
+    let auth = world.login(None);
+    let mut term = world.open(&auth, AGENTS).await;
+    term.event("attached", |e| matches!(e, TerminalEvent::Attached { .. }))
+        .await;
+
+    // At the prompt nothing goes through: the browser is told once, the stream stays open.
+    term.type_line("echo leaked-1").await;
+    term.event("the refusal", |e| *e == TerminalEvent::InputRefused)
+        .await;
+    term.type_line("echo leaked-2").await;
+    term.input.resize(90, 30).await.unwrap();
+
+    // While the agent's command runs, a lone Ctrl-C interrupts it; other typing is refused.
+    world.start_bash("sleep", "sleep 300");
+    world
+        .relay_agent_shell("the command running", |s| {
+            matches!(s, ShellState::Running { .. })
+        })
+        .await;
+    let deadline = Instant::now() + DEADLINE;
+    let interrupted = loop {
+        if let Some(result) = world.answer("sleep") {
+            break result;
+        }
+        assert!(Instant::now() < deadline, "Ctrl-C never went through");
+        term.input.send(b"\x03".to_vec()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(
+        matches!(
+            interrupted,
+            HostResult::Bash {
+                exit_code: Some(130),
+                ..
+            }
+        ),
+        "{interrupted:?}"
+    );
+    term.type_line("echo leaked-3").await;
+    term.event("the refusal while running", |e| {
+        *e == TerminalEvent::InputRefused
+    })
+    .await;
+
+    // A command waiting for input takes the user's typing until it ends.
+    world.start_bash("ask", "read -r -p 'name? ' answer; echo got:$answer");
+    world
+        .relay_agent_shell("the command waiting for input", |s| {
+            matches!(s, ShellState::WaitingInput { .. })
+        })
+        .await;
+    // Ctrl-U first: typed again until it goes through, the line holds one answer.
+    term.type_until(b"\x15alice", "the answer echoed", |t| {
+        t.screen.contains("name? alice")
+    })
+    .await;
+    term.input.send(b"\r".to_vec()).await.unwrap();
+    let HostResult::Bash { output, .. } = world.finished("ask").await else {
+        panic!()
+    };
+    assert!(output.ends_with("got:alice"), "{output:?}");
+
+    // Back at the prompt, typing is refused again.
+    world
+        .relay_agent_shell("the shell idle", |s| *s == ShellState::Idle)
+        .await;
+    term.type_until_refused(b"\x15").await;
+    term.type_line("echo leaked-4").await;
+
+    // Nothing refused reached the shell: the agent's next command runs on a clean line.
+    let HostResult::Bash { output, .. } = world.bash("after", "echo after-$((1+1))").await else {
+        panic!()
+    };
+    assert_eq!(output, "after-2");
+    term.until("the agent's command", |t| t.screen.contains("after-2"))
+        .await;
+    assert!(!term.screen.contains("leaked"), "{:?}", term.screen);
 }

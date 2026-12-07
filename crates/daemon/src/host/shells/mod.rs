@@ -77,7 +77,12 @@ struct Active {
     exit: Option<i32>,
     output: Output,
     last_output: Instant,
+    /// Waiting for input now (quiet, in a terminal read): the `terminal_input` request is up.
     waiting: bool,
+    /// The user may type into the command: from when it waits for input until it ends or stops
+    /// reading the terminal (the echo of what the user types doesn't close it). The shell's
+    /// state shows it as `waiting_input`.
+    input_open: bool,
     waited: bool,
     timed_out: bool,
     cancelled: bool,
@@ -169,7 +174,7 @@ impl Shell {
         let inner = self.lock();
         let state = match (&inner.proc, &inner.active) {
             (None, _) => ShellState::Gone,
-            (Some(_), Some(a)) if a.waiting => ShellState::WaitingInput {
+            (Some(_), Some(a)) if a.input_open => ShellState::WaitingInput {
                 call_id: a.call_id.clone(),
             },
             (Some(_), Some(a)) => ShellState::Running {
