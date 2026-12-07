@@ -419,6 +419,36 @@ networking.nftables = {
   IPAddressDeny = "any"; IPAddressAllow = "localhost"; };`. It doesn't cover processes started
   outside a login session.
 
+### Git for agent users
+
+An agent on a dedicated user commits and pushes like a colleague with fewer rights: the commits
+are yours, the pushes and pull requests come from an account of its own, and only you merge.
+With Forgejo at `git.example.com`, your account `alice` and the agent's account `alice-agent`:
+
+- **Authorship:** the agent user's git config carries your identity (`user.name "Alice
+  Example"`, `user.email alice@example.com`), so its commits are authored as you. Pushes and pull
+  requests go through `alice-agent`, so the forge shows who pushed and opened them.
+- **Branch protection:** protect `main` (and release branches) so that only you can push or merge
+  there. Give `alice-agent` write access to the repositories it works on (or let it push to its
+  own forks) and nothing more: no admin, no protection overrides. The agent pushes its branches,
+  opens a pull request, and you review and merge in the forge's web UI.
+- **The credential stays outside the agent user.** The agent may use the account but never holds
+  its token or key, so it can't take it elsewhere or widen it:
+  - over HTTPS, a small local proxy runs as a system service under its own user, holds
+    `alice-agent`'s token (e.g. a systemd credential) and forwards `127.0.0.1:3129` to
+    `https://git.example.com`, setting the `Authorization` header itself (replacing any the
+    client sends). The agent user's git config rewrites the forge's URL to it
+    (`url."http://127.0.0.1:3129/".insteadOf = "https://git.example.com/"`), and the egress rules
+    above allow that port next to the allow-list proxy;
+  - over SSH, an ssh-agent with `alice-agent`'s key runs under another user and exposes only its
+    socket to the agent user (`SSH_AUTH_SOCK`, group-readable); the key file itself stays
+    unreadable, and the forge's SSH port needs a way out (through the allow-list proxy, or a rule).
+- **Pull requests:** `fj pr create` (forgejo-cli) from the pushed branch, pointed at the same
+  proxy, so it too never sees the token.
+- **The forge is the boundary.** At sandbox level off (as dedicated users run), controlroom's
+  mediated `git push` (a push approved in the session, spec §11.5b) isn't active: the agent pushes
+  directly, so branch protection and `alice-agent`'s permissions are what hold.
+
 ### Work machines
 
 On a machine where you can't create users or change the firewall (no root), the entry is your
