@@ -31,6 +31,8 @@ export interface TerminalHandlers {
   /** The terminal's foreground program; null at the shell's prompt. */
   foreground(name: string | null): void;
   status(status: LinkStatus): void;
+  /** The server dropped typed input: the agent's shell is read-only now. */
+  refused(): void;
 }
 
 export interface TerminalLink {

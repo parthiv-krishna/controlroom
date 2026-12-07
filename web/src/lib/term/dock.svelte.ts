@@ -20,6 +20,8 @@ class Docks {
   private states = $state<Record<SessionId, DockState>>({});
   /** A request for the open terminal to take the keyboard focus. */
   focusRequest = $state<{ session: SessionId; shell: string; n: number } | null>(null);
+  /** The read-only hint was shown (once per visit, for any of the agent's shells). */
+  readOnlyHinted = $state(false);
 
   get(session: SessionId): DockState {
     return this.states[session] ?? { open: false, shell: null, opening: null, height: DEFAULT_HEIGHT };

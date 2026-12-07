@@ -6,15 +6,20 @@
   // - Keys: every key goes to the PTY except the pane navigator's Ctrl-h/j/k/l, which pass through
   //   while a program on the pass-through list is in the foreground, or after Ctrl-\ (see keys.ts;
   //   the global key handler reads PASS_ATTR).
+  // - Read-only: input `typing` doesn't admit (access.ts: the agent's shells) is never sent but
+  //   reported (`onrefused`), as is input the server refused; the cursor is dim and hollow then.
   import { onMount } from 'svelte';
   import type { Terminal as XtermTerminal } from '@xterm/xterm';
   import { useApp } from '../app/app.svelte';
+  import { admits, type Typing } from './access';
   import type { LinkStatus, TerminalLink, TerminalTarget } from './link';
   import { ctrlChar, isPrefix, passesKeys } from './keys';
 
   let {
     target,
     shellState,
+    typing = 'all',
+    onrefused,
     focusN = 0,
     status = $bindable<LinkStatus>({ state: 'connecting' }),
     foreground = $bindable<string | null>(null),
@@ -24,6 +29,10 @@
     target: TerminalTarget;
     /** The shell's state from the session summary: a gone shell that comes back reattaches. */
     shellState: string;
+    /** What the terminal takes from the keyboard now. */
+    typing?: Typing;
+    /** Typed input was dropped (here or by the server). */
+    onrefused?: () => void;
     /** Bumped to focus the terminal. */
     focusN?: number;
     status?: LinkStatus;
@@ -40,7 +49,10 @@
   let link: TerminalLink | null = null;
   const passing = $derived(passesKeys(foreground) || prefix);
 
+  const readOnly = $derived(typing !== 'all');
+
   const THEME = { background: '#16181d', foreground: '#d7dae0', cursor: '#d7dae0', selectionBackground: '#3a3f4b' };
+  const READ_ONLY_CURSOR = '#5c626e';
   const AGENT_LINE = '#1d2a40';
   const MODIFIERS = new Set(['Control', 'Shift', 'Alt', 'Meta']);
 
@@ -55,7 +67,13 @@
 
   /** Types into the terminal (the phone's extra keys). */
   export function send(data: string): void {
-    link?.input(data);
+    type(data);
+  }
+
+  /** Sends what the terminal takes now; reports the rest. */
+  function type(data: string | Uint8Array): void {
+    if (admits(typing, data)) link?.input(data);
+    else onrefused?.();
   }
 
   onMount(() => {
@@ -97,13 +115,14 @@
         output: (data) => t.write(data),
         foreground: (name) => (foreground = name),
         status: (s) => (status = s),
+        refused: () => onrefused?.(),
       });
       t.onData((data) => {
         const control = ctrl ? ctrlChar(data) : null;
         if (control) ctrl = false;
-        link?.input(control ?? data);
+        type(control ?? data);
       });
-      t.onBinary((data) => link?.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+      t.onBinary((data) => type(Uint8Array.from(data, (c) => c.charCodeAt(0))));
       t.onResize(({ cols, rows }) => link?.resize(cols, rows));
       const refit = () => {
         try {
@@ -141,6 +160,14 @@
     if (focusN) term?.focus();
   });
 
+  // A read-only terminal's cursor doesn't invite typing: dim, and hidden while unfocused.
+  $effect(() => {
+    if (!term) return;
+    term.options.theme = { ...THEME, cursor: readOnly ? READ_ONLY_CURSOR : THEME.cursor };
+    term.options.cursorStyle = readOnly ? 'underline' : 'block';
+    term.options.cursorInactiveStyle = readOnly ? 'none' : 'outline';
+  });
+
   // A terminal whose shell ended attaches again once the shell is back (the agent's next
   // command reopens it).
   let endedAt: string | null = null;
@@ -152,7 +179,7 @@
 </script>
 
 <!-- data-term-pass is PASS_ATTR (keys.ts): the global key handler leaves Ctrl-h/j/k/l to us. -->
-<div class="xt" data-term-pass={passing ? '' : undefined}>
+<div class="xt" class:ro={readOnly} data-term-pass={passing ? '' : undefined}>
   {#if prefix}<span class="xt-prefix">Ctrl-\: the next key goes to the terminal</span>{/if}
   <div class="xt-host" bind:this={host} aria-label="Terminal {target.shell}"></div>
 </div>
@@ -161,6 +188,7 @@
   .xt { position: relative; flex: 1; min-height: 0; background: #16181d; padding: 4px 0 0 6px; display: flex; }
   .xt-host { flex: 1; min-width: 0; min-height: 0; }
   .xt-host :global(.xterm) { height: 100%; }
+  .xt.ro .xt-host :global(.xterm) { cursor: default; }
   .xt-host :global(.xt-agent) { box-shadow: inset 3px 0 0 #5b8def; pointer-events: none; }
   .xt-prefix { position: absolute; right: 10px; top: 6px; z-index: 5; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: #5b8def; color: #fff; }
 </style>

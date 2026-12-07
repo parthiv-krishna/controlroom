@@ -7,8 +7,13 @@
   // dock only hides the tabs. On the desktop the dock sits below the composer, its tab strip
   // always visible, resizable from its top edge; on the phone the terminal opens full screen with
   // an extra-keys row. xterm.js is only loaded once a terminal opens.
+  // The agent's shells are read-only for the user (access.ts): their tabs carry a read-only mark,
+  // typing into one shows a hint once, and the phone shows no extra keys for them. While the
+  // agent's command waits for input, the shell takes typing ("Waiting for input").
   import { onSession, useApp } from '../app/app.svelte';
   import type { MachineId, Shell, Workspace } from '../protocol';
+  import Icon from '../ui/Icon.svelte';
+  import { READ_ONLY_HINT, READ_ONLY_TITLE, typing } from './access';
   import { DOCK_MIN_HEIGHT, docks } from './dock.svelte';
   import ExtraKeys from './ExtraKeys.svelte';
   import { passesKeys } from './keys';
@@ -42,6 +47,19 @@
   let xterm: XTerm | undefined = $state();
   /** The live foreground from the stream, else the summary's. */
   const fg = $derived(status.state === 'live' ? foreground : (cur?.foreground ?? null));
+  const curTyping = $derived(cur ? typing(cur) : 'all');
+  /** The shell the read-only hint shows for; it goes with that tab or once typing works. */
+  let hintFor = $state<string | null>(null);
+  $effect(() => {
+    if (hintFor !== null && (hintFor !== cur?.name || curTyping === 'all')) hintFor = null;
+  });
+
+  /** Typing was refused: the hint, the first time. */
+  function refused() {
+    if (docks.readOnlyHinted || !cur) return;
+    docks.readOnlyHinted = true;
+    hintFor = cur.name;
+  }
 
   function pick(shell: Shell) {
     docks.update(session.id, { open: true, shell: shell.name });
@@ -135,6 +153,7 @@
               <button class="tab" role="tab" aria-selected={on} title="{g.label}: {shell.cwd}" onclick={() => pick(shell)}
                 >{#if mine}<span class="who">{raw ? 'unsandboxed' : 'you'}</span>{' '}{/if}{tabLabel(shell)}
                 {#if !mine}
+                  {#if typing(shell) !== 'all'}<span class="ro" title={READ_ONLY_TITLE}><Icon name="eye" size={12} label="read-only" /></span>{/if}
                   {#if shell.state.state === 'waiting_input'}<span class="mark wait">⌨ input</span>
                   {:else if shell.state.state === 'running'}<span class="mark agent">agent</span>
                   {:else if shell.state.state === 'gone'}<span class="mark">exited</span>{/if}
@@ -157,7 +176,8 @@
       <div class="banner" role="status">Opening terminal…</div>
     {:else if st.open && cur}
       <!-- One status at a time: the link first (nothing can be typed until it is live), then what
-           the agent's shell waits for, then the unsandboxed mark (its red edge stays regardless). -->
+           the agent's shell waits for or the read-only hint, then the unsandboxed mark (its red
+           edge stays regardless). -->
       {#if status.state === 'detached'}
         <div class="banner" role="status">⚠ {status.reason}</div>
       {:else if status.state === 'ended'}
@@ -167,6 +187,8 @@
         <div class="banner" role="status">{STATUS[status.state]}</div>
       {:else if !isMine(cur) && cur.state.state === 'waiting_input'}
         <div class="banner wait" role="status" title="Passwords aren't echoed">⌨ <b>Waiting for input</b></div>
+      {:else if hintFor !== null}
+        <div class="banner" role="status"><Icon name="eye" size={12} /> {READ_ONLY_HINT}</div>
       {:else if isUnsandboxed(cur)}
         {@const where = whereOf(cur)}
         <div class="banner unsandboxed" role="status">UNSANDBOXED: your terminal as {where.user ?? 'your SSH user'} on {where.machine}</div>
@@ -177,9 +199,20 @@
         </div>
       {/if}
       {#key cur.name}
-        <XTerm bind:this={xterm} target={{ session: session.id, shell: cur.name }} shellState={cur.state.state} {focusN} bind:status bind:foreground bind:prefix bind:ctrl />
+        <XTerm
+          bind:this={xterm}
+          target={{ session: session.id, shell: cur.name }}
+          shellState={cur.state.state}
+          typing={curTyping}
+          onrefused={refused}
+          {focusN}
+          bind:status
+          bind:foreground
+          bind:prefix
+          bind:ctrl
+        />
       {/key}
-      {#if !app.desk}<ExtraKeys send={extra} bind:ctrl />{/if}
+      {#if !app.desk && curTyping === 'all'}<ExtraKeys send={extra} bind:ctrl />{/if}
     {/if}
   </section>
 {/if}
@@ -206,6 +239,7 @@
   .raw .who { background: var(--bad); color: #fff; text-transform: uppercase; letter-spacing: 0.03em; }
   .x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 7px 2px 3px; }
   .x:hover { color: var(--fg); }
+  .ro { display: inline-flex; color: var(--muted); }
   .mark { font: 11px var(--font); color: var(--muted); }
   .mark.agent { color: var(--info); }
   .mark.wait { color: var(--warn); font-weight: 600; }

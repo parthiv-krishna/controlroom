@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Shell, Workspace } from '../protocol';
+import { admits, typing } from './access';
 import { FixtureTerminals } from './fixture';
 import { ctrlChar, passesKeys, terminalTakesKeys } from './keys';
 import type { LinkStatus } from './link';
@@ -80,6 +81,7 @@ describe('fixture terminals', () => {
         output: (d) => (screen += new TextDecoder().decode(d)),
         foreground: (n) => foreground.push(n),
         status: (s) => status.push(s),
+        refused: () => {},
       },
     );
     await Promise.resolve();
@@ -95,6 +97,26 @@ describe('fixture terminals', () => {
     expect(screen).toContain('authenticated');
     expect(screen).not.toContain('s3cret');
     expect(terminals.log[0]).toMatchObject({ inputs: ['stty size\r', 'vim\r', ':q\r', 'sudo true\rs3cret\r'], resizes: [[120, 40]] });
+  });
+});
+
+describe('typing', () => {
+  it("goes to the user's terminals; the agent's take it only while a command waits for input, and Ctrl-C while one runs", () => {
+    const at = (state: Shell['state'], owner: Shell['owner'] = 'agent') => typing({ ...shell('devbox', 'w1', owner), state });
+    expect(at({ state: 'idle' }, 'user')).toBe('all');
+    expect(at({ state: 'idle' }, 'unknown')).toBe('all');
+    expect(at({ state: 'idle' })).toBe('none');
+    expect(at({ state: 'gone' })).toBe('none');
+    expect(at({ state: 'unknown' })).toBe('none');
+    expect(at({ state: 'running', call_id: 'c1' })).toBe('interrupt');
+    expect(at({ state: 'waiting_input', call_id: 'c1' })).toBe('all');
+
+    expect(admits('all', 'ls\r')).toBe(true);
+    expect(admits('none', '\x03')).toBe(false);
+    expect(admits('interrupt', '\x03')).toBe(true);
+    expect(admits('interrupt', Uint8Array.of(3))).toBe(true);
+    expect(admits('interrupt', '\x03q')).toBe(false);
+    expect(admits('interrupt', '')).toBe(false);
   });
 });
 

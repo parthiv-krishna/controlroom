@@ -46,12 +46,13 @@ class FakeSocket {
 const last = () => FakeSocket.all[FakeSocket.all.length - 1];
 
 function handlers() {
-  const log = { resets: 0, output: '', foreground: [] as (string | null)[], status: [] as LinkStatus[] };
+  const log = { resets: 0, output: '', foreground: [] as (string | null)[], status: [] as LinkStatus[], refused: 0 };
   const h: TerminalHandlers = {
     reset: () => log.resets++,
     output: (d) => (log.output += new TextDecoder().decode(d)),
     foreground: (n) => log.foreground.push(n),
     status: (s) => log.status.push(s),
+    refused: () => log.refused++,
   };
   return { h, log, state: () => log.status[log.status.length - 1]?.state };
 }
@@ -92,6 +93,7 @@ describe('terminal socket', () => {
     last().output('$ ');
     link.input('ls\r');
     last().event({ kind: 'foreground', name: 'vim' });
+    last().event({ kind: 'input_refused' });
     last().event({ kind: 'detached', reason: 'devbox is unreachable' });
     link.input('lost');
     last().event({ kind: 'attached', reset: false });
@@ -99,6 +101,7 @@ describe('terminal socket', () => {
     expect(log.output).toBe('$ ');
     expect(last().typed).toEqual(['ls\r']);
     expect(log.foreground).toEqual(['vim']);
+    expect(log.refused).toBe(1);
     expect(log.status.map((s) => s.state)).toEqual(['connecting', 'live', 'detached', 'live']);
     expect(log.resets).toBe(1);
   });

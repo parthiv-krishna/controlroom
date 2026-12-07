@@ -64,6 +64,9 @@ export function openTerminalSocket(base: string, target: TerminalTarget, handler
       case 'ended':
         status({ state: 'ended', reason: e.reason });
         return true;
+      case 'input_refused':
+        handlers.refused();
+        return false;
       default:
         return false;
     }

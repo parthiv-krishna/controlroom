@@ -39,6 +39,7 @@ export const ICONS = {
   close: [stroke('M4 4l8 8M12 4l-8 8', 1.6)],
   more: [fill(circle(3.2, 8, 1.3)), fill(circle(8, 8, 1.3)), fill(circle(12.8, 8, 1.3))],
   lock: [stroke('M3.6 7.2h8.8a.8.8 0 0 1 .8.8v5.2a.8.8 0 0 1-.8.8H3.6a.8.8 0 0 1-.8-.8V8a.8.8 0 0 1 .8-.8z', 1.4), stroke('M5.2 7.2V5a2.8 2.8 0 0 1 5.6 0v2.2', 1.4)],
+  eye: [stroke('M1.4 8S3.8 3.6 8 3.6 14.6 8 14.6 8 12.2 12.4 8 12.4 1.4 8 1.4 8z', 1.4), stroke(circle(8, 8, 2), 1.4)],
 } satisfies Record<string, IconPath[]>;
 
 export type IconName = keyof typeof ICONS;
