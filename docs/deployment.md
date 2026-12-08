@@ -131,8 +131,8 @@ Changes apply to new launches. Agents outlive restarts of both services, so rest
 running agent launched before a key, sign-in, route or profile model access changed in Settings ›
 Models at its next safe point (idle, or right before its next run), resuming its conversation, so
 nothing needs a manual restart. It does the same before an agent's sandbox proxy CA expires (30
-days; agents from releases before 0.0.42 have nono's 24-hour CA and are replaced as soon as the new
-agent daemon finds them older than 18 hours), and restarts an agent once whose model requests fail
+days; agents launched before the self-healing release have nono's 24-hour CA, and the new agent
+daemon replaces them once they are 18 hours old), and restarts an agent once whose model requests fail
 at the connection level. Changes to the server's own files (`sandbox.toml` routes,
 `LoadCredential`) aren't tracked: use the session's *⋯ › Restart agent* after them (it relaunches
 the agent with a fresh launch and resumes its conversation; a running turn stops, after a
