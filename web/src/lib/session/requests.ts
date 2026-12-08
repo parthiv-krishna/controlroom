@@ -1,4 +1,5 @@
-// A session's open requests and agent notices, as pinned above its composer.
+// A session's open requests and agent notices: the attention line counts them, the timeline
+// shows them where they occur.
 import type { FeedSession, OpenNotice, Request } from '../protocol';
 import type { ItemOf } from '../state/timeline.svelte';
 
@@ -27,31 +28,4 @@ export function openNotices(s: FeedSession, timeline: ReadonlyMap<string, ItemOf
     open.set(it.id, { item_id: it.id, level: it.level, text: it.text, created_at: it.ts, origin_child: it.actor === 'root' ? null : it.actor });
   }
   return [...open.values()].sort((a, b) => a.created_at - b.created_at);
-}
-
-/** What the tray pins, oldest first. */
-export type Pinned = { kind: 'request'; id: string; at: number; req: Request } | { kind: 'notice'; id: string; at: number; notice: OpenNotice };
-
-/** Open requests and notices in one list, oldest first. */
-export function pinnedItems(requests: Request[], notices: OpenNotice[]): Pinned[] {
-  return [
-    ...requests.map((req): Pinned => ({ kind: 'request', id: req.id, at: req.created_at, req })),
-    ...notices.map((notice): Pinned => ({ kind: 'notice', id: notice.item_id, at: notice.created_at, notice })),
-  ].sort((a, b) => a.at - b.at);
-}
-
-/** The tray's count: "2 requests", "3 notices", "1 request, 2 notices". */
-export function pinnedCount(requests: number, notices: number): string {
-  const n = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
-  return [requests && n(requests, 'request'), notices && n(notices, 'notice')].filter(Boolean).join(', ');
-}
-
-/** Scrolls a pinned request or notice into view, flashes it and focuses its first control. */
-export function revealPinned(id: string): void {
-  const el = document.querySelector<HTMLElement>(`[data-pinned="${CSS.escape(id)}"]`);
-  if (!el) return;
-  el.scrollIntoView({ block: 'nearest' });
-  el.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus({ preventScroll: true });
-  el.classList.add('flash');
-  setTimeout(() => el.classList.remove('flash'), 1500);
 }

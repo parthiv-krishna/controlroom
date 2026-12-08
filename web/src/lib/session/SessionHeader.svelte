@@ -30,7 +30,7 @@
   const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);
   const schedules = $derived(app.client.feed.scheduleList.filter((x) => x.session_id === s.id).length);
-  const schedulesShown = $derived(app.view.panels['schedules:' + key] ?? schedules > 0);
+  const schedulesShown = $derived(app.view.panels['schedules:' + key] ?? false);
   const online = $derived(app.client.online);
   const jobs = $derived(detail?.jobs.length ?? 0);
   const actions = $derived.by((): MenuAction[] => [

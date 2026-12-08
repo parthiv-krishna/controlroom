@@ -1,8 +1,10 @@
 <script lang="ts">
   // The session timeline: one component per item kind, windowed (only rows near the viewport are
   // in the DOM, with measured heights in a Fenwick tree), patched in place while text streams, and
-  // stuck to the bottom unless the user scrolled up. Open requests are pinned above the composer
-  // (`RequestTray`), not here. A "Started fresh" divider precedes the first row of each agent
+  // stuck to the bottom unless the user scrolled up. On open, an idle session shows its latest
+  // agent reply from its top when the rest doesn't fit below it. Open requests and notices act
+  // where they occur; those without an item here (a subagent's, or not arrived yet) follow the
+  // last row (`OpenCards`). A "Started fresh" divider precedes the first row of each agent
   // session started fresh. The raw view replaces the list while it is open.
   import { onDestroy, untrack } from 'svelte';
   import { useApp } from '../app/app.svelte';
@@ -12,6 +14,7 @@
   import { Timeline } from '../state/timeline.svelte';
   import { provideTimeline } from './context';
   import ItemView from './ItemView.svelte';
+  import OpenCards from './OpenCards.svelte';
   import RawView from './RawView.svelte';
 
   let { s }: { s: FeedSession } = $props();
@@ -65,6 +68,15 @@
   let layout = $state(0);
   /** Follow new content (the user hasn't scrolled up). */
   let stick = true;
+  /**
+   * Opening: an idle session's view holds the latest agent reply's top in view rather than the
+   * very bottom, until the user scrolls, jumps or new rows arrive.
+   */
+  let anchoring = untrack(() => s.state !== 'working' && s.state !== 'starting');
+  /** The rows the view was anchored with (their count and last id). */
+  let anchoredTo: string | null = null;
+  /** Where the view last scrolled itself (a different position is the user's). */
+  let placed = -1;
   /** A jump to an item is in progress (don't snap back to the bottom). */
   let focusing = false;
   /** Measured heights by item id; kept for rows scrolled out of the window. */
@@ -108,7 +120,23 @@
   function onScroll() {
     if (!scroller) return;
     scrollTop = scroller.scrollTop;
+    if (anchoring && Math.abs(scroller.scrollTop - placed) > 2) anchoring = false;
     stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < STICK_PX;
+  }
+
+  /** The latest top-level agent message. */
+  const latestReply = $derived(rows.findLast((c) => c.item.kind === 'message' && c.item.role === 'agent' && c.item.actor === 'root')?.id ?? null);
+
+  /** Scrolls to the bottom, or while anchoring no further than the latest reply's top. */
+  function follow(el: HTMLDivElement) {
+    let top = el.scrollHeight - el.clientHeight;
+    const i = anchoring && latestReply ? position.get(latestReply) : undefined;
+    if (latestReply && i !== undefined) {
+      const row = el.querySelector<HTMLElement>(`[data-row="${CSS.escape(latestReply)}"]`);
+      top = Math.min(top, row ? row.offsetTop : index.offset(i));
+    }
+    placed = Math.max(0, top);
+    el.scrollTop = placed;
   }
 
   $effect(() => {
@@ -120,11 +148,19 @@
     return () => ro.disconnect();
   });
 
-  // Follow new content while stuck to the bottom.
+  // Follow new content while stuck to the bottom (or anchored). Rows arriving after the anchor
+  // was set (the user sent a message, an answer let the agent go on) end it.
   $effect(() => {
     void layout;
-    void rows;
-    if (stick && scroller && !focusing) scroller.scrollTop = scroller.scrollHeight;
+    if (!scroller || focusing) return;
+    if (anchoring && rows.length) {
+      const signature = `${rows.length}:${rows.at(-1)!.id}`;
+      if (anchoredTo !== null && anchoredTo !== signature) {
+        anchoring = false;
+        stick = true;
+      } else anchoredTo = signature;
+    }
+    if (stick || anchoring) follow(scroller);
   });
 
   // ------------------------------------------------------------------- jumping to an item
@@ -139,12 +175,14 @@
       app.view.focusItem = null;
       focusing = true;
       stick = false;
+      anchoring = false;
       scroller!.scrollTop = Math.max(0, index.offset(i) - viewport / 3);
       requestAnimationFrame(() => {
         focusing = false;
         const el = scroller?.querySelector<HTMLElement>(`[data-item="${CSS.escape(target.id)}"]`);
         if (!el) return;
         el.scrollIntoView({ block: 'center' });
+        if (target.control) el.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus({ preventScroll: true });
         el.classList.add('flash');
         setTimeout(() => el.classList.remove('flash'), 1500);
       });
@@ -177,6 +215,7 @@
       {/each}
       <div style:height="{padBottom}px" aria-hidden="true"></div>
       {#each fresh.trailing as a (a.native_id)}{@render divider()}{/each}
+      <OpenCards {s} {timeline} />
     </div>
   </div>
 {/if}

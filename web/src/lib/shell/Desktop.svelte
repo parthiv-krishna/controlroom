@@ -4,7 +4,7 @@
   // its pull tab or the screen edge peeks it over the content, and the tab becomes the pin.
   import { useApp } from '../app/app.svelte';
   import SessionList from '../list/SessionList.svelte';
-  import { health } from '../model/projects';
+  import { hasTasks, health } from '../model/projects';
   import NotificationsPanel from '../notifications/NotificationsPanel.svelte';
   import SessionHeader from '../session/SessionHeader.svelte';
   import SessionPane from '../session/SessionPane.svelte';
@@ -19,6 +19,8 @@
   const detail = $derived(cur ? app.detail(cur) : null);
   const h = $derived(health(app.notesCtx, app.scope));
   const notesShown = $derived(prefs.notesPin || view.notesOpen);
+  /** A pinned board without tasks is one line high. */
+  const boardEmpty = $derived(!view.openTask && !hasTasks(app.ctx, app.scope));
 
   // ---- peek on hover (unpinned panes only)
   const timers: Partial<Record<'l' | 't' | 'r', ReturnType<typeof setTimeout>>> = {};
@@ -82,6 +84,7 @@
   class:left-unpinned={!prefs.leftPin}
   class:left-peek={view.leftPeek}
   class:top-pinned={prefs.topPin}
+  class:board-empty={boardEmpty}
   class:notes-pinned={prefs.notesPin}
   style:--list-w="{prefs.listWidth}px"
   style:--notes-w="{prefs.notesWidth}px"
@@ -97,7 +100,7 @@
       <div class="bph"><b>Tasks</b></div>
       <TasksPane />
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (a mouse drag handle; [ t ] toggle the panes by keyboard) -->
-      {#if prefs.topPin}<div class="rs h" role="separator" aria-orientation="horizontal" aria-label="Resize tasks" onmousedown={(e) => startResize(e, 'board')}></div>{/if}
+      {#if prefs.topPin && !boardEmpty}<div class="rs h" role="separator" aria-orientation="horizontal" aria-label="Resize tasks" onmousedown={(e) => startResize(e, 'board')}></div>{/if}
     </section>
   {/if}
   {#if notesShown}<NotificationsPanel overlay={!prefs.notesPin} />{/if}
@@ -137,6 +140,7 @@
   .cx.left-unpinned { --c-rail: 0px; --c-list: 0px; }
   .cx.notes-pinned { --c-notes: var(--notes-w); }
   .cx.top-pinned { --r-board: var(--board-h); }
+  .cx.top-pinned.board-empty { --r-board: auto; }
   .cx > :global(.list) { border-right: 1px solid var(--line); }
   .cx.left-unpinned > :global(.rail), .cx.left-unpinned > :global(.list) { visibility: hidden; overflow: hidden; }
   .cx.left-peek > :global(.rail) { visibility: visible; position: fixed; left: 0; top: 0; bottom: 0; width: var(--rail-w); z-index: 73; }

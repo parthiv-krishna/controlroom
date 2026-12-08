@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextUsage, SessionUsage } from '../protocol';
-import { formatTokens, partsToDrop, statusParts, type PartKey } from './statusline';
+import { formatTokens, statusParts } from './statusline';
 
 const usage = (input: number, output: number, cache_read: number, cache_write: number, cost: number, latest_cache_hit: number | null): SessionUsage => ({
   tokens: { input, output, cache_read, cache_write },
@@ -54,42 +54,5 @@ describe('statusParts', () => {
   it('warns above 70 % and errs above 90 %', () => {
     const level = (used: number) => statusParts(ZERO, ctx(used, 1000)).at(-1)!.level;
     expect([700, 701, 900, 901, 1200].map(level)).toEqual([null, 'warn', 'warn', 'full', 'full']);
-  });
-});
-
-describe('partsToDrop', () => {
-  const parts = statusParts(usage(430_000, 378_000, 303_000_000, 54_000_000, 337.7, 0.993), ctx(160_000, 1_000_000));
-  // One pixel per character, a 1px gap, no padding.
-  const widths = new Map(parts.map((p) => [p.key, p.text.length] as [PartKey, number]));
-  const drop = (available: number) => [...partsToDrop(parts, widths, 1, 0, available)];
-
-  it('keeps everything that fits', () => {
-    expect(drop(50)).toEqual([]);
-  });
-
-  it('drops W, then R, then CH, …, never the context', () => {
-    expect(drop(49)).toEqual(['cache_write']);
-    expect(drop(45)).toEqual(['cache_write']);
-    expect(drop(44)).toEqual(['cache_write', 'cache_read']);
-    expect(drop(39)).toEqual(['cache_write', 'cache_read']);
-    expect(drop(38)).toEqual(['cache_write', 'cache_read', 'cache_hit']);
-    expect(drop(1)).toEqual(['cache_write', 'cache_read', 'cache_hit', 'input', 'output', 'cost']);
-  });
-
-  it('skips parts the line does not have', () => {
-    const few = statusParts(usage(10, 5, 0, 0, 0.5, null), ctx(15, 1000));
-    const w = new Map(few.map((p) => [p.key, p.text.length] as [PartKey, number]));
-    expect([...partsToDrop(few, w, 1, 0, 19)]).toEqual(['input']);
-  });
-});
-
-describe('the account part', () => {
-  it('names the account after the cost, and is dropped after the cost', () => {
-    const parts = statusParts(usage(10, 5, 0, 0, 0.5, null), ctx(15, 1000), 'work');
-    expect(parts.map((p) => p.text)).toEqual(['↑10', '↓5', '$0.500', 'work', '1.5%/1.0k']);
-    const widths = new Map<PartKey, number>(parts.map((p) => [p.key, 10]));
-    expect([...partsToDrop(parts, widths, 0, 0, 20)]).toEqual(['input', 'output', 'cost']);
-    expect([...partsToDrop(parts, widths, 0, 0, 10)]).toEqual(['input', 'output', 'cost', 'account']);
-    expect(statusParts(ZERO, null, 'work')).toEqual([]);
   });
 });

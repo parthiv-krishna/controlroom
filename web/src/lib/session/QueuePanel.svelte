@@ -1,6 +1,7 @@
 <script lang="ts">
   // The queue: items in send order (an item being handed over shows "sending" and stays until the
-  // agent has it), send now, reorder, edit, remove; auto-send; a paused queue resumes.
+  // agent has it), send now, reorder, edit, remove; auto-send; a paused queue resumes. A send-now
+  // waiting for a safe point says so in the header.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { contentText, textContent } from '../model/misc';
@@ -20,6 +21,7 @@
 <div class="queue" class:one={items.length === 1} aria-label="Queue">
   <div class="qh">
     <b>Queue</b> <span class="muted">({s.queue.len})</span>
+    {#if s.queue.send_now_pending}<span class="pending"><span class="spin"></span> sending after this step</span>{/if}
     {#if s.queue.paused}<span class="paused">paused</span><button class="btn xs primary" disabled={!online} onclick={() => app.client.call('queue.resume', onSession(s))}>Resume</button>{/if}
     <label class="auto" title="Send next when a turn ends">
       <input type="checkbox" checked={s.queue.auto_send} disabled={!online} onchange={(e) => app.client.call('session.update', { ...onSession(s), auto_send: e.currentTarget.checked })} /> Auto-send
@@ -49,6 +51,7 @@
   .queue { margin: 0 auto; max-width: 820px; width: calc(100% - 80px); background: var(--bg3); border-radius: 8px 8px 0 0; padding: 6px 10px; font-size: 13px; }
   .qh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 4px; }
   .paused { color: var(--bad); font-size: 12px; }
+  .pending { color: var(--info); font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
   .auto { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
   .item { display: flex; gap: 6px; align-items: center; padding: 3px 0; border-top: 1px solid var(--line); }
   .item.sending { color: var(--info); }

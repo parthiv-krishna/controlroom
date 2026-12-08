@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The running background jobs (spec §8), one row at most and nothing when none runs: finished
+  // The running background jobs (spec §8), in the panel bar below the transcript, one row at most
+  // and nothing when none runs: finished
   // jobs live in the timeline (their row) and in the Jobs sheet (the session's ⋯ menu). A few chips
   // (a phone shows one: the job, or "⚙ N running") and "+N" for the rest; any of them opens the
   // Jobs sheet, where a job's log, follow state and Kill are.
@@ -48,7 +49,7 @@
 
 <style>
   /* One row, always: chips never wrap, the row never grows. */
-  .jobs { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; height: 26px; flex: none; margin: 6px auto 0; max-width: 820px; width: calc(100% - 80px); font-size: 12px; }
+  .jobs { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow: hidden; height: 26px; min-width: 0; font-size: 12px; }
   .chip-j { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; max-width: 220px; height: 22px; border: 1px solid var(--line); border-radius: 999px; padding: 0 9px; background: var(--bg2); font: inherit; color: var(--fg); cursor: pointer; white-space: nowrap; }
   .chip-j.following { border-color: color-mix(in srgb, var(--info) 45%, var(--line)); }
   .chip-j.more { flex: none; color: var(--muted); }
@@ -57,5 +58,4 @@
   .spin { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--info); animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: 0.35; } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-  @media (max-width: 760px) { .jobs { width: auto; margin-left: 12px; margin-right: 12px; } }
 </style>

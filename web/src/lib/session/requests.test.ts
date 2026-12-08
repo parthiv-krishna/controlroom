@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FeedSession, OpenNotice, Request } from '../protocol';
 import type { ItemOf } from '../state/timeline.svelte';
-import { openNotices, openRequests, pinnedCount, pinnedItems } from './requests';
+import { openNotices, openRequests } from './requests';
 
 const req = (id: string, created_at: number, state: Request['state'] = 'pending'): Request => ({
   id, created_at, state, kind: 'permission', title: id, detail: null, body: null, blocking: true, options: [], questions: [], answer: null, origin_child: null,
@@ -35,14 +35,5 @@ describe('openNotices', () => {
 
   it('leaves out a notice the timeline already shows dismissed', () => {
     expect(openNotices(session([], [notice('a', 1)]), new Map([['a', item('a', 1, true)]]))).toEqual([]);
-  });
-});
-
-describe('the tray', () => {
-  it('stacks requests and notices oldest first, and counts each', () => {
-    expect(pinnedItems([req('r', 2)], [notice('n1', 1), notice('n2', 3)]).map((p) => p.id)).toEqual(['n1', 'r', 'n2']);
-    expect(pinnedCount(2, 0)).toBe('2 requests');
-    expect(pinnedCount(0, 3)).toBe('3 notices');
-    expect(pinnedCount(1, 2)).toBe('1 request, 2 notices');
   });
 });

@@ -4,7 +4,7 @@ import { loadFixture } from '../../test/fixture';
 import { emptyFilters, displayName, visibleSessions } from './filters';
 import { groupSessions } from './grouping';
 import { contentText, deepLinkHash, guessDeviceName, lineDiff, parseDeepLink } from './misc';
-import { notes } from './notifications';
+import { notes, problemText } from './notifications';
 import { UNASSIGNED, health, inScope, needsYouElsewhere, taskIn, type Ctx } from './projects';
 import { OFF_WARNING, checkDefaultsPath, defaultLevel, grantLimit, levelChange, looser } from './sandbox';
 import { humanSchedule, inTime, parseCron, runText, runWhen } from './schedule';
@@ -199,10 +199,30 @@ describe('notifications', () => {
     expect(n.blocking.filter((x) => x.req.title === 'Run ./sweep.sh --ctx 64k..128k?')).toHaveLength(1);
     expect(n.blocking.find((x) => x.req.origin_child)?.s.name).toBe('benchmark coordinator');
     expect(n.questions.map((x) => x.req.kind)).toEqual(['question']);
-    expect(n.notices.map((x) => [displayName(x.s), x.notice.level])).toEqual([['inbox triage', 'error'], ['inbox triage', 'warning']]);
-    expect(n.problems.map(displayName)).toEqual(['NixOS module hardening', 'nightly data pipeline']);
     expect(n.finished.map(displayName)).toEqual(['migrate UI to Svelte 5 runes']);
-    expect(n.offline.map((o) => [o.machine.name, o.sessions])).toEqual([['gpubox', 1]]);
+  });
+
+  it('lists notices and problems as one list of alerts, newest first', () => {
+    const alerts = notes(ctx, null).alerts.map((a) => [a.kind, displayName(a.s), a.kind === 'notice' ? a.notice.level : problemText(a.s)]);
+    expect(alerts).toEqual([
+      ['problem', 'NixOS module hardening', 'Failed: Provider error after 3 retries'],
+      ['problem', 'nightly data pipeline', 'Interrupted'],
+      ['notice', 'inbox triage', 'error'],
+      ['notice', 'inbox triage', 'warning'],
+    ]);
+  });
+
+  it("names an auto-continue problem, never the session's preview", () => {
+    const s = { ...byName('inbox triage'), state: 'idle', attention: 'problem', todo: { done: 4, total: 4, auto_continue: 'paused' } } as FeedSession;
+    expect(problemText(s)).toBe('Auto-continue paused');
+    expect(problemText({ ...s, todo: { done: 4, total: 4, auto_continue: 'budget' } })).toBe('Auto-continue budget used');
+  });
+
+  it('lists a machine only while open sessions are blocked on it', () => {
+    expect(notes(ctx, null).blockedMachines).toEqual([]);
+    const dedupe = byName('dataset dedupe');
+    const blocked = { ...ctx, sessions: ctx.sessions.map((s) => (s === dedupe ? { ...s, live_work: { ...s.live_work, host_calls: 1 } } : s)) };
+    expect(notes(blocked, null).blockedMachines.map((o) => [o.machine.name, o.sessions])).toEqual([['gpubox', 1]]);
   });
 });
 

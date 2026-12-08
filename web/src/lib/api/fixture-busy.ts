@@ -15,13 +15,13 @@ const MIN = 60_000;
 
 /** The final agent message: long enough to fill most of a phone screen. */
 export const BUSY_REPLY = [
-  'The nightly check is done. Three machines answered; **gpubox** did not, so its numbers are from yesterday.',
+  'The nightly check is done. Two machines answered; the third did not, so its numbers are from yesterday.',
   '',
   'What changed since the last run:',
   '',
   '- devbox: the backup unit failed once at 03:00 and passed on the retry at 03:20.',
   '- buildbox: the store is at 71% after the garbage collection; nothing else to report.',
-  '- gpubox: unreachable since the evening; its last report showed the driver update pending.',
+  '- the third machine: no answer since the evening; its last report showed a driver update pending.',
   '',
   'What I need from you:',
   '',
@@ -29,7 +29,7 @@ export const BUSY_REPLY = [
   '2. The rebase on buildbox waits for its editor; type in its terminal or interrupt it.',
   '3. The cache cleanup wants to write outside the workspace; allow it for this session or deny it.',
   '',
-  'Once gpubox is back I will rerun its part of the check and compare the driver versions. Until then the summary below leaves it out.',
+  'Once it is back I will rerun its part of the check and compare the driver versions. Until then the summary below leaves it out.',
   '',
   '| machine | store | backups | updates |',
   '| --- | --- | --- | --- |',
@@ -169,7 +169,6 @@ export function withBusySession(source: Fixture): Fixture {
     notices: BUSY_NOTICES.map((text, i) => ({ item_id: `busy-notice-${i + 1}`, level: 'warning', text, created_at: NOW - (8 - i) * MIN, origin_child: null })),
     todo: { done: 4, total: 4, auto_continue: 'paused' },
     live_work: { host_calls: 1, jobs: 0, children: 0, asks: 0 },
-    stale_credentials: false,
     credential_problem: { provider: 'example-ai', label: 'Example AI', sign_in: true, reason: 'refreshing example-ai failed: invalid_grant', at: NOW - 5 * MIN },
   };
   f.snapshot.sessions.push(busy);

@@ -2,6 +2,7 @@
   // The session's schedules (spec §8.1): the server wakes the agent with a canned message on a cron
   // or interval spec. Add, edit, enable, run now, delete; next run, a run waiting for an unreachable
   // machine, and recent runs come from the server. Closed sessions can't have enabled schedules.
+  // Shown unfolded from its summary in the panel bar (count and next run) or ⋯ › Schedules.
   import { useApp } from '../app/app.svelte';
   import { formatIn, humanSchedule, inTime, localZone, parseCron, runText, runWhen } from '../model/schedule';
   import { ago } from '../model/status';
@@ -88,7 +89,7 @@
 
 <div class="sched" aria-label="Schedules" data-pane="schedules">
   <div class="sh">
-    <b>Schedules</b> <span class="muted">{list.length}</span><span class="sp"></span>
+    <span class="sp"></span>
     {#if !draft && supported}<button class="btn xs" disabled={!online} onclick={() => edit(null)}>+ Schedule</button>{/if}
   </div>
   {#if !supported}
@@ -152,7 +153,7 @@
 </div>
 
 <style>
-  .sched { margin: 0 auto; max-width: 820px; width: calc(100% - 80px); border-top: 1px solid var(--line); padding: 6px 0 4px; font-size: 13px; }
+  .sched { margin: 0 auto; max-width: 820px; width: calc(100% - 80px); padding: 2px 0 4px; font-size: 13px; }
   .sh { display: flex; align-items: center; gap: 8px; }
   .row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px dashed var(--line); }
   .row.off { opacity: 0.6; }

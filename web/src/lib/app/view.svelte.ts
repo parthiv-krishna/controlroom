@@ -112,8 +112,11 @@ export class View {
   expanded = $state<Record<string, boolean>>({});
   /** The open raw view per session id, and the records it was opened at. */
   raw = $state<Record<string, RawFocus>>({});
-  /** A timeline item to scroll to and flash (a raw record's link back). */
-  focusItem = $state<{ key: string; id: string } | null>(null);
+  /**
+   * A timeline item to scroll to and flash (a raw record's link back, or what the attention line
+   * or a notification points to); `control` also focuses its first control.
+   */
+  focusItem = $state<{ key: string; id: string; control?: boolean } | null>(null);
 
   get filtering(): boolean {
     return !!this.q.trim() || Object.values(this.filters).some((x) => x.length);

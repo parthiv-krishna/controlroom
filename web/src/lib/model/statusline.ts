@@ -1,7 +1,6 @@
 // The session statusline: the session's usage in pi's footer format (pi 1.2.0,
 // modes/interactive/components/footer.js), e.g. `↑430k ↓378k R303M W54M CH99.3% $337.700 16.0%/1.0M`,
-// the account of the session's model when its provider has several (e.g. `work`), and which parts
-// to drop when it doesn't fit.
+// and the account of the session's model when its provider has several (e.g. `work`).
 import type { ContextUsage, SessionUsage } from '../protocol';
 
 /** One part of the statusline. */
@@ -19,8 +18,6 @@ export interface StatusPart {
   level: 'warn' | 'full' | null;
 }
 
-/** Parts dropped first when the line doesn't fit; the context part always stays. */
-export const DROP_ORDER: readonly PartKey[] = ['cache_write', 'cache_read', 'cache_hit', 'input', 'output', 'cost', 'account'];
 
 /** A token count as pi's footer shows it: `950`, `4.2k`, `430k`, `1.0M`, `303M`. */
 export function formatTokens(count: number): string {
@@ -73,21 +70,4 @@ function contextPart(context: ContextUsage | null): StatusPart {
     value: `${exact(context.used)} / ${exact(size)}`,
     level: pct > 90 ? 'full' : pct > 70 ? 'warn' : null,
   };
-}
-
-/**
- * The parts to hide so the line fits in `available` pixels: drops parts in DROP_ORDER until the
- * shown parts' `widths` (by key) plus a `gap` between neighbors and `extra` (padding) fit.
- */
-export function partsToDrop(parts: readonly StatusPart[], widths: ReadonlyMap<PartKey, number>, gap: number, extra: number, available: number): Set<PartKey> {
-  const dropped = new Set<PartKey>();
-  const width = () => {
-    const shown = parts.filter((p) => !dropped.has(p.key));
-    return extra + shown.reduce((sum, p) => sum + (widths.get(p.key) ?? 0), 0) + gap * Math.max(0, shown.length - 1);
-  };
-  for (const key of DROP_ORDER) {
-    if (width() <= available) break;
-    if (parts.some((p) => p.key === key)) dropped.add(key);
-  }
-  return dropped;
 }

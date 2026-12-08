@@ -1,59 +1,93 @@
 <script lang="ts">
-  // What hasn't been dealt with in the active project: Needs you (blocking requests), Agent notices
-  // (open warnings and errors, until dismissed), Questions (non-blocking; agents keep working),
-  // Failed or stopped, Finished; machines that need the user
-  // or can't be reached; "N more in other projects". Clicking a card opens the session. Under ∗ it
-  // aggregates every profile, each card tagged with its profile (opening one enters it); a project
-  // stays scoped.
+  // What hasn't been dealt with in the active project, one entry per session and thing: Needs you
+  // (blocking requests), Questions (non-blocking; agents keep working), Alerts (agent notices and
+  // sessions with a problem, newest first, one or two lines each), Finished; machines that open
+  // sessions are blocked on; "N more in other projects". Clicking an entry opens the session at
+  // it. A notice's text lives in the transcript: on desktop, the open session's notices say only
+  // their level here. Under ∗ it aggregates every profile, each entry tagged with its profile
+  // (opening one enters it); a project stays scoped.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
+  import { AC_WAITING } from '../model/attention';
   import { displayName } from '../model/filters';
-  import { notes, type RequestNote } from '../model/notifications';
-  import { tasksFor } from '../model/projects';
+  import { notes, problemText, type Alert, type RequestNote } from '../model/notifications';
   import { ago, connLabel, statusKind } from '../model/status';
-  import { machinesOf } from '../model/workspaces';
   import type { FeedSession } from '../protocol';
-  import NoticeCard from '../session/NoticeCard.svelte';
+  import { dismissNotice, setAutoContinue } from '../session/actions';
   import RequestCard from '../session/RequestCard.svelte';
   import MachineFix from '../settings/MachineFix.svelte';
   import ProfileChip from '../profiles/ProfileChip.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import { markdownLine } from '../ui/markdown';
   import StatusIcon from '../ui/StatusIcon.svelte';
 
   let { overlay = false }: { overlay?: boolean } = $props();
   const app = useApp();
   const n = $derived(notes(app.notesCtx, app.scope));
   const others = $derived(app.project ? notes(app.all, null).total - n.total : 0);
-  const fixes = $derived(app.client.feed.machineList.filter((m) => m.connectivity.state === 'action_required'));
-  const unreachable = $derived(n.offline.filter((o) => o.machine.connectivity.state !== 'action_required'));
   const online = $derived(app.client.online);
   const blocking = $derived<[string, string, RequestNote[]]>(['blocking', 'Needs you', n.blocking]);
   const questions = $derived<[string, string, RequestNote[]]>(['questions', 'Questions', n.questions]);
 
-  function openCard(e: MouseEvent, s: FeedSession) {
-    if ((e.target as HTMLElement).closest('button, input, textarea, a')) return;
+  /** Opens the session (at an item of its timeline, if given); clicks on the entry's controls don't. */
+  function openAt(e: Event, s: FeedSession, item?: string) {
+    if (e.target !== e.currentTarget && (e.target as HTMLElement).closest('button, input, textarea, a')) return;
     if (!app.desk) app.view.notesOpen = false;
     app.open(s);
+    if (item) app.view.focusItem = { key: s.id, id: item };
   }
   const isOn = (s: FeedSession) => !!app.view.current && app.view.current.id === s.id;
+  /** The notice's text is in view in the open session's transcript (desktop). */
+  const inView = (s: FeedSession) => app.desk && isOn(s);
 </script>
 
-{#snippet head(s: FeedSession)}
-  {@const t = tasksFor(app.ctxOf(s.profile_id), s)[0]}
+{#snippet head(s: FeedSession, at: number)}
   {@const pf = app.shownProfile(s.profile_id)}
-  <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b>{#if pf}<ProfileChip profile={pf} />{/if}<span class="t">{ago(s.updated_at)}</span></div>
-  <div class="sub">{t ? `${t.title}, ` : ''}{machinesOf(s).map((id) => app.client.feed.machines.get(id)?.name ?? '?').join(', ')}</div>
+  <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b>{#if pf}<ProfileChip profile={pf} />{/if}<span class="t">{ago(at)}</span></div>
+{/snippet}
+
+{#snippet entry(s: FeedSession, item: string | undefined, kind: string, body: import('svelte').Snippet)}
+  <div class="card k-{kind}" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openAt(e, s, item)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openAt(e, s, item); }}>
+    {@render body()}
+  </div>
 {/snippet}
 
 {#snippet requests([kind, label, cards]: [string, string, RequestNote[]])}
   {#if cards.length}
     <div class="sec">{label}</div>
     {#each cards as c (c.s.id + c.req.id)}
-      <div class="card k-{kind}" class:on={isOn(c.s)} role="button" tabindex="0" onclick={(e) => openCard(e, c.s)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(c.s); }}>
-        {@render head(c.s)}
+      {#snippet body()}
+        {@render head(c.s, c.req.created_at)}
         <RequestCard req={c.req} s={c.s} compact />
-      </div>
+      {/snippet}
+      {@render entry(c.s, undefined, kind, body)}
     {/each}
   {/if}
+{/snippet}
+
+{#snippet alert(a: Alert)}
+  {#snippet body()}
+    {@render head(a.s, a.at)}
+    {#if a.kind === 'notice'}
+      {@const level = a.notice.level === 'error' ? 'error' : 'warning'}
+      <div class="what" data-notice={a.notice.item_id}>
+        <span class="lv lv-{level}"><Icon name={level === 'error' ? 'cross' : 'warn'} size={12} label={level === 'error' ? 'Error' : 'Warning'} /></span>
+        <span class="tx">{inView(a.s) ? (level === 'error' ? 'Agent error' : 'Agent warning') : markdownLine(a.notice.text)}</span>
+        <button class="btn xs ghost" aria-label="Dismiss {level} notice" disabled={!online} onclick={() => dismissNotice(app, a.s, a.notice)}>Dismiss</button>
+      </div>
+    {:else}
+      {@const s = a.s}
+      {@const ac = s.todo?.auto_continue}
+      <div class="what">
+        <span class="tx">{problemText(s)}</span>
+        {#if (s.state === 'interrupted' || s.state === 'dormant') && s.resumable}<button class="btn xs primary" disabled={!online} onclick={() => app.client.call('session.resume', onSession(s))}>Resume</button>{/if}
+        {#if s.state === 'interrupted' || s.state === 'failed'}<button class="btn xs" disabled={!online} onclick={() => (app.view.modal = { kind: 'start-fresh', session: { id: s.id } })}>Start fresh</button>{/if}
+        {#if s.state !== 'failed' && s.state !== 'interrupted' && ac && AC_WAITING.has(ac) && ac !== 'budget'}<button class="btn xs primary" aria-label="Resume auto-continue" disabled={!online} onclick={() => setAutoContinue(app, s, true)}>Resume</button>{/if}
+        {#if s.unread}<button class="btn xs ghost" disabled={!online} onclick={() => app.markRead(s)}>Dismiss</button>{/if}
+      </div>
+    {/if}
+  {/snippet}
+  {@render entry(a.s, a.kind === 'notice' ? a.notice.item_id : undefined, a.kind, body)}
 {/snippet}
 
 <aside class="np" class:overlay aria-label="Notifications" data-pane="notifications">
@@ -63,57 +97,34 @@
   </div>
   <div class="nb">
     {@render requests(blocking)}
-    {#if n.notices.length}
-      <div class="sec">Agent notices</div>
-      {#each n.notices as c (c.s.id + c.notice.item_id)}
-        <div class="card k-notice" class:on={isOn(c.s)} role="button" tabindex="0" onclick={(e) => openCard(e, c.s)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(c.s); }}>
-          {@render head(c.s)}
-          <NoticeCard notice={c.notice} s={c.s} compact />
-        </div>
-      {/each}
-    {/if}
     {@render requests(questions)}
-    {#if n.problems.length}
-      <div class="sec">Failed or stopped</div>
-      {#each n.problems as s (s.id)}
-        <div class="card" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openCard(e, s)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(s); }}>
-          {@render head(s)}
-          <div class="what">{s.last_error ?? s.preview}</div>
-          <div class="acts">
-            {#if (s.state === 'interrupted' || s.state === 'dormant') && s.resumable}<button class="btn sm primary" disabled={!online} onclick={() => app.client.call('session.resume', onSession(s))}>Resume</button>{/if}
-            {#if s.state === 'interrupted' || s.state === 'failed'}<button class="btn sm" disabled={!online} onclick={() => (app.view.modal = { kind: 'start-fresh', session: { id: s.id } })}>Start fresh</button>{/if}
-            <button class="btn sm ghost" disabled={!online} onclick={() => app.markRead(s)}>Dismiss</button>
-          </div>
-        </div>
-      {/each}
+    {#if n.alerts.length}
+      <div class="sec">Alerts</div>
+      {#each n.alerts as a (a.key)}{@render alert(a)}{/each}
     {/if}
     {#if n.finished.length}
       <div class="sec">Finished{#if n.finished.length > 1}<button class="link" disabled={!online} onclick={() => n.finished.forEach((s) => app.markRead(s))}>Mark all read</button>{/if}</div>
       {#each n.finished as s (s.id)}
-        <div class="card" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openCard(e, s)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(s); }}>
-          {@render head(s)}
-          <div class="what">{s.preview}</div>
-          <div class="acts"><button class="btn sm ghost" disabled={!online} onclick={() => app.markRead(s)}>Mark read</button></div>
-        </div>
+        {#snippet body()}
+          {@render head(s, s.updated_at)}
+          <div class="what"><span class="tx">{s.preview}</span><button class="btn xs ghost" disabled={!online} onclick={() => app.markRead(s)}>Mark read</button></div>
+        {/snippet}
+        {@render entry(s, undefined, 'finished', body)}
       {/each}
     {/if}
-    {#each fixes as m (m.id)}
-      <div class="card fix">
-        <div class="ch"><StatusIcon kind="attention" /><b>{m.name}</b><span class="t">{connLabel(m)}</span></div>
-        <MachineFix {m} compact />
-      </div>
-    {/each}
-    {#each unreachable as { machine, sessions } (machine.id)}
-      <div class="off">
-        <StatusIcon kind="offline" /><span title="{sessions} session{sessions === 1 ? '' : 's'} with a workspace there"><b>{machine.name}</b> {connLabel(machine)}</span>
-        {#if machine.connectivity.state === 'incompatible'}
+    {#each n.blockedMachines as { machine, sessions } (machine.id)}
+      <div class="off" data-blocked-machine={machine.name}>
+        <StatusIcon kind="offline" /><span title="{sessions} session{sessions === 1 ? '' : 's'} waiting for it"><b>{machine.name}</b> {connLabel(machine)}</span>
+        {#if machine.connectivity.state === 'action_required'}
+          <MachineFix m={machine} compact />
+        {:else if machine.connectivity.state === 'incompatible'}
           <button class="btn sm" disabled={!online} onclick={() => app.client.call('machines.upgrade', { machine_id: machine.id })}>Upgrade</button>
         {:else}
-          <button class="btn sm" disabled={!online} onclick={() => app.client.call('machines.reconnect', { machine_id: machine.id })}>Retry</button>
+          <button class="btn sm" aria-label="Retry connecting to {machine.name}" disabled={!online} onclick={() => app.client.call('machines.reconnect', { machine_id: machine.id })}>Retry</button>
         {/if}
       </div>
     {/each}
-    {#if !n.total && !unreachable.length && !fixes.length}<div class="empty-n">All caught up</div>{/if}
+    {#if !n.total && !n.blockedMachines.length}<div class="empty-n">All caught up</div>{/if}
   </div>
   {#if others > 0}<button class="foot" onclick={() => app.openProject(null)}>{others} more in other projects →</button>{/if}
 </aside>
@@ -128,17 +139,18 @@
   .sec { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); padding: 14px 4px 6px; }
   .link { margin-left: auto; background: none; border: none; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
   .link:hover { color: var(--fg); text-decoration: underline; }
-  .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; margin-bottom: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; margin-bottom: 7px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
   .card:hover { border-color: color-mix(in srgb, var(--muted) 60%, var(--line)); }
   .card.on { border-color: var(--fg); }
-  .card.fix { cursor: default; }
   .ch { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .ch b { flex: 1; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .t { font-size: 11px; color: var(--muted); flex: none; }
-  .sub { font-size: 11.5px; color: var(--muted); padding-left: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .what { font-size: 13px; padding-left: 21px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .acts { display: flex; flex-wrap: wrap; gap: 5px; padding: 3px 0 0 21px; }
-  .off { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 8px 4px; border-top: 1px dashed var(--line); margin-top: 6px; }
+  .what { display: flex; align-items: center; gap: 6px; font-size: 13px; padding-left: 21px; min-width: 0; }
+  .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what .btn { flex: none; }
+  .lv { flex: none; color: var(--warn); }
+  .lv-error { color: var(--bad); }
+  .off { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 8px 4px; border-top: 1px dashed var(--line); margin-top: 6px; }
   .off span { flex: 1; }
   .off b { color: var(--fg); }
   .empty-n { color: var(--muted); text-align: center; padding: 50px 10px; font-size: 13.5px; }
@@ -146,5 +158,6 @@
   .foot:hover { color: var(--fg); }
   @media (max-width: 760px) {
     .np.overlay { left: 0; width: auto; padding-top: env(safe-area-inset-top); z-index: 85; }
+    .what .btn { padding: 5px 10px; }
   }
 </style>

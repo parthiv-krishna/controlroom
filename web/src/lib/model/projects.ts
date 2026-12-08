@@ -32,6 +32,9 @@ export function taskIn(t: Task, scope: Scope): boolean {
   return t.project_ids.includes(scope.id);
 }
 
+/** Whether the scope has any task (the board shows one line when it has none). */
+export const hasTasks = (ctx: Ctx, scope: Scope): boolean => ctx.tasks.some((t) => taskIn(t, scope));
+
 /** A session is in the projects of its linked tasks; Unassigned holds the rest. */
 export function inScope(s: FeedSession, scope: Scope): boolean {
   if (!scope) return true;

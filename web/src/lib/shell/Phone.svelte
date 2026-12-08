@@ -18,7 +18,7 @@
   const cur = $derived(app.current);
   const p = $derived(app.project);
   const n = $derived(notes(app.notesCtx, app.scope));
-  const hot = $derived(n.blocking.length + n.problems.length > 0);
+  const hot = $derived(n.blocking.length > 0 || n.alerts.some((a) => a.kind === 'problem'));
   const elsewhere = $derived(needsYouElsewhere(app.all, app.ctx, app.scope));
   /** The profile named on its ∗. */
   const named = $derived(app.multi && !p ? app.profile : null);
