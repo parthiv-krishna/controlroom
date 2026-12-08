@@ -32,7 +32,7 @@ const isTopLevel = (ctx: Ctx, s: FeedSession): boolean => !s.parent_id || !ctx.s
 
 /** What a session's problem is, in a few words (never its preview: that may repeat a notice). */
 export function problemText(s: FeedSession): string {
-  if (s.state === 'failed') return s.last_error ? `Failed: ${s.last_error}` : 'Failed';
+  if (s.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Failed: ${s.last_error}` : 'Failed';
   if (s.state === 'interrupted') return 'Interrupted';
   const ac = s.todo?.auto_continue;
   if (ac && AC_WAITING.has(ac)) return ac === 'budget' ? 'Auto-continue budget used' : `Auto-continue ${ac}`;

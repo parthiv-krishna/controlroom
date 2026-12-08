@@ -219,6 +219,8 @@ describe('notifications', () => {
     const s = { ...byName('inbox triage'), state: 'idle', attention: 'problem', todo: { done: 4, total: 4, auto_continue: 'paused' } } as FeedSession;
     expect(problemText(s)).toBe('Auto-continue paused');
     expect(problemText({ ...s, todo: { done: 4, total: 4, auto_continue: 'budget' } })).toBe('Auto-continue budget used');
+    const unreachable = { error: 'Connection error.', proxy_log: null, at: 1 };
+    expect(problemText({ ...s, state: 'failed', last_error: 'Connection error.', model_unreachable: unreachable })).toBe("Can't reach the model provider");
   });
 
   it('lists a machine only while open sessions are blocked on it', () => {

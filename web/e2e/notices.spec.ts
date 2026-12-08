@@ -99,3 +99,15 @@ test('Settings › Notifications: which agent notices push', async ({ page }) =>
   await options.filter({ hasText: 'Errors only' }).click();
   await expect.poll(async () => (await calls(page, 'notifications.set_preferences')).map((c) => c.params)).toEqual([{ agent_notices: 'error' }]);
 });
+
+test("agent notices: a pinned notice's detail shows on expand", async ({ page }) => {
+  await start(page, S.inbox);
+  // SAFETY: as above.
+  const recorded = timelines as unknown as Record<string, { items: TimelineItem[] }>;
+  const open = recorded[S.inbox].items.find((i) => i.id === 'an.warning')!;
+  await emitSession(page, S.inbox, [{ op: 'upsert', item: { ...open, detail: 'Unit log: exit code 1 at 03:00.' } as TimelineItem }]);
+  const notice = timeline(page).locator('[data-notice="an.warning"]');
+  await expect(notice.locator('[data-notice-detail]')).toHaveCount(0);
+  await notice.getByRole('button', { name: 'Show all of the warning notice' }).click();
+  await expect(notice.locator('[data-notice-detail]')).toHaveText('Unit log: exit code 1 at 03:00.');
+});

@@ -2,11 +2,13 @@
   // The session's one attention line above the transcript (model/attention): the most urgent item,
   // its first action and "+N" for the rest. A click lists every item with its actions (a popover;
   // a bottom sheet on phones). Requests and notices act where they occur in the timeline; their
-  // items here point there ("Show"). Takes no space when nothing needs the user.
+  // items here point there ("Show"). A failed run that couldn't reach the model provider says so,
+  // with its error and the sandbox proxy's warning as the details. Takes no space when nothing
+  // needs the user.
   import { onSession, useApp } from '../app/app.svelte';
   import { AC_WAITING, attentionItems, type AttentionItem } from '../model/attention';
   import { ago, connLabel, duration } from '../model/status';
-  import type { FeedSession, SessionDetail } from '../protocol';
+  import type { FeedSession, ModelUnreachable, SessionDetail } from '../protocol';
   import { dismissable } from '../ui/actions';
   import Icon from '../ui/Icon.svelte';
   import type { IconName } from '../ui/icons';
@@ -50,7 +52,7 @@
       case 'machine': return `${it.machine.name} ${connLabel(it.machine)}`;
       case 'auto_continue': return it.ac.status === 'budget' ? 'Auto-continue budget used' : `Auto-continue ${it.ac.status}`;
       case 'state':
-        if (it.state === 'failed') return s.last_error ? `Turn failed: ${s.last_error}` : 'Turn failed';
+        if (it.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Turn failed: ${s.last_error}` : 'Turn failed';
         if (it.state === 'interrupted') return 'Interrupted';
         if (it.state === 'dormant') return s.resumable ? 'Agent asleep' : "Can't resume";
         return s.closed_at ? `Archived ${ago(s.closed_at)}` : 'Archived';
@@ -62,6 +64,7 @@
       case 'credential': return it.problem.reason;
       case 'machine': return `Unreachable since ${ago(it.machine.last_seen)}. Tool calls there wait up to ${duration(it.machine.grace_s * 1000)}.`;
       case 'auto_continue': return it.ac.reason ?? undefined;
+      case 'state': return it.state === 'failed' && s.model_unreachable ? unreachableDetail(s.model_unreachable) : undefined;
       default: return undefined;
     }
   }
@@ -133,6 +136,11 @@
     }
   }
 
+  /** A model-unreachable failure's details: the run's error and the sandbox proxy's last warning. */
+  const unreachableDetail = (p: ModelUnreachable) => (p.proxy_log ? `${p.error}\nSandbox proxy: ${p.proxy_log}` : p.error);
+  /** The failed state of a run that couldn't reach the model provider (`[data-model-unreachable]`). */
+  const unreachable = (it: AttentionItem) => (it.kind === 'state' && it.state === 'failed' && !!s.model_unreachable) || undefined;
+
   /** The machine an item is about, for the VM specs' `[data-machine-banner]`. */
   const machineOf = (it: AttentionItem) => (it.kind === 'machine' ? it.machine.name : undefined);
 </script>
@@ -144,7 +152,7 @@
 {/snippet}
 
 {#if top}
-  <div class="att t-{tone(top)}" data-attention data-machine-banner={machineOf(top)} role="group" aria-label="Needs attention" bind:this={anchor}>
+  <div class="att t-{tone(top)}" data-attention data-machine-banner={machineOf(top)} data-model-unreachable={unreachable(top)} role="group" aria-label="Needs attention" bind:this={anchor}>
     <button class="lead" aria-haspopup="dialog" aria-expanded={open} title={title(top)} onclick={() => (open = !open)}>
       <Icon name={icon(top)} size={13} />
       <span class="what">{label(top, false)}</span>
@@ -155,9 +163,13 @@
       <div class="pop" role="dialog" aria-label="Needs attention" use:dismissable={{ close: () => (open = false), anchor }}>
         <ul>
           {#each items as it (it.key)}
-            <li class="t-{tone(it)}" data-attention-item={it.kind} data-machine-banner={machineOf(it)} title={title(it)}>
+            <li class="t-{tone(it)}" data-attention-item={it.kind} data-machine-banner={machineOf(it)} data-model-unreachable={unreachable(it)} title={title(it)}>
               <Icon name={icon(it)} size={13} />
-              <span class="what">{label(it, true)}</span>
+              {#if unreachable(it) && s.model_unreachable}
+                <span class="what two"><span>{label(it, true)}</span><span class="sub">{unreachableDetail(s.model_unreachable)}</span></span>
+              {:else}
+                <span class="what">{label(it, true)}</span>
+              {/if}
               <span class="acts">{@render buttons(actions(it))}</span>
             </li>
           {/each}
@@ -192,6 +204,8 @@
   li { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-top: 1px solid var(--line); }
   li:first-child { border-top: none; }
   li .what { flex: 1; }
+  .two { display: flex; flex-direction: column; }
+  .sub { font-size: 12px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   @media (max-width: 760px) {
     .att { width: auto; margin: 6px 12px 0; }
     .pop {
