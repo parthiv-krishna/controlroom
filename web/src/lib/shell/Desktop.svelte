@@ -2,6 +2,9 @@
   // Desktop (> 760px): three edge panes around the conversation: sessions ← (rail + list), tasks ↑,
   // notifications →. Each pane is pinned (resizable by dragging its inner edge) or unpinned: hovering
   // its pull tab or the screen edge peeks it over the content, and the tab becomes the pin.
+  // Unpinning from the tab doesn't peek the pane right back under the pointer: the side waits
+  // until the pointer has left its tab and edge. A board without tasks peeks as one line, as it
+  // is pinned.
   import { useApp } from '../app/app.svelte';
   import SessionList from '../list/SessionList.svelte';
   import { hasTasks, health } from '../model/projects';
@@ -23,10 +26,16 @@
   const boardEmpty = $derived(!view.openTask && !hasTasks(app.ctx, app.scope));
 
   // ---- peek on hover (unpinned panes only)
-  const timers: Partial<Record<'l' | 't' | 'r', ReturnType<typeof setTimeout>>> = {};
-  function edge(side: 'l' | 't' | 'r', trigger: boolean, open: boolean, set: (v: boolean) => void, inReach: boolean) {
+  type Side = 'l' | 't' | 'r';
+  const timers: Partial<Record<Side, ReturnType<typeof setTimeout>>> = {};
+  /** Sides just unpinned from their tab: no peek until the pointer leaves the trigger. */
+  const held = new Set<Side>();
+  /** The peeking board's height (it is one line without tasks). */
+  let boardPeekH = $state(0);
+  function edge(side: Side, trigger: boolean, open: boolean, set: (v: boolean) => void, inReach: boolean) {
+    if (!trigger) held.delete(side);
     if (!open) {
-      if (trigger) set(true);
+      if (trigger && !held.has(side)) set(true);
       return;
     }
     if (inReach) {
@@ -50,8 +59,14 @@
     if (!prefs.leftPin) edge('l', x <= 6 || onTab('l'), view.leftPeek, (v) => (view.leftPeek = v), x <= railW + prefs.listWidth + 24);
     const colL = prefs.leftPin ? railW + prefs.listWidth : 0;
     const colR = w - (prefs.notesPin ? prefs.notesWidth : 0);
-    if (!prefs.topPin) edge('t', (y <= 4 && Math.abs(x - (colL + colR) / 2) <= 70) || onTab('t'), view.topPeek, (v) => (view.topPeek = v), y <= window.innerHeight * 0.56 + 24);
+    if (!prefs.topPin) edge('t', (y <= 4 && Math.abs(x - (colL + colR) / 2) <= 70) || onTab('t'), view.topPeek, (v) => (view.topPeek = v), y <= (boardPeekH || window.innerHeight * 0.56) + 24);
     if (!prefs.notesPin) edge('r', x >= w - 6 || onTab('r'), view.notesOpen, (v) => (view.notesOpen = v), x >= w - prefs.notesWidth - 24);
+  }
+
+  /** Toggles a pane's pin from its tab; unpinning holds the peek until the pointer leaves. */
+  function pinTab(side: Side, pinned: boolean, toggle: () => void) {
+    if (pinned) held.add(side);
+    toggle();
   }
 
   // ---- drag to resize (pinned panes)
@@ -96,7 +111,7 @@
     {#if cur}<SessionHeader s={cur} {detail} />{:else}<span class="sp"></span>{/if}
   </header>
   {#if prefs.topPin || view.topPeek}
-    <section class="boardp" class:pinned={prefs.topPin} class:overlay={!prefs.topPin} aria-label="Tasks">
+    <section class="boardp" class:pinned={prefs.topPin} class:overlay={!prefs.topPin} aria-label="Tasks" bind:offsetHeight={boardPeekH}>
       <div class="bph"><b>Tasks</b></div>
       <TasksPane />
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions (a mouse drag handle; [ t ] toggle the panes by keyboard) -->
@@ -111,17 +126,17 @@
   {#if !prefs.leftPin && !view.leftPeek}
     <div class="tab l" title="Sessions ([)" aria-hidden="true"><Icon name="list" size={15} /></div>
   {:else}
-    <button class="tab pin l" class:on={prefs.leftPin} title="{prefs.leftPin ? 'Unpin' : 'Pin'} sessions ([)" aria-label="{prefs.leftPin ? 'Unpin' : 'Pin'} sessions" onclick={() => app.toggleLeft()}><Icon name={prefs.leftPin ? 'pinned' : 'pin'} /></button>
+    <button class="tab pin l" class:on={prefs.leftPin} title="{prefs.leftPin ? 'Unpin' : 'Pin'} sessions ([)" aria-label="{prefs.leftPin ? 'Unpin' : 'Pin'} sessions" onclick={() => pinTab('l', prefs.leftPin, () => app.toggleLeft())}><Icon name={prefs.leftPin ? 'pinned' : 'pin'} /></button>
   {/if}
   {#if !prefs.topPin && !view.topPeek}
     <div class="tab t" title="Tasks (t)" aria-hidden="true"><Icon name="board" size={15} /></div>
   {:else}
-    <button class="tab pin t" class:on={prefs.topPin} title="{prefs.topPin ? 'Unpin' : 'Pin'} tasks (t)" aria-label="{prefs.topPin ? 'Unpin' : 'Pin'} tasks" onclick={() => app.toggleTop()}><Icon name={prefs.topPin ? 'pinned' : 'pin'} /></button>
+    <button class="tab pin t" class:on={prefs.topPin} title="{prefs.topPin ? 'Unpin' : 'Pin'} tasks (t)" aria-label="{prefs.topPin ? 'Unpin' : 'Pin'} tasks" onclick={() => pinTab('t', prefs.topPin, () => app.toggleTop())}><Icon name={prefs.topPin ? 'pinned' : 'pin'} /></button>
   {/if}
   {#if !notesShown}
     <div class="tab r" title="Notifications (])" aria-hidden="true"><Icon name="bell" size={15} /><Stoplight {h} /></div>
   {:else}
-    <button class="tab pin r" class:on={prefs.notesPin} title="{prefs.notesPin ? 'Unpin' : 'Pin'} notifications (])" aria-label="{prefs.notesPin ? 'Unpin' : 'Pin'} notifications" onclick={() => app.toggleNotes()}><Icon name={prefs.notesPin ? 'pinned' : 'pin'} /></button>
+    <button class="tab pin r" class:on={prefs.notesPin} title="{prefs.notesPin ? 'Unpin' : 'Pin'} notifications (])" aria-label="{prefs.notesPin ? 'Unpin' : 'Pin'} notifications" onclick={() => pinTab('r', prefs.notesPin, () => app.toggleNotes())}><Icon name={prefs.notesPin ? 'pinned' : 'pin'} /></button>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (mouse drag handles) -->
   {#if prefs.leftPin}<div class="rs v list" role="separator" aria-orientation="vertical" aria-label="Resize sessions" onmousedown={(e) => startResize(e, 'list')}></div>{/if}
@@ -150,6 +165,7 @@
   .boardp { display: flex; flex-direction: column; min-height: 0; background: var(--bg); position: relative; }
   .boardp.pinned { grid-area: board; border-bottom: 1px solid var(--line); }
   .boardp.overlay { position: fixed; top: 0; left: calc(var(--c-rail) + var(--c-list)); right: var(--c-notes); height: 56vh; z-index: 74; border-bottom: 1px solid var(--line); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.16); }
+  .cx.board-empty > .boardp.overlay { height: auto; }
   .bph { padding: 10px 24px 0; font-size: 14px; }
   .tab { position: fixed; z-index: 60; display: flex; align-items: center; gap: 6px; background: var(--bg2); color: var(--muted); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08); cursor: pointer; font: inherit; }
   .tab:hover, .tab.on { color: var(--fg); }
