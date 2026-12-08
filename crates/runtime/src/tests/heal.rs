@@ -479,3 +479,30 @@ async fn other_failures_are_not_healed() {
     assert_eq!(h.host.launches(id), 1);
     assert!(notices(&h, id).await.is_empty());
 }
+
+/// Agents that live minutes (tests' short proxy CAs) count as fresh for a quarter of it.
+#[tokio::test]
+async fn a_short_lived_agent_is_fresh_for_a_quarter_of_its_age() {
+    let agents = FakeAgents {
+        capabilities: caps(),
+        max_age_ms: Some(8 * MINUTE),
+    };
+    let mut h = Harness::with_agents(unreachable(), agents, None).await;
+    let id = h.create().await;
+    h.clock.advance(MINUTE);
+    let ends = h.summary(id).last_turn_end_seq;
+    h.prompt(id, "hello").await;
+    settled(&mut h, id, ends).await;
+    h.wait(id, "the problem", |s| s.model_unreachable.is_some())
+        .await;
+    assert_eq!(h.host.launches(id), 1, "fresh");
+
+    h.clock.advance(2 * MINUTE);
+    h.host.set_script(script());
+    h.prompt(id, "hello").await;
+    launched(&mut h, id, 2).await;
+    h.wait(id, "the reply", |s| {
+        s.state == SessionState::Idle && s.preview == "ok"
+    })
+    .await;
+}

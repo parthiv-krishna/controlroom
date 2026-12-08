@@ -22,7 +22,8 @@
 //! injection: every trigger kind, the user's own prompts included) is put back in front, and a
 //! one-line notice says so; the reconcile loop then restarts the agent before re-delivering it.
 //! At most one automatic restart per session in [`HEAL_INTERVAL_MS`], and only for an agent at
-//! least [`HEAL_MIN_AGE_MS`] old: otherwise (a fresh agent failing the same way) nothing is
+//! least [`HEAL_MIN_AGE_MS`] old (a quarter of its maximum age, if that is shorter: test agents
+//! live seconds): otherwise (a fresh agent failing the same way) nothing is
 //! retried and the summary carries one problem, `model_unreachable`, with the proxy's last
 //! warning, until a run completes or the user restarts the agent.
 
@@ -43,8 +44,8 @@ use crate::session::Session;
 pub const MAX_AGE_LABEL: &str = "max_age_ms";
 /// At most one automatic restart per session in this long.
 pub(crate) const HEAL_INTERVAL_MS: i64 = 30 * 60 * 1000;
-/// Only an agent at least this old is restarted automatically: a younger one failing is a fresh
-/// agent failing the same way.
+/// Only an agent at least this old (or a quarter of its maximum age) is restarted automatically:
+/// a younger one failing is a fresh agent failing the same way.
 pub(crate) const HEAL_MIN_AGE_MS: i64 = 5 * 60 * 1000;
 
 /// What pi (and the HTTP clients under it) report when a request never reached the provider.
@@ -239,9 +240,13 @@ impl Core {
             _ => return false,
         };
         let process = &session.derived.process;
+        let min_age = process
+            .max_age_ms
+            .or(self.default_max_age_ms)
+            .map_or(HEAL_MIN_AGE_MS, |max| HEAL_MIN_AGE_MS.min(max / 4));
         let old_enough = process
             .started_at
-            .is_some_and(|start| at.0 - start.0 >= HEAL_MIN_AGE_MS);
+            .is_some_and(|start| at.0 - start.0 >= min_age);
         let recent = session
             .data
             .heal
