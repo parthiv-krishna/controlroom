@@ -60,11 +60,13 @@ nix/                 rust.nix, web.nix (more later)
   notifications panel links to it. Machine reachability shows in the rail's machine status and on the workspace
   (its dot, and Retry in its popover); a session names a machine only while it is blocked on it (a tool call waits there).
 - **One attention line per session** aggregates what needs the user (open requests, notices, the session problem,
-  a machine it is blocked on, auto-continue waiting, a state that needs a hand): the most urgent item, its first
+  a machine it is blocked on, a state that needs a hand): the most urgent item, its first
   action and "+N"; a click lists every item with its actions. Requests act in the timeline where they occur; the line
   points to them. Nothing is pinned above the transcript.
 - **Panels default to folded and stay out of prime space:** todo and schedules are one-line summaries below the
   transcript; a pinned tasks board without tasks is one line; usage details sit behind the statusline's disclosure.
+- **Auto-continue is one switch** in the panel bar beside the todo summary (folded or not), shown while the session
+  has todos or auto-continue isn't on. A pause shows as off, its reason in the tooltip; nothing else repeats it.
 - Notifications: one entry per session per thing, one or two lines, linking to the session and item.
 - Phone first: the same rules at 390×844.
 
