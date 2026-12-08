@@ -139,6 +139,26 @@ pub(crate) fn run_settled(data: &mut SessionData) {
     auto.due = Some(Due::Settled);
 }
 
+/// Why auto-continue pauses when every remaining entry is blocked.
+const ONLY_BLOCKED: &str = "Only blocked items remain";
+
+/// The todo list changed (or was loaded): a pause the list no longer justifies is lifted.
+///
+/// "Only blocked items remain" holds only while a blocked entry is left and none is open; any
+/// pause is moot once nothing is open or blocked (an empty or finished list), so it can't show
+/// on a list with nothing to continue.
+pub(crate) fn todos_changed(data: &mut SessionData) {
+    let Some((pause, reason)) = &data.auto.pause else {
+        return;
+    };
+    let open = data.open_todos();
+    let blocked = data.todos.iter().any(|t| t.status == TodoStatus::Blocked);
+    let only_blocked = *pause == Pause::Paused && reason == ONLY_BLOCKED;
+    if (only_blocked && (open > 0 || !blocked)) || (open == 0 && !blocked) {
+        data.auto.pause = None;
+    }
+}
+
 /// A todo entry changed status: closing one is progress.
 pub(crate) fn todo_status_changed(auto: &mut AutoContinue, status: TodoStatus) {
     if matches!(
@@ -164,7 +184,7 @@ fn decide(session: &Session, due: Due) -> Decision {
     }
     if data.open_todos() == 0 {
         return if data.todos.iter().any(|t| t.status == TodoStatus::Blocked) {
-            Decision::Pause(Pause::Paused, "Only blocked items remain".into())
+            Decision::Pause(Pause::Paused, ONLY_BLOCKED.into())
         } else {
             Decision::Wait
         };

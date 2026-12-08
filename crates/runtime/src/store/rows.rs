@@ -170,6 +170,7 @@ impl Store {
         }
         data.notices = self.open_notices(&id)?;
         data.todos = self.list(&id, "todos", "todo")?;
+        crate::auto::todos_changed(&mut data);
         data.injections = self.list(&id, "injections", "injection")?;
         let mut stmt = self
             .conn

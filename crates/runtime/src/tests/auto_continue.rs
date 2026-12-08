@@ -176,6 +176,27 @@ async fn it_pauses_when_only_blocked_items_remain() {
 }
 
 #[tokio::test]
+async fn an_only_blocked_pause_lifts_once_nothing_is_blocked() {
+    let mut h = Harness::new(script()).await;
+    let id = h.create().await;
+    let todos = work_with_todos(&mut h, id, &["one", "two"]).await;
+    wait_continue(&mut h, id, 1).await;
+    set(&h, id, todos[0], TodoStatus::Done).await;
+    set(&h, id, todos[1], TodoStatus::Blocked).await;
+    h.host.release(id, "cont");
+    h.wait(id, "paused", |s| status(s) == AutoContinueStatus::Paused)
+        .await;
+    // The blocked entry is settled: nothing is open or blocked, so there is nothing to pause.
+    set(&h, id, todos[1], TodoStatus::Skipped).await;
+    let s = h
+        .wait(id, "unpaused", |s| status(s) == AutoContinueStatus::On)
+        .await;
+    assert_ne!(s.attention, Some(Attention::Problem));
+    assert_eq!(h.detail(id).await.auto_continue.reason, None);
+    assert_eq!(continues(&h, id), 1);
+}
+
+#[tokio::test]
 async fn it_stalls_after_three_runs_without_progress() {
     let mut h = Harness::new(script()).await;
     let id = h.create().await;

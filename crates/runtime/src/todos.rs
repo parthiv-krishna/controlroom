@@ -93,6 +93,7 @@ impl Core {
         }
         let data = &mut session.data;
         let (changed, note) = apply(data, &author, edit, now)?;
+        auto::todos_changed(data);
         let by_user = matches!(author, Author::User { .. });
         if by_user && let Some(note) = note {
             self.notify_agent(id, &note, now)?;
