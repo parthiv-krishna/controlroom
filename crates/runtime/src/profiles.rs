@@ -92,7 +92,8 @@ fn denied(profile: Option<ProfileId>, reason: String) -> RpcError {
 impl Core {
     /// `profiles.report`: replaces the policies (saved with the transaction). Launches and
     /// restarts from now on use them, and so do the checks.
-    /// A profile whose model policy changed is recorded for `stale_credentials`.
+    /// A profile whose model policy changed is recorded: its running agents are replaced (see
+    /// `heal`).
     pub(crate) fn set_profiles(&mut self, report: Vec<ProfilePolicy>) {
         let profiles = Profiles::new(report);
         if profiles == self.profiles {
