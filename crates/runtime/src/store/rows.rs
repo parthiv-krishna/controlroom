@@ -91,7 +91,14 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<SessionData> {
         todos: Vec::new(),
         injections: Vec::new(),
         jobs: BTreeMap::new(),
+        heal: Default::default(),
     })
+}
+
+/// The `kv` key of a session's self-healing state (kept out of the session row, whose schema is
+/// fixed until the first release).
+fn heal_key(id: &str) -> String {
+    format!("heal:{id}")
 }
 
 impl Store {
@@ -171,6 +178,7 @@ impl Store {
             let job: JobRecord = decode(&raw?)?;
             data.jobs.insert(job.id, job);
         }
+        data.heal = self.kv_get(&heal_key(&id))?.unwrap_or_default();
         Ok(data)
     }
 
@@ -191,6 +199,7 @@ impl Store {
             b.todos.clone_from(&after.todos);
             b.injections.clone_from(&after.injections);
             b.jobs.clone_from(&after.jobs);
+            b.heal.clone_from(&after.heal);
             b != *after
         });
         if row_changed {
@@ -225,6 +234,13 @@ impl Store {
                     "INSERT INTO queue (id, session_id, position, entry) VALUES (?1, ?2, ?3, ?4)",
                     params![entry.id.to_string(), id, int_usize(position), json(entry)],
                 )?;
+            }
+        }
+        if before.is_none_or(|b| b.heal != after.heal) {
+            if after.heal == crate::heal::Heal::default() {
+                self.kv_delete(&heal_key(&id))?;
+            } else {
+                self.kv_set(&heal_key(&id), &after.heal)?;
             }
         }
         if before.is_none_or(|b| b.todos != after.todos) {
@@ -365,7 +381,7 @@ impl Store {
             self.conn
                 .execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [&id])?;
         }
-        Ok(())
+        self.kv_delete(&heal_key(&id))
     }
 
     // ---------------------------------------------------------------------------------------

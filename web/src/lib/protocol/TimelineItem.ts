@@ -274,7 +274,11 @@ pinned?: boolean,
 /**
  * A pinned notice's dismissal, once dismissed.
  */
-dismissed?: NoticeDismissal | null, } | { "kind": "error", 
+dismissed?: NoticeDismissal | null, 
+/**
+ * More about a daemon's one-line notice, shown on expand (plain text).
+ */
+detail?: string | null, } | { "kind": "error", 
 /**
  * The text.
  */

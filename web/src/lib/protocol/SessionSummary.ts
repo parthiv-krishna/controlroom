@@ -4,6 +4,7 @@ import type { AttentionRollup } from "./AttentionRollup";
 import type { ContextUsage } from "./ContextUsage";
 import type { CredentialProblem } from "./CredentialProblem";
 import type { LiveWork } from "./LiveWork";
+import type { ModelUnreachable } from "./ModelUnreachable";
 import type { OpenNotice } from "./OpenNotice";
 import type { ProfileId } from "./ProfileId";
 import type { QueueStatus } from "./QueueStatus";
@@ -149,12 +150,10 @@ sandbox: SandboxInfo,
  */
 resumable: boolean, 
 /**
- * The running agent's model requests failed at the connection level, and the credentials
- * of its model's provider (Settings › Models) or its profile's model policy changed after
- * it started: it still has its launch's credential routes, and a restart
- * (`session.restart`) gives it the current ones. Cleared when the agent next starts.
+ * The agent can't reach its model provider (see [`ModelUnreachable`]). Cleared once a run
+ * completes, and by `session.restart`.
  */
-stale_credentials: boolean, 
+model_unreachable?: ModelUnreachable | null, 
 /**
  * The agent's model requests can't get their provider's credential (see
  * [`CredentialProblem`]); fixed in Settings › Models. Cleared once the provider's credential

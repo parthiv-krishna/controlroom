@@ -420,6 +420,7 @@ fn summary(body: &ItemBody) -> Option<String> {
             text,
             pinned,
             dismissed,
+            ..
         } => {
             let state = match (pinned, dismissed) {
                 (true, None) => " (open)",

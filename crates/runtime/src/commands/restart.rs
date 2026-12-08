@@ -6,7 +6,8 @@
 //! A live agent restarts through the same relaunch as a sandbox level change: its running run
 //! stops (the UI confirms first), its host calls are cancelled, and nothing new is written to
 //! the old process. A stopped agent starts. Refused (`busy`) while the agent is starting or
-//! already restarting, and for closed sessions (`invalid_state`).
+//! already restarting, and for closed sessions (`invalid_state`). It ends a `model_unreachable`
+//! problem: the user takes over from the automatic restarts (see `heal`).
 
 use controlroom_protocol::RpcError;
 use controlroom_protocol::agentd::SessionRestartParams;
@@ -29,6 +30,7 @@ impl Core {
             return Err(busy("the agent is starting; try again"));
         }
         let by = start_mode_of(session)?;
+        self.heal_reset(id)?;
         if let Some(spec) = &params.sandbox {
             self.session_mut(id)?.data.sandbox = spec.clone();
             self.task(Task::Refresh(id));

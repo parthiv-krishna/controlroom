@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
-import type { FeedSession } from '../src/lib/protocol';
-import { S, calls, emitState, start } from './helpers';
+import timelines from '../fixtures/timelines.json' with { type: 'json' };
+import type { FeedSession, TimelineItem } from '../src/lib/protocol';
+import { S, calls, emitSession, emitState, start } from './helpers';
 
 // Restarting a session's agent (⋯ › Restart agent; a running turn stops after a one-line
-// confirm), and the stale-credential hint that offers it (the fixture's state doesn't change; the
-// calls are checked), and the credential-problem notice that sends the user to Settings › Models.
+// confirm; the fixture's state doesn't change, the calls are checked), what the agent daemon's
+// own restarts show (one timeline line with details; "Can't reach the model provider" when they
+// can't help), and the credential-problem notice that sends the user to Settings › Models.
 const header = (page: Page) => page.locator('[data-pane="header"]');
 const restarts = async (page: Page) => (await calls(page, 'session.restart')).map((c) => (c.params as { id: string }).id);
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
@@ -33,16 +35,41 @@ test('⋯ › Restart agent: at once when idle, after a confirm while a turn run
   await expect.poll(() => restarts(page)).toEqual([S.blog, S.flaky]);
 });
 
-test('stale credentials: a pinned hint with Restart agent', async ({ page }) => {
+test("the model unreachable: one failed banner with the proxy's warning, and no restart hint", async ({ page }) => {
   await start(page, S.blog);
-  const hint = page.getByRole('status').filter({ hasText: 'Credentials changed since this agent started.' });
-  await expect(hint).toHaveCount(0);
-  await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), stale_credentials: true } }]);
-  await expect(hint).toBeVisible();
-  await hint.getByRole('button', { name: 'Restart agent' }).click();
-  await expect.poll(() => restarts(page)).toEqual([S.blog]);
-  await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), stale_credentials: false } }]);
-  await expect(hint).toHaveCount(0);
+  const banner = page.locator('[data-model-unreachable]');
+  await expect(banner).toHaveCount(0);
+  const problem = { error: 'Connection error.', proxy_log: 'tls_intercept: handshake failed for example.com:443', at: 1767592800000 };
+  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', model_unreachable: problem } as FeedSession;
+  await emitState(page, [{ kind: 'session_upserted', session: failed }]);
+  await expect(banner).toHaveText(/Can't reach the model provider/);
+  await expect(banner).toHaveAttribute('title', 'Connection error.\nSandbox proxy: tls_intercept: handshake failed for example.com:443');
+  // Shown once: not also as "Turn failed", and credential changes need no restart hint.
+  await expect(page.getByText('Turn failed')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restart agent' })).toHaveCount(0);
+  await emitState(page, [{ kind: 'session_upserted', session: { ...failed, state: 'idle', last_outcome: 'completed', last_error: null, model_unreachable: undefined } }]);
+  await expect(banner).toHaveCount(0);
+});
+
+test('an automatic restart: one line in the timeline, its details on click', async ({ page }) => {
+  await start(page, S.blog);
+  const timeline = page.getByRole('main').getByLabel('Timeline');
+  const detail = 'The run failed after the agent\'s own retries: Connection error.\nIts prompt is sent again to the restarted agent.';
+  // At the end of the recorded timeline, where the agent daemon puts it.
+  // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
+  const head = (timelines as unknown as Record<string, { items: TimelineItem[] }>)[S.blog].items.reduce((max, i) => Math.max(max, i.seq_to), 0);
+  const item = (id: string, ts: number) =>
+    ({ id, seq_from: head, seq_to: head, actor: 'root', ts, streaming: false, kind: 'notice', level: 'info', text: 'Agent restarted: the model was unreachable', detail }) as TimelineItem;
+  await emitSession(page, S.blog, [{ op: 'upsert', item: item('heal-1', 1767592800000) }]);
+  const line = timeline.getByRole('button', { name: 'Agent restarted: the model was unreachable: show details' });
+  await expect(line).toBeVisible();
+  await expect(timeline.getByText('Its prompt is sent again')).toHaveCount(0);
+  await line.click();
+  await expect(timeline.getByText(/Its prompt is sent again to the restarted agent/)).toBeVisible();
+  await expect(timeline.getByRole('button', { name: 'Agent restarted: the model was unreachable: hide details' })).toHaveAttribute('aria-expanded', 'true');
+  // A later restart is its own line, never folded into the first.
+  await emitSession(page, S.blog, [{ op: 'upsert', item: item('heal-2', 1767600000000) }]);
+  await expect(timeline.locator('[data-notice-detail]')).toHaveCount(2);
 });
 
 test('a credential problem: a pinned notice that opens Settings › Models', async ({ page }) => {

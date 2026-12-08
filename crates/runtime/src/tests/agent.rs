@@ -526,6 +526,7 @@ async fn notice_items(
                 text,
                 pinned,
                 dismissed,
+                ..
             } => Some((level, text, pinned, dismissed)),
             _ => None,
         })

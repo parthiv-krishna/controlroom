@@ -43,6 +43,9 @@ pub struct SessionSandboxSpec {
     /// Pins for the commands named in `policy.commands`. Commands without a pin are not on
     /// `PATH` and are left unmediated (with mediation active they cannot be executed).
     pub pins: BTreeMap<Name, CommandPin>,
+    /// The lifetime of the sandbox proxy's TLS CA ([`crate::proxy::PROXY_CA_VALIDITY`], shorter
+    /// only in tests).
+    pub proxy_ca_validity: std::time::Duration,
 }
 
 impl SessionSandboxSpec {
@@ -90,6 +93,8 @@ pub struct CredentialRoute {
     pub credential_format: Option<String>,
     /// How long nono caches the key.
     pub cache_ttl_secs: u32,
+    /// A PEM file of extra CAs to verify the upstream with (local test servers only).
+    pub tls_ca: Option<AbsPath>,
 }
 
 impl CredentialRoute {
@@ -117,7 +122,7 @@ fn env_safe(s: &str) -> String {
         .collect()
 }
 
-/// An upstream origin: `https://host[:port]`, or plain HTTP to a loopback port (local mock
+/// An upstream origin: `https://host[:port]`, or HTTP or HTTPS to a loopback port (local mock
 /// servers in tests).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Upstream {
@@ -129,7 +134,7 @@ pub struct Upstream {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UpstreamError {
     /// Not an origin of the accepted forms.
-    #[error("invalid upstream {0:?}: expected https://host[:port] or http://127.0.0.1:port")]
+    #[error("invalid upstream {0:?}: expected https://host[:port], or http(s)://127.0.0.1:port")]
     Malformed(String),
     /// The host is not a valid domain.
     #[error(transparent)]
@@ -140,7 +145,19 @@ impl Upstream {
     /// Parses an origin.
     pub fn new(s: &str) -> Result<Self, UpstreamError> {
         let malformed = || UpstreamError::Malformed(s.to_owned());
+        let loopback = |rest: &str| {
+            rest.split_once(':').is_some_and(|(host, port)| {
+                matches!(host, "127.0.0.1" | "localhost") && port.parse::<u16>().is_ok()
+            })
+        };
         if let Some(rest) = s.strip_prefix("https://") {
+            // A local HTTPS test server (its CA comes with the route's `tls_ca`).
+            if loopback(rest) {
+                return Ok(Self {
+                    origin: s.to_owned(),
+                    host: None,
+                });
+            }
             let (host, port) = match rest.split_once(':') {
                 Some((h, p)) => (h, Some(p)),
                 None => (rest, None),
@@ -155,8 +172,7 @@ impl Upstream {
             });
         }
         let rest = s.strip_prefix("http://").ok_or_else(malformed)?;
-        let (host, port) = rest.split_once(':').ok_or_else(malformed)?;
-        if !matches!(host, "127.0.0.1" | "localhost") || port.parse::<u16>().is_err() {
+        if !loopback(rest) {
             return Err(malformed());
         }
         Ok(Self {
@@ -218,12 +234,15 @@ mod tests {
         assert!(Upstream::new("https://api.example.com:8443").is_ok());
         let l = Upstream::new("http://127.0.0.1:8080").unwrap();
         assert!(l.allowed_host().is_none());
+        let tls = Upstream::new("https://localhost:8443").unwrap();
+        assert!(tls.allowed_host().is_none());
         for bad in [
             "http://api.example.com",
             "https://api.example.com/v1",
             "https://*.example.com",
             "ftp://x",
             "http://127.0.0.1",
+            "https://localhost",
             "https://api.example.com:x",
         ] {
             assert!(Upstream::new(bad).is_err(), "{bad}");
@@ -239,6 +258,7 @@ mod tests {
             inject_header: None,
             credential_format: None,
             cache_ttl_secs: 300,
+            tls_ca: None,
         };
         assert_eq!(r.route_id(), "cr_my_gateway_v2");
         assert_eq!(r.phantom_env_var(), "CR_MY_GATEWAY_V2_PHANTOM");

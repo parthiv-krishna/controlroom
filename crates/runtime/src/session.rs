@@ -130,8 +130,9 @@ pub(crate) struct Process {
     pub meta_seq: Option<Seq>,
     /// When it started (its `meta` record's time).
     pub started_at: Option<UnixMillis>,
-    /// Its last failed model request failed at the connection level (see `credentials`).
-    pub connection_failed: bool,
+    /// It must be replaced before it gets this old (its launch's `max_age_ms` label: its
+    /// sandbox proxy's CA expires; see `heal`).
+    pub max_age_ms: Option<i64>,
     /// Started and not ended.
     pub live: bool,
     /// It answered at least once.

@@ -56,6 +56,10 @@ pub trait Host: Send + Sync + 'static {
 
     /// Removes everything the session left on disk (transcript, directories).
     fn remove(&self, session: SessionId) -> BoxFuture<'_, Result<(), HostError>>;
+
+    /// The last warning the session agent's sandbox proxy logged, if any (shown with a model
+    /// provider the agent can't reach).
+    fn proxy_log(&self, session: SessionId) -> BoxFuture<'_, Option<String>>;
 }
 
 /// A writer connection to one supervisor. Dropping it releases the writer role.

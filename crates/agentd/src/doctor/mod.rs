@@ -5,9 +5,11 @@
 //! apply (they report `unknown` with that reason).
 //!
 //! The default output is the protocol's [`DoctorReport`] as JSON (what `doctor.report`
-//! returns); `--human` prints a short table. Checks never fail the command.
+//! returns); `--human` prints a short table, followed by the running agents with their age and
+//! when their sandbox proxy's CA expires ([`running`]). Checks never fail the command.
 
 mod agents;
+mod running;
 mod sandbox;
 
 use std::process::ExitCode;
@@ -69,6 +71,8 @@ pub fn run(args: Args) -> ExitCode {
     let report = diagnose(&dirs);
     if args.human {
         print!("{}", render_human(&report));
+        let now = u64::try_from(UnixMillis::now().0).unwrap_or_default();
+        print!("{}", render_running(&running::running_agents(&dirs, now)));
         return ExitCode::SUCCESS;
     }
     match serde_json::to_string_pretty(&report) {
@@ -114,6 +118,17 @@ pub fn render_human(report: &DoctorReport) -> String {
     out
 }
 
+/// The running agents, one line each.
+fn render_running(agents: &[running::RunningAgent]) -> String {
+    let mut out = format!("  agents running: {}\n", agents.len());
+    for agent in agents {
+        let (attention, line) = agent.describe();
+        let mark = if attention { "warn" } else { "" };
+        out.push_str(&format!("  {mark:5} {line}\n"));
+    }
+    out
+}
+
 /// A check with an observed value.
 fn check(status: CheckStatus, value: &str, detail: impl Into<String>) -> DoctorCheck {
     DoctorCheck {
@@ -149,5 +164,7 @@ mod tests {
         assert_eq!(report.agents[0].agent, "pi");
         assert!(report.agents_config.is_none());
         assert!(render_human(&report).contains("agent pi"));
+        assert!(running::running_agents(&dirs, 0).is_empty());
+        assert_eq!(render_running(&[]), "  agents running: 0\n");
     }
 }

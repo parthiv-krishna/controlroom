@@ -1,9 +1,8 @@
 //! `session.restart`: a live agent relaunches resumed with a fresh launch (the profile's current
 //! policy), a running run stops with it, a stopped agent starts, op ids dedup, and it is refused
-//! while the agent is starting and for closed sessions. `stale_credentials`: set when a model
-//! request failed at the connection level after the credentials of the session's provider or
-//! its profile's policy changed, and only then; a restart clears it. `credential_problem`: the
-//! token broker's report, until it serves that provider again.
+//! while the agent is starting and for closed sessions. `credential_problem`: the token broker's
+//! report, until it serves that provider again. (Restarts the runtime does by itself are in
+//! `heal`.)
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::ErrorData;
@@ -84,16 +83,6 @@ async fn relaunched(h: &mut Harness, id: SessionId, n: usize) {
     host.wait("the relaunch", |host| host.launch_models(id).len() == n)
         .await;
     h.wait(id, "the resumed agent", |s| s.agent_live).await;
-}
-
-/// Runs a turn and waits until it has settled.
-async fn run(h: &mut Harness, id: SessionId, prompt: &str) {
-    let ends = h.summary(id).last_turn_end_seq;
-    h.prompt(id, prompt).await;
-    h.wait(id, "the turn's end", |s| {
-        s.last_turn_end_seq > ends && s.state != SessionState::Working
-    })
-    .await;
 }
 
 #[tokio::test]
@@ -179,64 +168,6 @@ async fn refused_while_starting_and_when_closed() {
         ),
         "{err:?}"
     );
-}
-
-#[tokio::test]
-async fn a_connection_failure_after_a_credential_change_is_stale_until_a_restart() {
-    let mut h = Harness::new(script("Connection error.")).await;
-    let garden = ProfileId::generate();
-    h.rt.profiles_report(vec![only(garden, &["anthropic"])])
-        .unwrap();
-    let id = create_in(&mut h, garden).await;
-
-    // A failure with nothing changed since the launch: quiet.
-    run(&mut h, id, "go").await;
-    assert!(!h.summary(id).stale_credentials);
-    // Another provider's change: quiet.
-    h.clock.advance(1_000);
-    h.rt.credentials_changed(vec!["openai".into()]).unwrap();
-    assert!(!h.summary(id).stale_credentials);
-
-    // The session's provider changed after the launch, and its requests failed: stale.
-    h.rt.credentials_changed(vec!["anthropic".into()]).unwrap();
-    h.wait(id, "the stale flag", |s| s.stale_credentials).await;
-    // A request that gets through clears it.
-    run(&mut h, id, "fine").await;
-    assert!(!h.summary(id).stale_credentials);
-    run(&mut h, id, "go").await;
-    assert!(h.summary(id).stale_credentials);
-
-    // The restart's launch has the current credentials.
-    h.clock.advance(1_000);
-    h.rt.restart(restart(id)).await.unwrap();
-    relaunched(&mut h, id, 2).await;
-    assert!(!h.summary(id).stale_credentials);
-    run(&mut h, id, "go").await;
-    assert!(!h.summary(id).stale_credentials, "nothing changed since");
-
-    // So does a change of the profile's policy, and it survives a restart of the daemon.
-    h.clock.advance(1_000);
-    h.rt.profiles_report(vec![only(garden, &["anthropic", "openai"])])
-        .unwrap();
-    assert!(h.summary(id).stale_credentials);
-    let mut h = h.restart().await;
-    h.wait(id, "the stale flag after a restart", |s| {
-        s.stale_credentials
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn other_failures_are_never_stale() {
-    let mut h = Harness::new(script("401 invalid x-api-key")).await;
-    let garden = ProfileId::generate();
-    h.rt.profiles_report(vec![only(garden, &["anthropic"])])
-        .unwrap();
-    let id = create_in(&mut h, garden).await;
-    h.clock.advance(1_000);
-    h.rt.credentials_changed(vec!["anthropic".into()]).unwrap();
-    run(&mut h, id, "go").await;
-    assert!(!h.summary(id).stale_credentials);
 }
 
 #[tokio::test]

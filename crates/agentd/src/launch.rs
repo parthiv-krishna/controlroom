@@ -44,6 +44,7 @@ use std::collections::BTreeMap;
 
 use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::session::DriverKind;
+use controlroom_runtime::MAX_AGE_LABEL;
 use controlroom_sandbox::agent_dir::{
     AgentDirError, AgentDirSpec, BuiltAgentDir, ProviderAllowList, build_session_dirs,
     write_profile,
@@ -173,12 +174,12 @@ pub fn prepare(host: &Host, launch: &AgentLaunch) -> Result<PreparedLaunch, Laun
     let built = build_session_dirs(&layout, &agent_dir)?;
     let spec = sandbox_spec(host, launch, &layout, &workdir, &built);
     write_profile(&layout, &generate_profile(&spec)?)?;
-    let cmd = LaunchCommand::new(
-        Some((&nono, &layout.profile())),
-        &host.shell,
-        &workdir,
-        &command,
-    );
+    let log = layout.nono_log();
+    controlroom_sandbox::proxy::cap_log(log.as_path()).map_err(|source| LaunchError::Io {
+        path: log.to_string(),
+        source,
+    })?;
+    let cmd = LaunchCommand::new(Some((&nono, &layout)), &host.shell, &workdir, &command);
     env.extend(cmd.env.iter().cloned());
     env.push(("TMPDIR".to_owned(), host.sandbox.nono_tmp.to_string()));
     let exec = argv(&cmd);
@@ -196,6 +197,7 @@ pub fn prepare(host: &Host, launch: &AgentLaunch) -> Result<PreparedLaunch, Laun
             driver_label(launch.agent.driver).to_owned(),
         ),
         ("sandbox".to_owned(), level_label(launch.level).to_owned()),
+        (MAX_AGE_LABEL.to_owned(), max_age_ms(&host.sandbox)),
     ]);
     Ok(PreparedLaunch {
         request: LaunchRequest {
@@ -303,7 +305,15 @@ fn sandbox_spec(
         },
         approvals: None,
         pins: BTreeMap::new(),
+        proxy_ca_validity: host.sandbox.proxy_ca_validity,
     }
+}
+
+/// The age at which the runtime replaces the agent: its proxy CA's lifetime less a margin
+/// (recorded in the launch's labels, so it survives agent daemon restarts and upgrades).
+fn max_age_ms(sandbox: &SandboxSettings) -> String {
+    let age = controlroom_sandbox::proxy::max_agent_age(sandbox.proxy_ca_validity);
+    age.as_millis().to_string()
 }
 
 /// The configured read-only paths, plus the `agent/npm` link's target (e.g. installed pi

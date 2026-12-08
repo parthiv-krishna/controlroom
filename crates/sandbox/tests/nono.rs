@@ -161,7 +161,7 @@ impl Host {
 
         let shell = resolve_pin("bash", &self.path_var).expect("bash on CR_TEST_PATH");
         let launch = LaunchCommand::new(
-            Some((&self.nono, &spec.layout.profile())),
+            Some((&self.nono, &spec.layout)),
             &shell.executable,
             &spec.cwd,
             script,

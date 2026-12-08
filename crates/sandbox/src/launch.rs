@@ -1,14 +1,17 @@
 //! The agent launch command (spec §11.5, §6.1).
 //!
 //! Sandboxed sessions run
-//! `nono run -s --no-rollback --profile <abs> --workdir <cwd> --allow-cwd -- $SHELL -lc '<cmd>'`
-//! with controlroom-owned nono state and config dirs, no update check, and a dead registry
-//! URL so an accidental registry fetch fails closed. Inherited `NONO_*` variables are removed:
+//! `nono run --log-file <session>/nono.log --no-rollback --profile <abs> --workdir <cwd>
+//! --allow-cwd -- $SHELL -lc '<cmd>'` with nono's log at `warn` (its proxy's warnings; its
+//! banner goes to stderr, never stdout, which stays the agent's), controlroom-owned nono state
+//! and config dirs, no update check, and a dead registry URL so an accidental registry fetch
+//! fails closed. Inherited `NONO_*` variables are removed:
 //! nono reads flags such as `NONO_ALLOW` from the environment, which would widen the sandbox.
 
 use std::ffi::OsString;
 use std::process::Command;
 
+use crate::layout::SessionLayout;
 use crate::paths::AbsPath;
 
 /// Prefix of environment variables nono interprets as flags.
@@ -69,10 +72,10 @@ pub struct LaunchCommand {
 }
 
 impl LaunchCommand {
-    /// Runs `command` (a shell command line) in a login shell, under nono when `nono` is
-    /// given (levels strict and relaxed) or directly (level off).
+    /// Runs `command` (a shell command line) in a login shell, under nono with the session's
+    /// profile and log when `nono` is given, or directly.
     pub fn new(
-        nono: Option<(&Nono, &AbsPath)>,
+        nono: Option<(&Nono, &SessionLayout)>,
         shell: &AbsPath,
         cwd: &AbsPath,
         command: &str,
@@ -85,10 +88,12 @@ impl LaunchCommand {
                 env: Vec::new(),
                 cwd: cwd.clone(),
             },
-            Some((nono, profile)) => {
+            Some((nono, layout)) => {
+                let (log, profile) = (layout.nono_log(), layout.profile());
                 let mut args: Vec<String> = [
                     "run",
-                    "-s",
+                    "--log-file",
+                    log.as_str(),
                     "--no-rollback",
                     "--profile",
                     profile.as_str(),
@@ -101,10 +106,13 @@ impl LaunchCommand {
                 .map(|s| (*s).to_owned())
                 .collect();
                 args.extend(shell_args);
+                let mut env = nono.dirs.env();
+                // nono's own level (an inherited `RUST_LOG` would change it).
+                env.push(("RUST_LOG".to_owned(), "warn".to_owned()));
                 Self {
                     program: nono.binary.to_string(),
                     args,
-                    env: nono.dirs.env(),
+                    env,
                     cwd: cwd.clone(),
                 }
             }
@@ -183,9 +191,11 @@ mod tests {
             binary: p("/nix/store/aaaa-nono-0.80.0/bin/nono"),
             dirs: NonoDirs::under(&p("/home/alice/.local/share/controlroom")),
         };
-        let profile = p("/home/alice/.local/share/controlroom/sessions/S/profile.json");
+        let state = p("/home/alice/.local/share/controlroom");
+        let id = crate::SessionId::new("01HZY3K4M5N6P7Q8R9S0T1V2W3").unwrap();
+        let layout = SessionLayout::new(&state, &id);
         let l = LaunchCommand::new(
-            Some((&nono, &profile)),
+            Some((&nono, &layout)),
             &p("/run/current-system/sw/bin/bash"),
             &p("/home/alice/project"),
             "pi --mode rpc",
@@ -195,10 +205,11 @@ mod tests {
             l.args,
             [
                 "run",
-                "-s",
+                "--log-file",
+                "/home/alice/.local/share/controlroom/sessions/01HZY3K4M5N6P7Q8R9S0T1V2W3/nono.log",
                 "--no-rollback",
                 "--profile",
-                profile.as_str(),
+                "/home/alice/.local/share/controlroom/sessions/01HZY3K4M5N6P7Q8R9S0T1V2W3/profile.json",
                 "--workdir",
                 "/home/alice/project",
                 "--allow-cwd",
@@ -219,6 +230,7 @@ mod tests {
         );
         assert_eq!(env["NONO_NO_UPDATE_CHECK"], "1");
         assert_eq!(env["NONO_REGISTRY"], DEAD_REGISTRY);
+        assert_eq!(env["RUST_LOG"], "warn");
     }
 
     #[test]

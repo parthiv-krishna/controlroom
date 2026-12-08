@@ -118,8 +118,14 @@ impl Core {
 
     /// The agent took an injection: it is delivered.
     pub(crate) fn injection_accepted(&mut self, id: SessionId, tag: &LineTag) {
-        if let Some(session) = self.sessions.get_mut(&id) {
-            session.data.injections.retain(|i| i.tag() != *tag);
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        let data = &mut session.data;
+        if let Some(pos) = data.injections.iter().position(|i| i.tag() == *tag) {
+            let injection = data.injections.remove(pos);
+            data.heal
+                .accepted(crate::heal::Prompt::Injection(injection));
         }
     }
 

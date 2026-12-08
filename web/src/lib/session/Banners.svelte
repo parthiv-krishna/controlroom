@@ -1,10 +1,11 @@
 <script lang="ts">
   // Banners above the timeline: each machine of the session's workspaces that can't be reached
   // (unreachable, connecting, action required, outdated; the session keeps running, only tool
-  // calls there wait), asleep, interrupted, failed, archived, a send-now waiting for a safe point,
-  // stale credentials (the agent's requests fail and its credentials changed after it started:
-  // a restart gives it the current ones), and a credential problem (the agent daemon can't produce
-  // the provider's credential, e.g. a sign-in whose refresh fails: fixed in Settings › Models).
+  // calls there wait), asleep, interrupted, failed ("Can't reach the model provider" when its model
+  // requests didn't get through and an automatic restart couldn't help: the details in the
+  // tooltip), archived, a send-now waiting for a safe point, and a credential problem (the agent
+  // daemon can't produce the provider's credential, e.g. a sign-in whose refresh fails: fixed in
+  // Settings › Models). Credential changes need nothing: the agent daemon replaces stale agents.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { ago, connLabel, duration } from '../model/status';
@@ -19,6 +20,8 @@
   const online = $derived(app.client.online);
   const startFresh = () => (app.view.modal = { kind: 'start-fresh', session: { id: s.id } });
   const resume = () => app.client.call('session.resume', onSession(s));
+  /** What a model-unreachable problem's tooltip says. */
+  const unreachableDetail = (p: NonNullable<FeedSession['model_unreachable']>) => (p.proxy_log ? `${p.error}\nSandbox proxy: ${p.proxy_log}` : p.error);
 </script>
 
 {#each away as machine (machine.id)}
@@ -43,6 +46,11 @@
     {#if s.resumable}<button class="btn sm primary" disabled={!online} onclick={resume}>Resume</button>{/if}
     <button class="btn sm" disabled={!online} onclick={startFresh}>Start fresh…</button>
   </div>
+{:else if s.state === 'failed' && s.model_unreachable}
+  {@const detail = unreachableDetail(s.model_unreachable)}
+  <div class="banner bad" role="status" data-model-unreachable title={detail} aria-label="Can't reach the model provider: {detail}">✕ Can't reach the model provider
+    {#if s.unread}<button class="btn sm" disabled={!online} onclick={() => app.markRead(s)}>Dismiss</button>{/if}
+  </div>
 {:else if s.state === 'failed'}
   <div class="banner bad">✕ Turn failed{#if s.last_error}: {s.last_error}{/if}
     {#if s.unread}<button class="btn sm" disabled={!online} onclick={() => app.markRead(s)}>Dismiss</button>{/if}
@@ -51,11 +59,6 @@
   <div class="banner">Archived {s.closed_at ? ago(s.closed_at) : ''}
     <button class="btn sm" disabled={!online} onclick={() => app.unarchive(s)}>Unarchive</button>
     <button class="btn sm danger" disabled={!online} onclick={() => app.remove(s)}>Delete…</button>
-  </div>
-{/if}
-{#if s.stale_credentials}
-  <div class="banner warn" role="status" title="The agent keeps the credentials it started with until it restarts">⚠ Credentials changed since this agent started.
-    <button class="btn sm primary" disabled={!online} onclick={() => app.restartAgent(s)}>Restart agent</button>
   </div>
 {/if}
 {#if s.credential_problem}

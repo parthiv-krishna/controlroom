@@ -9,7 +9,8 @@
 //!    names it only when asked);
 //! 3. answers for decided requests whose answer isn't in the transcript or on its way;
 //! 4. a requested cancel;
-//! 5. nothing more while a restart is pending (the process is about to be replaced);
+//! 5. nothing more while a restart is pending (the process is about to be replaced), or when
+//!    something would start a run on a stale agent: it is replaced first (see `heal`);
 //! 6. the queue: while the agent is busy, a send-now item is steered in (driver capability) or
 //!    the run is cancelled at a safe point (no open tool, a pending request, or "interrupt
 //!    now"); while it is idle, the head item is sent if it is a send-now item or the queue
@@ -63,7 +64,7 @@ impl Core {
         self.write_cancel(id);
         // A process about to be replaced gets nothing new: what it took would count as
         // delivered when it goes, so prompts and injections wait for the next one.
-        if self.sessions[&id].live.relaunch {
+        if self.sessions[&id].live.relaunch || self.replace_before_run(id) {
             return;
         }
         self.advance_queue(id);

@@ -42,6 +42,10 @@ pub struct RuntimeConfig {
     pub agents: Arc<dyn Agents>,
     /// The time.
     pub clock: Arc<dyn Clock>,
+    /// The maximum age of agents whose launch didn't record one in its [`crate::MAX_AGE_LABEL`]
+    /// label (launched by an older agent daemon); `None`: no limit. Older agents are replaced
+    /// at their next safe point.
+    pub default_max_age: Option<std::time::Duration>,
 }
 
 /// Why the runtime didn't open.
@@ -176,6 +180,9 @@ impl Runtime {
             .map_err(|e| OpenError::Database(e.message))?;
         core.profiles = profiles;
         core.credentials = credentials;
+        core.default_max_age_ms = config
+            .default_max_age
+            .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX));
         for data in sessions {
             let driver = config.agents.driver(data.driver);
             let mut session = Session::new(data, driver, core.machines.clone());
@@ -452,8 +459,8 @@ impl Runtime {
     }
 
     /// Settings › Models changed the credentials or routes of these providers (account ids):
-    /// running agents launched before keep their old ones until restarted, which their summary
-    /// tells once their model requests fail at the connection level (`stale_credentials`).
+    /// running agents launched before keep their old ones, so each is replaced at its next safe
+    /// point.
     pub fn credentials_changed(&self, providers: Vec<String>) -> Result<(), RpcError> {
         self.inner.transact(|core| {
             core.credentials_changed(&providers);

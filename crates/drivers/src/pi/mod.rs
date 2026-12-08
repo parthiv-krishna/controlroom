@@ -161,6 +161,7 @@ impl PiDriver {
                 text,
                 pinned: false,
                 dismissed: None,
+                detail: None,
             },
             Life::Done,
         );

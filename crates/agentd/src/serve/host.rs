@@ -140,6 +140,19 @@ impl Host for ServerHost {
             Ok(())
         })
     }
+
+    fn proxy_log(&self, session: SessionId) -> BoxFuture<'_, Option<String>> {
+        Box::pin(async move {
+            let id = Self::session_id(session).ok()?;
+            let log = SessionLayout::new(self.dirs.state(), &id).nono_log();
+            tokio::task::spawn_blocking(move || {
+                controlroom_sandbox::proxy::last_warning(log.as_path())
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
 }
 
 /// Connects to the supervisor at `socket` in the writer role; `None` when none runs. Retries

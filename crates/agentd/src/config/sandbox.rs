@@ -15,6 +15,7 @@
 //! read_only = ["/nix/store"]        # readable system paths
 //! nono_tmp = "/tmp"                 # nono's own TMPDIR; short, because nono binds sockets in it
 //! allow_loopback_upstreams = false  # tests only: see below
+//! proxy_ca_validity = "40s"         # tests only (with allow_loopback_upstreams): see below
 //!
 //! [oauth_claims]
 //! some-provider = ["account_id"]    # claims carried by the synthetic sandbox JWT
@@ -35,11 +36,17 @@
 //! **Loopback upstreams** (`http://127.0.0.1:<port>`) are refused unless
 //! `allow_loopback_upstreams = true`: with such a route, nono 0.80 stops excluding loopback
 //! from its forward proxy, and the sandbox can then reach *every* HTTP service on the server's
-//! loopback interface through it. They exist for local mock models.
+//! loopback interface through it. They exist for local mock models. With it, two more test knobs
+//! are accepted: a route's `tls_ca` (a PEM file the upstream's certificate is verified with, for
+//! a local HTTPS mock on nono's TLS-intercepting path) and `proxy_ca_validity`, a shorter lifetime
+//! for the sandbox proxy's CA than [`PROXY_CA_VALIDITY`] (agents are replaced before it ends).
 
 use std::collections::BTreeMap;
 
+use std::time::Duration;
+
 use controlroom_sandbox::agent_dir::AgentDirSpec;
+use controlroom_sandbox::proxy::{PROXY_CA_VALIDITY, parse_validity};
 use controlroom_sandbox::spec::{CredentialRoute, Endpoint, EndpointPolicy, Upstream};
 use controlroom_sandbox::{AbsPath, Name};
 use serde::Deserialize;
@@ -73,6 +80,8 @@ pub struct SandboxConfig {
     pub nono_tmp: String,
     /// Accept `http://127.0.0.1:<port>` route upstreams (tests with a local mock model).
     pub allow_loopback_upstreams: bool,
+    /// The sandbox proxy CA's lifetime (tests only; default [`PROXY_CA_VALIDITY`]).
+    pub proxy_ca_validity: Option<String>,
     /// Claims of each OAuth provider's synthetic token.
     pub oauth_claims: BTreeMap<String, Vec<String>>,
     /// Credential routes.
@@ -93,6 +102,7 @@ impl Default for SandboxConfig {
             read_only: vec!["/nix/store".to_owned()],
             nono_tmp: "/tmp".to_owned(),
             allow_loopback_upstreams: false,
+            proxy_ca_validity: None,
             oauth_claims: BTreeMap::new(),
             routes: Vec::new(),
         }
@@ -122,6 +132,10 @@ pub struct RouteConfig {
     /// How long nono caches the key.
     #[serde(default = "default_ttl")]
     pub cache_ttl_secs: u32,
+    /// A PEM file of CAs to verify the upstream with (tests only, with
+    /// `allow_loopback_upstreams`).
+    #[serde(default)]
+    pub tls_ca: Option<String>,
 }
 
 /// How long nono caches a credential unless a route says otherwise.
@@ -150,6 +164,8 @@ pub struct SandboxSettings {
     pub routes: Vec<CredentialRoute>,
     /// Whether loopback upstreams are accepted (tests with a local mock model).
     pub allow_loopback_upstreams: bool,
+    /// The sandbox proxy CA's lifetime.
+    pub proxy_ca_validity: Duration,
 }
 
 /// Why `sandbox.toml` can't be used.
@@ -204,7 +220,24 @@ impl SandboxConfig {
                 .map(|r| r.resolve(self.allow_loopback_upstreams))
                 .collect::<Result<_, _>>()?,
             allow_loopback_upstreams: self.allow_loopback_upstreams,
+            proxy_ca_validity: self.proxy_ca_validity()?,
         })
+    }
+}
+
+impl SandboxConfig {
+    /// The proxy CA's lifetime: [`PROXY_CA_VALIDITY`], or the test knob.
+    fn proxy_ca_validity(&self) -> Result<Duration, SettingsError> {
+        let Some(value) = &self.proxy_ca_validity else {
+            return Ok(PROXY_CA_VALIDITY);
+        };
+        if !self.allow_loopback_upstreams {
+            return Err(SettingsError(
+                "proxy_ca_validity is for tests (with allow_loopback_upstreams)".into(),
+            ));
+        }
+        parse_validity(value)
+            .ok_or_else(|| SettingsError(format!("proxy_ca_validity {value:?}: expected e.g. 40s")))
     }
 }
 
@@ -241,7 +274,21 @@ impl RouteConfig {
             inject_header: self.inject_header.clone(),
             credential_format: self.credential_format.clone(),
             cache_ttl_secs: self.cache_ttl_secs,
+            tls_ca: self.tls_ca(allow_loopback).map_err(|e| err(&e))?,
         })
+    }
+
+    /// The test-only `tls_ca`, absolute.
+    fn tls_ca(&self, allow_loopback: bool) -> Result<Option<AbsPath>, String> {
+        let Some(path) = &self.tls_ca else {
+            return Ok(None);
+        };
+        if !allow_loopback {
+            return Err("tls_ca is for local test servers (with allow_loopback_upstreams)".into());
+        }
+        AbsPath::new(path)
+            .map(Some)
+            .map_err(|e| format!("tls_ca: {e}"))
     }
 }
 
@@ -334,7 +381,23 @@ approve = ["GET /model/info"]
             "allow_loopback_upstreams = true\n[[routes]]\nprovider = \"mock\"\nupstream = \"http://127.0.0.1:4000\"\n",
         )
         .unwrap();
-        assert!(loopback.resolve(None, &agent_dir()).is_ok());
+        let settings = loopback.resolve(None, &agent_dir()).unwrap();
+        assert_eq!(settings.proxy_ca_validity, PROXY_CA_VALIDITY);
+        // The test knobs need the loopback flag.
+        bad("proxy_ca_validity = \"40s\"");
+        bad(
+            "[[routes]]\nprovider = \"x\"\nupstream = \"https://localhost:4443\"\ntls_ca = \"/ca.pem\"\n",
+        );
+        let knobs: SandboxConfig = toml::from_str(
+            "allow_loopback_upstreams = true\nproxy_ca_validity = \"40s\"\n[[routes]]\nprovider = \"mock\"\nupstream = \"https://localhost:4443\"\ntls_ca = \"/ca.pem\"\n",
+        )
+        .unwrap();
+        let settings = knobs.resolve(None, &agent_dir()).unwrap();
+        assert_eq!(settings.proxy_ca_validity, Duration::from_secs(40));
+        assert_eq!(
+            settings.routes[0].tls_ca.as_ref().unwrap().as_str(),
+            "/ca.pem"
+        );
         assert!(toml::from_str::<SandboxConfig>("exec_dirs = []").is_err());
     }
 }

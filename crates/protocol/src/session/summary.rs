@@ -126,6 +126,21 @@ pub struct CredentialProblem {
     pub at: UnixMillis,
 }
 
+/// The agent's model requests didn't reach the provider (pi's "Connection error." after its own
+/// retries), and an automatic restart of the agent can't help or didn't: a fresh agent failed the
+/// same way, or one was restarted for it less than 30 minutes ago.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ModelUnreachable {
+    /// The failed run's error, e.g. `Connection error.`.
+    pub error: String,
+    /// The last warning of the agent's sandbox proxy, when it logged one (e.g. a refused TLS
+    /// handshake).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_log: Option<String>,
+    /// When the run failed.
+    pub at: UnixMillis,
+}
+
 /// The todo roll-up shown in lists and the session header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct TodoRollup {
@@ -304,12 +319,10 @@ pub struct SessionSummary {
     pub sandbox: SandboxInfo,
     /// Whether the agent session can be reattached after it stops.
     pub resumable: bool,
-    /// The running agent's model requests failed at the connection level, and the credentials
-    /// of its model's provider (Settings › Models) or its profile's model policy changed after
-    /// it started: it still has its launch's credential routes, and a restart
-    /// (`session.restart`) gives it the current ones. Cleared when the agent next starts.
-    #[serde(default)]
-    pub stale_credentials: bool,
+    /// The agent can't reach its model provider (see [`ModelUnreachable`]). Cleared once a run
+    /// completes, and by `session.restart`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_unreachable: Option<ModelUnreachable>,
     /// The agent's model requests can't get their provider's credential (see
     /// [`CredentialProblem`]); fixed in Settings › Models. Cleared once the provider's credential
     /// is served again.

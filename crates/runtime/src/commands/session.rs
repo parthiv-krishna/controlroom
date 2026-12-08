@@ -82,6 +82,7 @@ impl Core {
             injections: Vec::new(),
             auto: Default::default(),
             lines: Vec::new(),
+            heal: Default::default(),
         };
         let driver = self.agents.driver(driver);
         self.insert_session(Session::new(data, driver, self.machines.clone()));

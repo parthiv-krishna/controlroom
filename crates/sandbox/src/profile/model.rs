@@ -121,6 +121,16 @@ pub struct Network {
     /// Credential route definitions.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub custom_credentials: BTreeMap<String, CustomCredential>,
+    /// TLS interception (set with credential routes; see [`crate::proxy`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls_intercept: Option<TlsIntercept>,
+}
+
+/// `network.tls_intercept`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TlsIntercept {
+    /// The lifetime of the proxy's CA and its certificates, e.g. `30d`.
+    pub ca_validity: String,
 }
 
 /// One `network.custom_credentials` entry.
@@ -138,6 +148,9 @@ pub struct CustomCredential {
     /// Header value template (`Bearer {}`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credential_format: Option<String>,
+    /// A PEM file of extra CAs the upstream is verified against (local test servers).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls_ca: Option<String>,
     /// Mandatory endpoint policy.
     pub endpoint_policy: EndpointPolicy,
 }

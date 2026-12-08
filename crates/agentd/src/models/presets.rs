@@ -34,6 +34,7 @@ impl RouteSpec {
             inject_header: Some(self.header.to_owned()),
             credential_format: Some(self.format.to_owned()),
             cache_ttl_secs: crate::config::sandbox::DEFAULT_CACHE_TTL_SECS,
+            tls_ca: None,
         }
     }
 }

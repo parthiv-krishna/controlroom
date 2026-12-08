@@ -6,6 +6,7 @@
 //! <state>/sessions/<id>/tmp/            TMPDIR (sandbox read-write)
 //! <state>/sessions/<id>/profile.json    generated nono profile (not visible to the sandbox)
 //! <state>/sessions/<id>/credentials.json  credential manifest (not visible to the sandbox)
+//! <state>/sessions/<id>/nono.log      nono's log: its proxy's warnings (not visible to the sandbox)
 //! ```
 
 use crate::names::SessionId;
@@ -60,6 +61,11 @@ impl SessionLayout {
     /// The credential manifest read by `controlroomd credential`.
     pub fn credential_manifest(&self) -> AbsPath {
         self.root.join("credentials.json")
+    }
+
+    /// nono's log (see [`crate::proxy`]).
+    pub fn nono_log(&self) -> AbsPath {
+        self.root.join("nono.log")
     }
 
     /// The directories the sandbox may read and write.

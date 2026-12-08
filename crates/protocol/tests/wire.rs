@@ -175,7 +175,7 @@ fn summary() -> SessionSummary {
             grants: vec![],
         },
         resumable: true,
-        stale_credentials: false,
+        model_unreachable: None,
         credential_problem: None,
     }
 }
@@ -266,8 +266,7 @@ fn summary_json() -> Value {
             "looser_than_default": true,
             "grants": []
         },
-        "resumable": true,
-        "stale_credentials": false
+        "resumable": true
     })
 }
 
@@ -522,6 +521,7 @@ fn golden_notice_dismiss_and_a_dismissed_notice() {
             by: None,
             at: UnixMillis(7),
         }),
+        detail: None,
     };
     golden(
         &body,
@@ -534,6 +534,7 @@ fn golden_notice_dismiss_and_a_dismissed_notice() {
         text: "hi".into(),
         pinned: false,
         dismissed: None,
+        detail: None,
     };
     golden(
         &plain,

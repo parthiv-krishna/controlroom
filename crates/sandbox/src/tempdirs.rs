@@ -1,6 +1,7 @@
-//! Cleanup of temporary directories nono leaks (`/tmp/nono-*`) when it is killed (§11.5).
+//! Cleanup of what nono leaks when it is killed (§11.5): temporary directories (`/tmp/nono-*`),
+//! and its session registry's TLS-interception directories and session records.
 //!
-//! A directory is removed only if it is owned by this user, older than a minimum age, and not
+//! A temporary directory is removed only if it is owned by this user, older than a minimum age, and not
 //! referenced by any live process of this user: no open file descriptor, working directory,
 //! environment value or command-line argument under it, and no bound unix socket in it.
 
@@ -47,6 +48,70 @@ pub fn clean_leaked_nono_dirs(tmp: &Path, min_age: Duration) -> Vec<PathBuf> {
         .filter(|dir| !refs.iter().any(|r| references(r, dir)))
         .filter(|dir| remove_tree(dir))
         .collect()
+}
+
+/// Removes what dead nono processes left in nono's session registry (`sessions` is
+/// `$XDG_STATE_HOME/nono/sessions`): their TLS-interception directories
+/// (`intercept-<pid>-<nanos>/`, holding the trust bundle) and their session records
+/// (`<session>.json` and `<session>.events.json`, naming the `supervisor_pid`). An entry is
+/// removed when it is at least `min_age` old and its pid is not a running nono (nono leaves them
+/// behind when it is killed). Returns the removed paths; errors on single entries are skipped.
+pub fn clean_dead_nono_sessions(sessions: &Path, min_age: Duration) -> Vec<PathBuf> {
+    let now = SystemTime::now();
+    let old_enough = |path: &Path| {
+        path.symlink_metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age >= min_age)
+    };
+    // Decide first: a record's events file is judged by the record.
+    let mut dead = Vec::new();
+    for entry in fs::read_dir(sessions).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let pid = if let Some(rest) = name.strip_prefix("intercept-") {
+            rest.split('-').next().and_then(|p| p.parse().ok())
+        } else if let Some(stem) = name.strip_suffix(".json") {
+            let record = sessions.join(format!("{}.json", stem.trim_end_matches(".events")));
+            supervisor_pid(&record)
+        } else {
+            continue;
+        };
+        let Some(pid) = pid else {
+            continue;
+        };
+        if old_enough(&path) && !is_nono(pid) {
+            dead.push(path);
+        }
+    }
+    dead.into_iter()
+        .filter(|path| {
+            if path.is_dir() {
+                remove_tree(path)
+            } else {
+                fs::remove_file(path).is_ok()
+            }
+        })
+        .collect()
+}
+
+/// The `supervisor_pid` of a nono session record.
+fn supervisor_pid(record: &Path) -> Option<u32> {
+    let text = fs::read_to_string(record).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    value.get("supervisor_pid")?.as_u64()?.try_into().ok()
+}
+
+/// Whether `pid` is a running nono (by its program name, so a reused pid doesn't count).
+fn is_nono(pid: u32) -> bool {
+    let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let program = cmdline.split(|b| *b == 0).next().unwrap_or_default();
+    Path::new(&*String::from_utf8_lossy(program))
+        .file_name()
+        .is_some_and(|name| name == "nono")
 }
 
 /// Removes `dir` and everything in it. nono's command-mediation dirs hold a read-only
@@ -162,6 +227,35 @@ mod tests {
         assert!(tmp.join("nono-busy").exists());
         assert!(tmp.join("other-dir").exists());
         assert!(tmp.join("nono-file").exists());
+    }
+
+    #[test]
+    fn dead_nono_sessions_lose_their_records_and_bundles() {
+        let t = tempfile::tempdir().expect("tempdir");
+        let sessions = t.path();
+        // pid 0 never runs nono; this test process isn't nono either.
+        let me = std::process::id();
+        fs::create_dir(sessions.join("intercept-0-000000001")).expect("mkdir");
+        fs::write(sessions.join("intercept-0-000000001/intercept-ca.pem"), "").expect("write");
+        fs::write(sessions.join("dead.json"), r#"{"supervisor_pid": 0}"#).expect("write");
+        fs::write(sessions.join("dead.events.json"), "[]").expect("write");
+        fs::write(sessions.join("unknown.json"), "{}").expect("write");
+        fs::write(sessions.join("other"), "").expect("write");
+        assert!(clean_dead_nono_sessions(sessions, Duration::from_secs(3600)).is_empty());
+
+        let mut removed = clean_dead_nono_sessions(sessions, Duration::ZERO);
+        removed.sort();
+        assert_eq!(
+            removed,
+            vec![
+                sessions.join("dead.events.json"),
+                sessions.join("dead.json"),
+                sessions.join("intercept-0-000000001"),
+            ]
+        );
+        assert!(sessions.join("unknown.json").exists());
+        assert!(sessions.join("other").exists());
+        assert!(!is_nono(me));
     }
 
     #[test]

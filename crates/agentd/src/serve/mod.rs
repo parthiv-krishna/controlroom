@@ -6,7 +6,9 @@
 //! commands wait for it.
 //!
 //! Running: one task per connection ([`conn`]), `tick()` once a second, leaked `/tmp/nono-*`
-//! directories cleaned once at start. SIGTERM or SIGINT stop accepting, drop every supervisor
+//! directories and dead nono sessions' state cleaned once at start. Agents launched before an
+//! upgrade recorded no maximum age; the runtime replaces those older than nono's default CA
+//! lifetime allows at their next safe point (see `controlroom_sandbox::proxy`). SIGTERM or SIGINT stop accepting, drop every supervisor
 //! connection and exit 0; agents keep running under their supervisors (systemd's
 //! `KillMode=process`). SIGHUP is ignored.
 //!
@@ -33,6 +35,7 @@ use controlroom_protocol::Capability;
 use controlroom_runtime::ports::SystemClock;
 use controlroom_runtime::{Runtime, RuntimeConfig};
 use controlroom_sandbox::AbsPath;
+use controlroom_sandbox::proxy::{NONO_DEFAULT_CA_VALIDITY, max_agent_age};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::broker::{self, Broker, BrokerConfig, Timing};
@@ -131,6 +134,9 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
             sockets.clone(),
         )),
         clock: Arc::new(SystemClock),
+        // Agents launched by agent daemons before the launch recorded a maximum age run under
+        // profiles without a CA lifetime: nono's default applies.
+        default_max_age: Some(max_agent_age(NONO_DEFAULT_CA_VALIDITY)),
     })?;
     // Agents that outlived the previous daemon reconnect to their sockets.
     let open = runtime
@@ -153,7 +159,10 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
 
     tokio::task::spawn_blocking({
         let dirs = dirs.clone();
-        move || clean_nono_tmp(&dirs)
+        move || {
+            clean_nono_tmp(&dirs);
+            clean_nono_sessions(&dirs);
+        }
     });
     tokio::spawn({
         let runtime = runtime.clone();
@@ -254,6 +263,20 @@ fn init_logging() {
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init();
+}
+
+/// Removes the TLS-interception dirs and session records killed nonos left in nono's session
+/// registry (spec §11.5).
+fn clean_nono_sessions(dirs: &Dirs) {
+    let nono = controlroom_sandbox::launch::NonoDirs::under(dirs.state());
+    let sessions = nono.state.join("nono/sessions");
+    let removed = controlroom_sandbox::tempdirs::clean_dead_nono_sessions(
+        sessions.as_path(),
+        NONO_TMP_MIN_AGE,
+    );
+    if !removed.is_empty() {
+        tracing::info!("removed {} entries of dead nono sessions", removed.len());
+    }
 }
 
 /// Removes `nono-*` dirs a crashed nono left in its TMPDIR (spec §11.5).

@@ -57,10 +57,11 @@ impl Core {
         let mut out = session.fold(record);
         crate::attribution::enrich(session, &mut out);
         let at = UnixMillis(i64::try_from(record.ts).unwrap_or(i64::MAX));
-        if let Body::Meta(_) = &record.body {
+        if let Body::Meta(meta) = &record.body {
             session.derived.process = crate::session::Process {
                 meta_seq: Some(seq),
                 started_at: Some(at),
+                max_age_ms: crate::heal::max_age_label(&meta.labels),
                 live: true,
                 ..Default::default()
             };
@@ -75,7 +76,6 @@ impl Core {
         for op in &out.ops {
             session.derived.preview.apply(op);
         }
-        crate::credentials::observe(&mut session.derived.process, &out);
         let finished = finished_tool_ids(&out.ops);
         for event in &out.events {
             observe(session, event, at);
@@ -148,7 +148,12 @@ impl Core {
                     entry.delivery = Some(Delivery::Written(via));
                 }
             }
-            DriverEvent::Accepted { tag } => data.queue.retain(|e| !e.has_tag(tag)),
+            DriverEvent::Accepted { tag } => {
+                if let Some(pos) = data.queue.iter().position(|e| e.has_tag(tag)) {
+                    let entry = data.queue.remove(pos);
+                    data.heal.accepted(crate::heal::Prompt::Queue(entry));
+                }
+            }
             DriverEvent::Rejected { tag, error } => {
                 let Some(pos) = data.queue.iter().position(|e| e.has_tag(tag)) else {
                     return;
@@ -162,8 +167,12 @@ impl Core {
                 data.last_error.clone_from(error);
                 data.last_turn_end_seq = seq;
                 crate::auto::run_settled(data);
-                if *outcome != RunOutcome::Completed {
-                    pause_after_bad_end(data);
+                let healing = self.heal_after_run(id, seq, ts, *outcome, error.as_deref());
+                if *outcome != RunOutcome::Completed
+                    && !healing
+                    && let Some(session) = self.sessions.get_mut(&id)
+                {
+                    pause_after_bad_end(&mut session.data);
                 }
             }
             DriverEvent::NativeSession(native) => {
@@ -196,7 +205,10 @@ impl Core {
                 let ready = session.derived.process.ready;
                 end_process(data, seq, ts, *during_run, ready, &exit_error(event));
             }
-            DriverEvent::RunStarted { cause } => crate::auto::run_started(data, cause.as_ref()),
+            DriverEvent::RunStarted { cause } => {
+                crate::auto::run_started(data, cause.as_ref());
+                data.heal.run_started(cause.as_ref());
+            }
             DriverEvent::Ready
             | DriverEvent::RequestOpened(_)
             | DriverEvent::RequestClosed { .. }

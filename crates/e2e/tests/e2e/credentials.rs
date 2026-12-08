@@ -1,15 +1,14 @@
 //! A credential added after the agent started: the agent keeps its launch's credential routes,
 //! so its model requests fail at the connection level ("Connection error.", as when nono's proxy
-//! has no route for the provider), the summary says the credentials are stale, and
-//! `session.restart` relaunches it with the key added in Settings › Models: the next request
-//! gets through.
+//! has no route for the provider) and the summary says the model is unreachable. The key added
+//! in Settings › Models makes the running agent stale, so the agent daemon replaces it by itself
+//! (no `session.restart`): the next request gets through, and the problem ends.
 
-use controlroom_controller::test_support::op;
 use controlroom_e2e::world::World;
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_restart_picks_up_a_key_added_after_the_launch() {
+async fn a_key_added_after_the_launch_reaches_a_replaced_agent() {
     let mut world = World::start().await;
     world.agentd.scenario(&json!({
         "models": [{"id": "mock-model", "name": "Mock", "provider": "anthropic"}],
@@ -21,19 +20,23 @@ async fn a_restart_picks_up_a_key_added_after_the_launch() {
         .create_session(&[(&devbox, "~/work")], json!({}))
         .await;
 
-    // No key yet: the request fails at the connection level, and nothing changed since the
-    // launch.
+    // No key yet: the request fails at the connection level. A fresh agent failing isn't
+    // restarted; the summary carries the problem.
     let mark = world.turn_mark(&id);
     world.send_prompt(&id, "hello").await;
     let failed = world
         .wait_session(&id, "the failed turn", |s| {
-            s["last_turn_end_seq"].as_u64() > Some(mark) && s["state"] != "working"
+            s["last_turn_end_seq"].as_u64() > Some(mark)
+                && s["state"] != "working"
+                && s["model_unreachable"].is_object()
         })
         .await;
     assert_eq!(failed["last_error"], "Connection error.", "{failed}");
-    assert_eq!(failed["stale_credentials"], false);
+    assert_eq!(failed["model_unreachable"]["error"], "Connection error.");
 
-    // The key arrives through Settings › Models: the running agent's credentials are stale.
+    // The key arrives through Settings › Models: the idle agent is replaced with a launch that
+    // has it.
+    let launched = world.session(&id)["updated_at"].clone();
     world
         .ui
         .ok(
@@ -42,20 +45,8 @@ async fn a_restart_picks_up_a_key_added_after_the_launch() {
         )
         .await;
     world
-        .wait_session(&id, "stale credentials", |s| s["stale_credentials"] == true)
-        .await;
-
-    // The restart's launch has the key: the conversation resumes and the request gets through.
-    let launched = world.session(&id)["updated_at"].clone();
-    world
-        .ui
-        .ok("session.restart", json!({"op_id": op(), "id": id}))
-        .await;
-    world
-        .wait_session(&id, "the restarted agent", |s| {
-            s["agent_live"] == true
-                && s["stale_credentials"] == false
-                && s["updated_at"] != launched
+        .wait_session(&id, "the replaced agent", |s| {
+            s["agent_live"] == true && s["state"] != "starting" && s["updated_at"] != launched
         })
         .await;
     let mark = world.turn_mark(&id);
@@ -66,5 +57,5 @@ async fn a_restart_picks_up_a_key_added_after_the_launch() {
         })
         .await;
     assert_eq!(done["last_outcome"], "completed", "{done}");
-    assert_eq!(done["stale_credentials"], false);
+    assert!(done.get("model_unreachable").is_none(), "{done}");
 }

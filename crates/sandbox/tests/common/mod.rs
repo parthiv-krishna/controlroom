@@ -46,6 +46,7 @@ pub fn route(provider: &str, upstream: &str, endpoints: EndpointPolicy) -> Crede
         inject_header: None,
         credential_format: None,
         cache_ttl_secs: 300,
+        tls_ca: None,
     }
 }
 
@@ -73,6 +74,7 @@ pub fn minimal(state: &AbsPath, cwd: &AbsPath) -> SessionSandboxSpec {
         },
         approvals: None,
         pins: BTreeMap::new(),
+        proxy_ca_validity: controlroom_sandbox::proxy::PROXY_CA_VALIDITY,
     }
 }
 

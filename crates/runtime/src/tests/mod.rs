@@ -5,6 +5,7 @@
 
 mod agent;
 mod auto_continue;
+mod heal;
 mod host;
 mod host_calls;
 mod job_wakes;
@@ -57,12 +58,18 @@ pub(crate) struct Harness {
     /// `devbox`, where sessions get their workspace.
     pub devbox: MachineId,
     pub clock: Arc<ManualClock>,
-    capabilities: Capabilities,
+    config: Config,
     dir: TempDir,
     feed: broadcast::Receiver<SessionsChange>,
     sessions: HashMap<SessionId, broadcast::Receiver<SessionUpdate>>,
     /// Every summary the machine feed carried, in order.
     pub emitted: Vec<SessionSummary>,
+}
+
+/// What a harness's runtime is opened with (again after a restart).
+struct Config {
+    agents: FakeAgents,
+    default_max_age: Option<Duration>,
 }
 
 /// The fake driver's default capabilities: no steering, resumable.
@@ -79,12 +86,30 @@ impl Harness {
     }
 
     pub(crate) async fn with(script: FakeScript, capabilities: Capabilities) -> Harness {
+        let agents = FakeAgents {
+            capabilities,
+            max_age_ms: None,
+        };
+        Harness::with_agents(script, agents, None).await
+    }
+
+    /// A harness whose launches are `agents`', and whose runtime replaces agents launched
+    /// without a maximum age after `default_max_age`.
+    pub(crate) async fn with_agents(
+        script: FakeScript,
+        agents: FakeAgents,
+        default_max_age: Option<Duration>,
+    ) -> Harness {
         let clock = Arc::new(ManualClock::default());
         let host = FakeHost::new(script, clock.clone());
         let machines = FakeMachines::new(clock.clone());
         let devbox = machines.add("devbox");
         let dir = tempfile::tempdir().unwrap();
-        Harness::open(dir, host, machines, devbox, clock, capabilities).await
+        let config = Config {
+            agents,
+            default_max_age,
+        };
+        Harness::open(dir, host, machines, devbox, clock, config).await
     }
 
     async fn open(
@@ -93,13 +118,14 @@ impl Harness {
         machines: FakeMachines,
         devbox: MachineId,
         clock: Arc<ManualClock>,
-        capabilities: Capabilities,
+        config: Config,
     ) -> Harness {
         let rt = Runtime::open(RuntimeConfig {
             db_path: dir.path().join("agent.sqlite"),
             host: Arc::new(host.clone()),
-            agents: Arc::new(FakeAgents { capabilities }),
+            agents: Arc::new(config.agents.clone()),
             clock: clock.clone(),
+            default_max_age: config.default_max_age,
         })
         .unwrap();
         let feed = rt.subscribe_sessions(None).unwrap().changes;
@@ -111,7 +137,7 @@ impl Harness {
             machines,
             devbox,
             clock,
-            capabilities,
+            config,
             dir,
             feed,
             sessions: HashMap::new(),
@@ -125,6 +151,13 @@ impl Harness {
         self.restart_after(|_| {}).await
     }
 
+    /// Like [`Harness::restart`], opening a runtime that replaces agents launched without a
+    /// maximum age after `default_max_age` (a new agent daemon version).
+    pub(crate) async fn upgrade(mut self, default_max_age: Option<Duration>) -> Harness {
+        self.config.default_max_age = default_max_age;
+        self.restart().await
+    }
+
     /// Like [`Harness::restart`], doing `meanwhile` while no runtime runs.
     pub(crate) async fn restart_after(self, meanwhile: impl FnOnce(&FakeHost)) -> Harness {
         self.machines.detach();
@@ -136,7 +169,7 @@ impl Harness {
             self.machines,
             self.devbox,
             self.clock,
-            self.capabilities,
+            self.config,
         )
         .await
     }

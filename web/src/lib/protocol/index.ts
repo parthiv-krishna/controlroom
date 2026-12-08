@@ -119,6 +119,7 @@ export type * from "./ModelChoice";
 export type * from "./ModelDefaults";
 export type * from "./ModelPolicy";
 export type * from "./ModelProvider";
+export type * from "./ModelUnreachable";
 export type * from "./ModelsAccounts";
 export type * from "./ModelsAddAccountParams";
 export type * from "./ModelsProviderParams";

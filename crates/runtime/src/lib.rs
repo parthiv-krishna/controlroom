@@ -22,11 +22,12 @@
 //!
 //! **Modules:** `core` (state and transactions), `ingest` (folding records), `reconcile`,
 //! `commands`, `lifecycle` and `io` (agent processes and supervisor attachments),
-//! `policy` (the tick: idle-stop, retention, pruning), `timeline` (materialization), `store`
-//! (SQLite; the schema is edited in place until the first release), `profiles` (the reported
-//! profile policies and the checks that keep a session inside its profile), `credentials`
-//! (whether a running agent's credentials are stale: changed after its launch, and its requests
-//! fail at the connection level), `preview`, `history` (start-fresh export), `raised`
+//! `policy` (the tick: idle-stop, recycling, retention, pruning), `timeline` (materialization),
+//! `store` (SQLite; the schema is edited in place until the first release), `profiles` (the
+//! reported profile policies and the checks that keep a session inside its profile),
+//! `credentials` (when credentials and policies changed; the broker's credential problems),
+//! `heal` (agents never need a manual restart: stale agents are recycled, and an agent whose
+//! model is unreachable is restarted once with its prompt sent again), `preview`, `history` (start-fresh export), `raised`
 //! (requests the daemon raises itself: questions and host requests), `hosts` (workspaces,
 //! shells, host calls with grace and late results, the host bridge, approvals), `jobs`
 //! (background jobs on hosts: the job event log and wakes).
@@ -47,6 +48,7 @@ mod commands;
 mod core;
 mod credentials;
 mod errors;
+mod heal;
 mod history;
 mod hosts;
 mod ingest;
@@ -74,6 +76,7 @@ mod usage;
 #[cfg(test)]
 mod tests;
 
+pub use heal::MAX_AGE_LABEL;
 pub use hosts::BridgeEvent;
 pub use runtime::{
     HostOpsSubscription, OpenError, Runtime, RuntimeConfig, SessionSubscription,

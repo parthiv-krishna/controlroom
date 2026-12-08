@@ -10,7 +10,8 @@
 //! - [`workspace`]: the per-workspace sandbox of a host (§11, host side);
 //! - [`launch`]: the `nono run` argv and environment (§11.5);
 //! - [`probe`]: Landlock ABI and nono availability checks for `doctor`;
-//! - [`tempdirs`]: cleanup of leaked `/tmp/nono-*` directories.
+//! - [`proxy`]: the agent sandbox proxy's CA lifetime and log (§11.2);
+//! - [`tempdirs`]: cleanup of leaked `/tmp/nono-*` directories and dead nono sessions' state.
 
 pub mod agent_dir;
 pub mod credential;
@@ -24,6 +25,7 @@ pub mod pins;
 pub mod policy;
 pub mod probe;
 pub mod profile;
+pub mod proxy;
 pub mod spec;
 pub mod tempdirs;
 pub mod webhook;

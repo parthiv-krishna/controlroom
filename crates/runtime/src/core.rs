@@ -19,7 +19,7 @@ use controlroom_protocol::Seq;
 use controlroom_protocol::agent::{AgentState, SessionInfo};
 use controlroom_protocol::agentd::{DaemonSettings, HostOpRequest, SessionsChange, SessionsEvent};
 use controlroom_protocol::host::HostRequest;
-use controlroom_protocol::ids::{CallId, DaemonId, HostOpId, MachineId, Rev, SessionId};
+use controlroom_protocol::ids::{CallId, DaemonId, HostOpId, ItemId, MachineId, Rev, SessionId};
 use controlroom_protocol::session::{
     AttentionRollup, CredentialProblem, OpenNotice, SessionDetail, SessionSummary,
 };
@@ -63,6 +63,10 @@ pub(crate) enum Task {
     OpenShells(SessionId),
     /// Reopen the session's workspaces (its sandbox changed) and shells.
     Refresh(SessionId),
+    /// Read the last warning of the session's sandbox proxy for its open `model_unreachable`
+    /// problem and, when given, the restart notice (its item, the run's error, whether the
+    /// prompt is sent again; see `heal`).
+    ProxyLog(SessionId, Option<(ItemId, String, bool)>),
 }
 
 /// A host request change a transaction asks for, applied after the commit.
@@ -131,6 +135,8 @@ pub(crate) struct Core {
     /// The token broker's open credential problems, by session (see `credentials`; not
     /// persisted: the broker reports again on the next failed request).
     pub credential_problems: BTreeMap<SessionId, CredentialProblem>,
+    /// The maximum age of agents whose launch recorded none (see `heal`).
+    pub default_max_age_ms: Option<i64>,
     /// Pending host requests (outside the lock; staged by transactions).
     pub bridge: Arc<Bridge>,
     /// Per host: results to release with `journal.ack`.
@@ -164,6 +170,7 @@ impl Core {
             profiles: Profiles::default(),
             credentials: CredentialChanges::default(),
             credential_problems: BTreeMap::new(),
+            default_max_age_ms: None,
             bridge,
             acks: BTreeMap::new(),
             sync: BTreeMap::new(),
@@ -659,7 +666,7 @@ impl Core {
             agent_live: session.agent_live(),
             sandbox: data.sandbox_info(),
             resumable: session.resumable(),
-            stale_credentials: self.stale_credentials(id),
+            model_unreachable: data.heal.problem.clone(),
             credential_problem: self.credential_problems.get(&id).cloned(),
         }
     }

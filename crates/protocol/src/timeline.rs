@@ -573,6 +573,9 @@ pub enum ItemBody {
         /// A pinned notice's dismissal, once dismissed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dismissed: Option<NoticeDismissal>,
+        /// More about a daemon's one-line notice, shown on expand (plain text).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
     /// An error outside any tool call (e.g. an extension error).
     Error {

@@ -48,6 +48,8 @@ pub(super) struct Input<'a> {
     pub approvals: Option<&'a Approvals>,
     /// Pins of mediated commands.
     pub pins: &'a BTreeMap<Name, CommandPin>,
+    /// The lifetime of the proxy CA that intercepts the credential routes.
+    pub proxy_ca_validity: Option<std::time::Duration>,
 }
 
 impl<'a> Input<'a> {
@@ -80,6 +82,7 @@ impl<'a> Input<'a> {
             capture: Some((&spec.credential_helper, layout.id())),
             approvals: spec.approvals.as_ref(),
             pins: &spec.pins,
+            proxy_ca_validity: Some(spec.proxy_ca_validity),
         }
     }
 
@@ -108,6 +111,7 @@ impl<'a> Input<'a> {
             capture: None,
             approvals: spec.approvals.as_ref(),
             pins: &spec.pins,
+            proxy_ca_validity: None,
         }
     }
 }

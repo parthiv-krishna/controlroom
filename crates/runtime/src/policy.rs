@@ -1,5 +1,5 @@
 //! Periodic policy, run by the daemon's tick (about once a second): throttled previews,
-//! timeline checkpoints, idle-stop, retention, job wakes and outage notices, the grace period of
+//! timeline checkpoints, idle-stop, recycling of stale agents (see `heal`), retention, job wakes and outage notices, the grace period of
 //! host calls, journal and job acks, and pruning of the op and rev logs.
 
 use std::time::Duration;
@@ -41,6 +41,8 @@ impl Core {
                     tracing::info!("session {id}: stopping the idle agent");
                     self.task(Task::Terminate(conn, IDLE_STOP_GRACE));
                 }
+            } else {
+                self.recycle_if_due(id);
             }
             if self.retention_due(id, now) {
                 tracing::info!("session {id}: purging the closed session (retention)");

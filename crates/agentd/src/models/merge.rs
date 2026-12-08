@@ -254,6 +254,7 @@ pub fn gateway_route(provider: &str, gateway: &Gateway) -> Result<RouteConfig, S
         inject_header: Some(header.to_owned()),
         credential_format: Some(format.to_owned()),
         cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
+        tls_ca: None,
     })
 }
 

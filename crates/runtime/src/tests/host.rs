@@ -37,8 +37,11 @@ impl Clock for ManualClock {
 }
 
 /// The fake agents config: the fake agent.
+#[derive(Clone)]
 pub(crate) struct FakeAgents {
     pub capabilities: Capabilities,
+    /// The maximum age a launch records, if any (`max_age_ms`).
+    pub max_age_ms: Option<i64>,
 }
 
 impl Agents for FakeAgents {
@@ -53,6 +56,21 @@ impl Agents for FakeAgents {
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError> {
         let mut argv = vec!["fake-agent".to_owned()];
         argv.extend(launch.args.iter().cloned());
+        let mut labels: std::collections::BTreeMap<String, String> = [
+            ("sandbox".to_owned(), level_name(launch.sandbox_level)),
+            (
+                "models".to_owned(),
+                serde_json::to_string(&launch.models).unwrap(),
+            ),
+            (
+                "model_defaults".to_owned(),
+                serde_json::to_string(&launch.model_defaults).unwrap(),
+            ),
+        ]
+        .into();
+        if let Some(age) = self.max_age_ms {
+            labels.insert(crate::MAX_AGE_LABEL.to_owned(), age.to_string());
+        }
         Ok(SpawnSpec {
             kind: controlroom_transcript::ProcessKind::Agent,
             exec: Exec::Argv(argv),
@@ -61,18 +79,7 @@ impl Agents for FakeAgents {
             stdin: controlroom_transcript::StdinMode::Pipe,
             timeout_ms: None,
             max_line_bytes: None,
-            labels: [
-                ("sandbox".to_owned(), level_name(launch.sandbox_level)),
-                (
-                    "models".to_owned(),
-                    serde_json::to_string(&launch.models).unwrap(),
-                ),
-                (
-                    "model_defaults".to_owned(),
-                    serde_json::to_string(&launch.model_defaults).unwrap(),
-                ),
-            ]
-            .into(),
+            labels,
             plain_log: None,
         })
     }
@@ -117,6 +124,7 @@ struct State {
     removed: Vec<SessionId>,
     script: FakeScript,
     clock: Arc<ManualClock>,
+    proxy_log: Option<String>,
 }
 
 /// The in-memory host.
@@ -135,6 +143,7 @@ impl FakeHost {
                 removed: Vec::new(),
                 script,
                 clock,
+                proxy_log: None,
             })),
             changed: Arc::new(watch::channel(0).0),
         }
@@ -306,6 +315,24 @@ impl FakeHost {
 
     pub(crate) fn removed(&self, id: SessionId) -> bool {
         self.lock().removed.contains(&id)
+    }
+
+    /// What later launches run (the model is reachable again, say).
+    pub(crate) fn set_script(&self, script: FakeScript) {
+        self.lock().script = script;
+    }
+
+    /// The proxy log line `proxy_log` returns.
+    pub(crate) fn set_proxy_log(&self, line: &str) {
+        self.lock().proxy_log = Some(line.to_owned());
+    }
+
+    /// How many times the session's agent was launched.
+    pub(crate) fn launches(&self, id: SessionId) -> usize {
+        self.transcript(id)
+            .iter()
+            .filter(|r| matches!(r.body, Body::Meta(_)))
+            .count()
     }
 
     pub(crate) fn supervisor_running(&self, id: SessionId) -> bool {
@@ -492,6 +519,11 @@ impl Host for FakeHost {
         }
         self.bump();
         Box::pin(async { Ok(()) })
+    }
+
+    fn proxy_log(&self, _session: SessionId) -> BoxFuture<'_, Option<String>> {
+        let line = self.lock().proxy_log.clone();
+        Box::pin(async move { line })
     }
 }
 

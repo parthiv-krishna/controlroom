@@ -207,11 +207,19 @@ fn network(spec: &Input) -> Network {
         .iter()
         .map(|r| (r.route_id(), custom_credential(r)))
         .collect();
+    // The CA nono intercepts the routes with must outlive the agent (see `crate::proxy`).
+    let tls_intercept = spec
+        .proxy_ca_validity
+        .filter(|_| !spec.routes.is_empty())
+        .map(|validity| TlsIntercept {
+            ca_validity: crate::proxy::validity_value(validity),
+        });
     Network {
         block: false,
         allow_domain,
         credentials: custom_credentials.keys().cloned().collect(),
         custom_credentials,
+        tls_intercept,
     }
 }
 
@@ -232,6 +240,7 @@ fn custom_credential(route: &CredentialRoute) -> CustomCredential {
         env_var: route.phantom_env_var(),
         inject_header: route.inject_header.clone(),
         credential_format: route.credential_format.clone(),
+        tls_ca: route.tls_ca.as_ref().map(ToString::to_string),
         endpoint_policy: EndpointPolicy {
             default: DefaultDecision { decision: "deny" },
             allow: rules(&route.endpoints.allow),

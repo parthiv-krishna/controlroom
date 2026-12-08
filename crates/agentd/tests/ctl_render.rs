@@ -330,6 +330,7 @@ fn session_ops() -> Vec<TimelineOp> {
                 text: "extension reloaded".into(),
                 pinned: false,
                 dismissed: None,
+                detail: None,
             },
         ),
         item(

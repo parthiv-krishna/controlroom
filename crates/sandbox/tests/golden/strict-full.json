@@ -110,6 +110,9 @@
           ]
         }
       }
+    },
+    "tls_intercept": {
+      "ca_validity": "30d"
     }
   },
   "credential_capture": {

@@ -69,6 +69,7 @@ impl Core {
             text: text.to_owned(),
             pinned,
             dismissed: None,
+            detail: None,
         };
         self.put_item_at(id, item_id, body, head, now)
     }
@@ -89,6 +90,7 @@ impl Core {
                         text,
                         pinned: true,
                         dismissed,
+                        ..
                     },
                 ..
             },
@@ -113,6 +115,7 @@ impl Core {
                 by: params.by.clone(),
                 at: now,
             }),
+            detail: None,
         };
         self.put_item(id, params.item_id.clone(), body)
     }
@@ -126,6 +129,7 @@ pub(crate) fn open(item: &TimelineItem) -> Option<OpenNotice> {
             text,
             pinned: true,
             dismissed: None,
+            ..
         } => Some(OpenNotice {
             item_id: item.id.clone(),
             level: *level,

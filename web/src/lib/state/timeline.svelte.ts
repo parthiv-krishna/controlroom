@@ -317,7 +317,7 @@ export class Timeline {
           hosts.set(cell.id, run);
           continue;
         }
-      } else if (item.kind === 'notice' && !item.pinned) {
+      } else if (item.kind === 'notice' && !item.pinned && !item.detail) {
         const key = `${item.actor}\n${item.level}\n${item.text}`;
         const first = notices.get(key);
         if (first) {

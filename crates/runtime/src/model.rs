@@ -233,6 +233,8 @@ pub(crate) struct SessionData {
     pub lines: Vec<LineEntry>,
     /// Background jobs, oldest first (job ids are ULIDs).
     pub jobs: BTreeMap<JobId, JobRecord>,
+    /// Self-healing state (see `heal`). Stored in the `kv` table, not with the session row.
+    pub heal: crate::heal::Heal,
 }
 
 impl SessionData {

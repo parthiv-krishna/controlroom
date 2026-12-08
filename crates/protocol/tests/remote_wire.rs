@@ -170,7 +170,7 @@ fn summary() -> SessionSummary {
             grants: vec![],
         },
         resumable: true,
-        stale_credentials: false,
+        model_unreachable: None,
         credential_problem: None,
     }
 }
@@ -216,8 +216,7 @@ fn summary_json() -> Value {
             "looser_than_default": false,
             "grants": []
         },
-        "resumable": true,
-        "stale_credentials": false
+        "resumable": true
     })
 }
 

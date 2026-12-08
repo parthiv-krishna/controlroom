@@ -54,6 +54,12 @@ pub(crate) fn spawn_tasks(inner: &Arc<Inner>, tasks: Vec<Task>) {
             Task::Attach(id, late) => inner.spawn(crate::hosts::attach(inner2, id, late)),
             Task::OpenShells(id) => inner.spawn(crate::hosts::open_shells(inner2, id)),
             Task::Refresh(id) => inner.spawn(crate::hosts::refresh_session(inner2, id)),
+            Task::ProxyLog(id, notice) => inner.spawn(async move {
+                let line = inner2.host.proxy_log(id).await;
+                if let Err(e) = inner2.transact(|core| core.proxy_log_read(id, notice, line)) {
+                    tracing::warn!("session {id}: the proxy's log: {e}");
+                }
+            }),
         };
     }
 }
