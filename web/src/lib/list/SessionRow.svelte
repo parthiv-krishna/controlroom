@@ -1,6 +1,7 @@
 <script lang="ts">
-  // One session row: status icon and name; the open row shows a one-line preview (elsewhere it is
-  // the tooltip); hovering shows archive (or ↺ undo). Chips (each with a tooltip): context when
+  // One session row: status icon and name; the preview is its tooltip (a touch screen's list shows
+  // it as a second line; on desktop the open session's transcript already shows it); hovering
+  // shows archive (or ↺ undo). Chips (each with a tooltip): context when
   // filling up, todo progress, idle-with-jobs, subagent roll-up, fold.
   // Rows drag onto a task (card or group header) to link the session.
   import { useApp } from '../app/app.svelte';
@@ -93,10 +94,9 @@
   .name { display: flex; align-items: center; gap: 4px; font-weight: 450; }
   .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .att-approval .name, .att-problem .name, .unread .name { font-weight: 600; }
-  /* The preview shows on the open row only (hovering never changes a row's height; the row's
-     tooltip has it). */
+  /* The preview is the row's tooltip; only a touch screen's list shows it (hovering never changes
+     a row's height, and the open session's transcript already shows it). */
   .prev { display: none; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-  .row.on .prev { display: block; }
   .mini { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 5px; border-radius: 5px; background: var(--bg3); color: var(--muted); flex: none; }
   .mini.jobs { background: none; color: var(--info); border: 1px dashed color-mix(in srgb, var(--info) 50%, var(--line)); }
   .ru { font-size: 10.5px; font-weight: 650; padding: 0 5px; border-radius: 5px; flex: none; }

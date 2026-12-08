@@ -144,13 +144,13 @@
 {/snippet}
 
 {#if top}
-  <div class="att t-{tone(top)}" data-attention role="group" aria-label="Needs attention" bind:this={anchor}>
+  <div class="att t-{tone(top)}" data-attention data-machine-banner={machineOf(top)} role="group" aria-label="Needs attention" bind:this={anchor}>
     <button class="lead" aria-haspopup="dialog" aria-expanded={open} title={title(top)} onclick={() => (open = !open)}>
       <Icon name={icon(top)} size={13} />
       <span class="what">{label(top, false)}</span>
       {#if items.length > 1}<span class="more" aria-label="and {items.length - 1} more">+{items.length - 1}</span>{/if}
     </button>
-    <span class="acts" data-machine-banner={machineOf(top)}>{@render buttons(actions(top).slice(0, 1))}</span>
+    <span class="acts">{@render buttons(actions(top).slice(0, 1))}</span>
     {#if open}
       <div class="pop" role="dialog" aria-label="Needs attention" use:dismissable={{ close: () => (open = false), anchor }}>
         <ul>
