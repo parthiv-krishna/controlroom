@@ -223,6 +223,18 @@ describe('notifications', () => {
     expect(problemText({ ...s, state: 'failed', last_error: 'Connection error.', model_unreachable: unreachable })).toBe("Can't reach the model provider");
   });
 
+  it("leaves out the open session's paused auto-continue (its switch is in view), not its failure", () => {
+    const triage = byName('inbox triage');
+    const pausedCtx = (state: FeedSession['state']) => ({
+      ...ctx,
+      sessions: ctx.sessions.map((s) => (s === triage ? { ...s, state, attention: 'problem' as const, todo: { done: 4, total: 4, auto_continue: 'paused' as const } } : s)),
+    });
+    const problems = (c: Ctx, inView: string | null) => notes(c, null, inView).alerts.filter((x) => x.kind === 'problem').map((x) => displayName(x.s));
+    expect(problems(pausedCtx('idle'), null)).toContain('inbox triage');
+    expect(problems(pausedCtx('idle'), triage.id)).not.toContain('inbox triage');
+    expect(problems(pausedCtx('interrupted'), triage.id)).toContain('inbox triage');
+  });
+
   it('lists a machine only while open sessions are blocked on it', () => {
     expect(notes(ctx, null).blockedMachines).toEqual([]);
     const dedupe = byName('dataset dedupe');

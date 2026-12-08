@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { ChangeBody, RecordedCall } from '../src/lib/api/fixture';
-import type { TimelineOp } from '../src/lib/protocol';
+import type { SessionDetail, TimelineOp } from '../src/lib/protocol';
 
 /** Fixture ids (web/fixtures/controlroom.json). */
 export const M = { devbox: '01JAM000000000000000000001', buildbox: '01JAM000000000000000000002' };
@@ -43,6 +43,19 @@ export async function emitState(page: Page, changes: ChangeBody[]): Promise<void
 /** Sends timeline ops on a subscribed session's feed (at its current head). */
 export async function emitSession(page: Page, id: string, ops: TimelineOp[]): Promise<void> {
   await page.evaluate(({ id, ops }) => window.__fixture?.emitSession(id, ops), { id, ops });
+}
+
+/** Changes fields of a session's detail (one the fixture has), and sends it if the session is subscribed. */
+export async function patchDetail(page: Page, id: string, patch: Partial<SessionDetail>): Promise<void> {
+  await page.evaluate(
+    ({ id, patch }) => {
+      const f = window.__fixture!;
+      // SAFETY: the fixture transport keeps its fixture in a private field; tests read its details.
+      const details = (f as unknown as { fixture: { details: Record<string, SessionDetail> } }).fixture.details;
+      f.setDetail(id, { ...details[id], ...patch });
+    },
+    { id, patch },
+  );
 }
 
 /** Plays a session's next `n` recorded timeline steps (web/fixtures/timelines.json). */

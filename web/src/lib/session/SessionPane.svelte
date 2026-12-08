@@ -21,7 +21,7 @@
 
 <div class="pane">
   {#if header}<div class="ph"><SessionHeader {s} {detail} /></div>{/if}
-  <AttentionLine {s} {detail} />
+  <AttentionLine {s} />
   {#key key}<Timeline {s} />{/key}
   <PanelBar {s} {detail} />
   {#if detail?.queue.length || s.queue.paused || s.queue.send_now_pending}<QueuePanel {s} items={detail?.queue ?? []} />{/if}

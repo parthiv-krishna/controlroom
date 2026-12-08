@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Job, SessionDetail } from '../src/lib/protocol';
-import { calls, S, start } from './helpers';
+import type { Job } from '../src/lib/protocol';
+import { calls, patchDetail, S, start } from './helpers';
 
 // Background jobs: the strip shows running jobs only, in one row (on a phone too, whatever the
 // count); finished ones are in the timeline and in the Jobs sheet (the session's ⋯ menu). A job
@@ -30,16 +30,7 @@ function running(n: number): Job[] {
 }
 
 /** Replaces the jobs session's jobs with `jobs`. */
-async function setJobs(page: Page, jobs: Job[]): Promise<void> {
-  await page.evaluate(
-    ({ id, jobs }) => {
-      const f = window.__fixture!;
-      const detail = { ...(f as unknown as { fixture: { details: Record<string, SessionDetail> } }).fixture.details[id], jobs };
-      f.setDetail(id, detail);
-    },
-    { id: S.jobs, jobs },
-  );
-}
+const setJobs = (page: Page, jobs: Job[]) => patchDetail(page, S.jobs, { jobs });
 
 test('the strip shows running jobs only; Jobs (N) in ⋯ lists them all', async ({ page }) => {
   await start(page, S.jobs);

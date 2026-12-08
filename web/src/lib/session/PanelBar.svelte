@@ -1,12 +1,15 @@
 <script lang="ts">
-  // Below the transcript, one row: the todo list's summary ("Todo 4/4"), the schedules' ("1
-  // schedule", the next run) and the running jobs (`JobsStrip`). The todo and schedules panels
-  // open from their summary (or ⋯ › Schedules) and stay open per session; both start folded. The
-  // row takes no space when there is nothing to show.
+  // Below the transcript, one row: the todo list's summary ("Todo 4/4") with the auto-continue
+  // switch beside it, the schedules' ("1 schedule", the next run) and the running jobs
+  // (`JobsStrip`). The todo and schedules panels open from their summary (or ⋯ › Todo, ⋯ ›
+  // Schedules) and stay open per session; both start folded. A session without todos shows no
+  // todo summary, and the switch only when auto-continue isn't on. The row takes no space when
+  // there is nothing to show.
   import { useApp } from '../app/app.svelte';
-  import { AC_WAITING } from '../model/attention';
+  import { showsSwitch } from '../model/autocontinue';
   import { formatIn } from '../model/schedule';
   import type { FeedSession, SessionDetail } from '../protocol';
+  import AutoContinueSwitch from './AutoContinueSwitch.svelte';
   import JobsStrip from './JobsStrip.svelte';
   import SchedulesPanel from './SchedulesPanel.svelte';
   import TodoPanel from './TodoPanel.svelte';
@@ -18,31 +21,33 @@
   const schedules = $derived(app.client.feed.scheduleList.filter((x) => x.session_id === s.id));
   const todoOpen = $derived(app.view.panels[todoKey] ?? false);
   const schedOpen = $derived(app.view.panels[schedKey] ?? false);
-  // Auto-continue is on by default: the todo summary shows once there are todos, or while it waits.
-  const hasTodo = $derived(!!detail && (detail.todos.length > 0 || AC_WAITING.has(detail.auto_continue.status)));
-  const counted = $derived(detail?.todos.filter((t) => t.status !== 'skipped') ?? []);
+  const todos = $derived(detail?.todos ?? []);
+  const hasTodo = $derived(!!detail && (todos.length > 0 || todoOpen));
+  const hasSwitch = $derived(!!detail && showsSwitch(todos.length, detail.auto_continue));
+  const counted = $derived(todos.filter((t) => t.status !== 'skipped'));
   const done = $derived(counted.filter((t) => t.status === 'done').length);
   /** The soonest enabled run. */
   const next = $derived(
     schedules.filter((x) => x.enabled && x.next_run !== null).sort((a, b) => (a.next_run ?? 0) - (b.next_run ?? 0))[0],
   );
   const running = $derived(detail?.jobs.some((j) => j.status === 'running') ?? false);
-  const shown = $derived(hasTodo || schedules.length > 0 || schedOpen || running);
+  const shown = $derived(hasTodo || hasSwitch || schedules.length > 0 || schedOpen || running);
   const toggle = (key: string, open: boolean) => (app.view.panels[key] = !open);
 </script>
 
 {#if shown}
   <div class="bar" aria-label="Session panels">
     {#if hasTodo}
-      <button class="sum" aria-expanded={todoOpen} aria-label="Todo, {done} of {counted.length} done" onclick={() => toggle(todoKey, todoOpen)}>
-        <span class="fold" aria-hidden="true">{todoOpen ? '▾' : '▸'}</span><b>Todo</b><span class="muted">{done}/{counted.length}</span>
+      <button class="sum" aria-expanded={todoOpen} aria-label={todos.length ? `Todo, ${done} of ${counted.length} done` : 'Todo list'} onclick={() => toggle(todoKey, todoOpen)}>
+        <span class="fold" aria-hidden="true">{todoOpen ? '▾' : '▸'}</span><b>Todo</b>{#if todos.length}<span class="muted">{done}/{counted.length}</span>{/if}
       </button>
     {/if}
+    {#if hasSwitch && detail}<AutoContinueSwitch {s} ac={detail.auto_continue} />{/if}
     {#if schedules.length || schedOpen}
       <button class="sum" aria-expanded={schedOpen} aria-label="Schedules ({schedules.length})" data-schedules-summary onclick={() => toggle(schedKey, schedOpen)}>
         <span class="fold" aria-hidden="true">{schedOpen ? '▾' : '▸'}</span>
         <b>{schedules.length ? `${schedules.length} schedule${schedules.length === 1 ? '' : 's'}` : 'Schedules'}</b>
-        {#if next?.next_run}<span class="muted" title="Next run">next {formatIn(next.next_run, next.timezone)}</span>{/if}
+        {#if next?.next_run}<span class="muted next" title="Next run">next {formatIn(next.next_run, next.timezone)}</span>{/if}
       </button>
     {/if}
     {#if detail && running}<JobsStrip {s} jobs={detail.jobs} />{/if}
@@ -69,5 +74,8 @@
   .fold { color: var(--muted); font-size: 11px; }
   .bar > :global(.jobs) { flex: 1; min-width: 0; }
   .panels { flex: none; max-height: 42%; overflow-y: auto; }
-  @media (max-width: 760px) { .bar { width: auto; margin: 0 12px; } }
+  @media (max-width: 760px) {
+    .bar { width: auto; margin: 0 12px; gap: 4px 8px; padding: 0; }
+    .sum { min-height: 32px; }
+  }
 </style>

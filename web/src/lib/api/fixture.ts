@@ -78,7 +78,7 @@ const EMPTY_DETAIL: SessionDetail = {
   agent_sessions: [],
   queue: [],
   todos: [],
-  auto_continue: { status: 'off', reason: null, runs_used: 0, budget: 0 },
+  auto_continue: { status: 'on', reason: null, runs_used: 0, budget: 10 },
   jobs: [],
   peers: [],
 };

@@ -6,7 +6,8 @@ import { calls, emitState, shownCount } from './helpers';
 // The space budget of a session (the busy-session scenario, `?busy`: three open requests, two
 // pinned warnings, a workspace on gpubox that a tool call waits for, a credential problem, a done
 // todo list with auto-continue paused, a schedule, a long reply): the transcript is prime space,
-// above it only the header and one attention line, and each fact shows once.
+// above it only the header and one attention line, and each fact shows once (the paused
+// auto-continue is the switch in the panel bar, not an attention item).
 const VIEWPORTS = [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, mobile: false, share: 0.6 },
   { name: 'phone', viewport: { width: 390, height: 844 }, mobile: true, share: 0.5 },
@@ -38,6 +39,7 @@ for (const v of VIEWPORTS) {
       // Panels are folded below the transcript; the board isn't open; usage is behind a disclosure.
       await expect(page.getByLabel('Todo', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Todo, 4 of 4 done' })).toBeVisible();
+      await expect(page.getByRole('switch', { name: 'Auto-continue' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Schedules (1)' })).toContainText('1 schedule');
       await expect(page.getByLabel('Schedules', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Tasks' })).toHaveCount(0);
@@ -62,23 +64,21 @@ for (const v of VIEWPORTS) {
       await openBusy(page);
       await expect(line(page)).toHaveCount(1);
       await expect(line(page).locator('.what')).toHaveText('Run systemctl restart backup.service?');
-      await expect(line(page).locator('.more')).toHaveText('+7');
+      await expect(line(page).locator('.more')).toHaveText('+6');
       expect((await line(page).boundingBox())!.height).toBeLessThanOrEqual(40);
       await line(page).locator('.lead').click();
       const items = page.getByRole('dialog', { name: 'Needs attention' }).locator('[data-attention-item]');
-      await expect(items).toHaveCount(8);
+      await expect(items).toHaveCount(7);
       expect(await items.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.attentionItem))).toEqual([
-        'request', 'request', 'request', 'credential', 'machine', 'notice', 'notice', 'auto_continue',
+        'request', 'request', 'request', 'credential', 'machine', 'notice', 'notice',
       ]);
       for (const item of await items.all()) {
         await item.scrollIntoViewIfNeeded();
         await expect(item.getByRole('button').first()).toBeEnabled();
       }
       await items.filter({ hasText: 'gpubox unreachable' }).getByRole('button', { name: 'Retry connecting to gpubox' }).click();
-      await items.filter({ hasText: 'Auto-continue paused' }).getByRole('button', { name: 'Resume auto-continue' }).click();
       await items.filter({ hasText: 'Backups on devbox' }).getByRole('button', { name: 'Dismiss warning notice' }).click();
-      await expect.poll(async () => (await calls(page)).map((c) => c.method)).toEqual(expect.arrayContaining(['machines.reconnect', 'session.update', 'notice.dismiss']));
-      expect((await calls(page, 'session.update')).at(-1)?.params).toMatchObject({ id: BUSY_ID, auto_continue: true });
+      await expect.poll(async () => (await calls(page)).map((c) => c.method)).toEqual(expect.arrayContaining(['machines.reconnect', 'notice.dismiss']));
       // A request item points to its card in the transcript, where it is answered.
       await items.first().getByRole('button', { name: /^Show the request/ }).click();
       const card = timeline(page).locator('[data-request="busy-approval"]');

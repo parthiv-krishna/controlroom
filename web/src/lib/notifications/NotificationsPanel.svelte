@@ -9,12 +9,11 @@
   // with its profile (opening one enters it); a project stays scoped.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
-  import { AC_WAITING } from '../model/attention';
   import { displayName } from '../model/filters';
   import { notes, problemText, type Alert, type RequestNote } from '../model/notifications';
   import { ago, connLabel, statusKind } from '../model/status';
   import type { FeedSession } from '../protocol';
-  import { dismissNotice, reveal, setAutoContinue } from '../session/actions';
+  import { dismissNotice, reveal } from '../session/actions';
   import MachineFix from '../settings/MachineFix.svelte';
   import ProfileChip from '../profiles/ProfileChip.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -23,7 +22,7 @@
 
   let { overlay = false }: { overlay?: boolean } = $props();
   const app = useApp();
-  const n = $derived(notes(app.notesCtx, app.scope));
+  const n = $derived(notes(app.notesCtx, app.scope, app.desk ? (app.view.current?.id ?? null) : null));
   const others = $derived(app.project ? notes(app.all, null).total - n.total : 0);
   const online = $derived(app.client.online);
   const blocking = $derived<[string, string, RequestNote[]]>(['blocking', 'Needs you', n.blocking]);
@@ -89,12 +88,10 @@
       </div>
     {:else}
       {@const s = a.s}
-      {@const ac = s.todo?.auto_continue}
       <div class="what">
         <span class="tx">{problemText(s)}</span>
         {#if (s.state === 'interrupted' || s.state === 'dormant') && s.resumable}<button class="btn xs primary" disabled={!online} onclick={() => app.client.call('session.resume', onSession(s))}>Resume</button>{/if}
         {#if s.state === 'interrupted' || s.state === 'failed'}<button class="btn xs" disabled={!online} onclick={() => (app.view.modal = { kind: 'start-fresh', session: { id: s.id } })}>Start fresh</button>{/if}
-        {#if s.state !== 'failed' && s.state !== 'interrupted' && ac && AC_WAITING.has(ac) && ac !== 'budget'}<button class="btn xs primary" aria-label="Resume auto-continue" disabled={!online} onclick={() => setAutoContinue(app, s, true)}>Resume</button>{/if}
         {#if s.unread}<button class="btn xs ghost" disabled={!online} onclick={() => app.markRead(s)}>Dismiss</button>{/if}
       </div>
     {/if}

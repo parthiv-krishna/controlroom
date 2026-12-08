@@ -1,5 +1,5 @@
-// Session actions shared by the attention line, the timeline, the todo panel and the
-// notifications panel.
+// Session actions shared by the attention line, the timeline, the panel bar, the todo panel and
+// the notifications panel.
 import { newOpId, onSession, type App } from '../app/app.svelte';
 import type { AutoContinueInfo, FeedSession, OpenNotice } from '../protocol';
 
@@ -8,14 +8,14 @@ export function dismissNotice(app: App, s: FeedSession, notice: Pick<OpenNotice,
   return app.client.call('notice.dismiss', { op_id: newOpId(), id: notice.origin_child ?? s.id, item_id: notice.item_id });
 }
 
-/** Turns auto-continue on (or resumes it), or off. */
+/** Turns auto-continue on (or resumes a pause with a fresh budget), or off. */
 export function setAutoContinue(app: App, s: FeedSession, on: boolean) {
   return app.client.call('session.update', { ...onSession(s), auto_continue: on });
 }
 
-/** Asks for a larger auto-continue budget (double the current one by default) and sets it. */
-export async function raiseBudget(app: App, s: FeedSession, ac: AutoContinueInfo): Promise<void> {
-  const v = await app.dialogs.ask({ title: 'Auto-continue budget', value: String(Math.max(1, ac.budget * 2)), hint: `${ac.runs_used} of ${ac.budget} runs used`, ok: 'Set budget' });
+/** Asks for the auto-continue budget (runs before it pauses) and sets it. */
+export async function setBudget(app: App, s: FeedSession, ac: AutoContinueInfo): Promise<void> {
+  const v = await app.dialogs.ask({ title: 'Auto-continue budget', value: String(Math.max(1, ac.budget)), hint: `${ac.runs_used} of ${ac.budget} runs used`, ok: 'Set budget' });
   const n = Number(v);
   if (v && Number.isInteger(n) && n > 0) await app.client.call('session.update', { ...onSession(s), auto_continue_budget: n });
 }

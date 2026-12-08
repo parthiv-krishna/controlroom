@@ -1,6 +1,6 @@
 <script lang="ts">
   // The session header, two lines. First: the editable title (it shrinks last), status and a ⋯ menu
-  // (schedules, jobs, link to task, + workspace, restart agent, mark read/unread, raw, archive).
+  // (todo, schedules, jobs, link to task, + workspace, restart agent, mark read/unread, raw, archive).
   // Second, wrapping: its workspaces (one `machine:path` pill with its availability and a ⚠ when
   // another open session shares the directory; several collapse into one chip whose popover lists
   // and removes them), badges, options, parent and task chips, and the usage statusline. With several
@@ -31,9 +31,11 @@
   const key = $derived(s.id);
   const schedules = $derived(app.client.feed.scheduleList.filter((x) => x.session_id === s.id).length);
   const schedulesShown = $derived(app.view.panels['schedules:' + key] ?? false);
+  const todoShown = $derived(app.view.panels['todo:' + key] ?? false);
   const online = $derived(app.client.online);
   const jobs = $derived(detail?.jobs.length ?? 0);
   const actions = $derived.by((): MenuAction[] => [
+    { label: 'Todo', checked: todoShown, run: () => (app.view.panels['todo:' + key] = !todoShown) },
     { label: schedules ? `Schedules (${schedules})` : 'Schedules', checked: schedulesShown, run: () => (app.view.panels['schedules:' + key] = !schedulesShown) },
     ...(jobs ? [{ label: `Jobs (${jobs})`, aria: `Background jobs (${jobs})`, run: () => (app.view.modal = { kind: 'jobs', session: { id: s.id }, job: null }) }] : []),
     { label: tasks.length ? 'Tasks…' : 'Link to task…', run: () => (app.view.modal = { kind: 'link-tasks', session: { id: s.id } }) },

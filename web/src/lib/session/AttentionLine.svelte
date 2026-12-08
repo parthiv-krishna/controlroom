@@ -6,17 +6,17 @@
   // with its error and the sandbox proxy's warning as the details. Takes no space when nothing
   // needs the user.
   import { onSession, useApp } from '../app/app.svelte';
-  import { AC_WAITING, attentionItems, type AttentionItem } from '../model/attention';
+  import { attentionItems, type AttentionItem } from '../model/attention';
   import { ago, connLabel, duration } from '../model/status';
-  import type { FeedSession, ModelUnreachable, SessionDetail } from '../protocol';
+  import type { FeedSession, ModelUnreachable } from '../protocol';
   import { dismissable } from '../ui/actions';
   import Icon from '../ui/Icon.svelte';
   import type { IconName } from '../ui/icons';
   import { markdownLine } from '../ui/markdown';
-  import { dismissNotice, raiseBudget, reveal, setAutoContinue } from './actions';
+  import { dismissNotice, reveal } from './actions';
   import { openNotices, openRequests } from './requests';
 
-  let { s, detail }: { s: FeedSession; detail: SessionDetail | null } = $props();
+  let { s }: { s: FeedSession } = $props();
   const app = useApp();
   const timeline = $derived(app.client.sessions.get(s.id)?.timeline);
   const items = $derived(
@@ -25,7 +25,6 @@
       requests: openRequests(s, timeline?.requests ?? new Map()),
       notices: openNotices(s, timeline?.notices ?? new Map()),
       machines: app.client.feed.machines,
-      autoContinue: detail?.auto_continue ?? (s.todo && AC_WAITING.has(s.todo.auto_continue) ? { status: s.todo.auto_continue, reason: null, runs_used: 0, budget: 0 } : null),
     }),
   );
   const top = $derived(items[0]);
@@ -50,7 +49,6 @@
       case 'notice': return full ? markdownLine(it.notice.text) : it.notice.level === 'error' ? 'Agent error' : 'Agent warning';
       case 'credential': return `${it.problem.label} ${it.problem.sign_in ? 'sign-in' : 'key'} needs attention`;
       case 'machine': return `${it.machine.name} ${connLabel(it.machine)}`;
-      case 'auto_continue': return it.ac.status === 'budget' ? 'Auto-continue budget used' : `Auto-continue ${it.ac.status}`;
       case 'state':
         if (it.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Turn failed: ${s.last_error}` : 'Turn failed';
         if (it.state === 'interrupted') return 'Interrupted';
@@ -63,7 +61,6 @@
     switch (it.kind) {
       case 'credential': return it.problem.reason;
       case 'machine': return `Unreachable since ${ago(it.machine.last_seen)}. Tool calls there wait up to ${duration(it.machine.grace_s * 1000)}.`;
-      case 'auto_continue': return it.ac.reason ?? undefined;
       case 'state': return it.state === 'failed' && s.model_unreachable ? unreachableDetail(s.model_unreachable) : undefined;
       default: return undefined;
     }
@@ -74,7 +71,6 @@
       case 'request': return it.req.blocking ? 'flag' : 'flagOutline';
       case 'notice': return it.notice.level === 'error' ? 'cross' : 'warn';
       case 'machine': return 'chain';
-      case 'auto_continue': return 'clock';
       case 'state': return it.state === 'closed' ? 'archive' : it.state === 'dormant' ? 'clock' : 'cross';
       default: return 'warn';
     }
@@ -119,12 +115,6 @@
         if (m.connectivity.state === 'incompatible') return [{ label: 'Upgrade', aria: `Upgrade the daemon on ${m.name}`, primary: true, run: () => app.client.call('machines.upgrade', { machine_id: m.id }) }];
         if (m.connectivity.state === 'action_required') return [{ label: 'Fix…', aria: `Fix the connection to ${m.name} in Settings › Machines`, local: true, run: () => app.openSettings('machines') }];
         return [{ label: 'Retry', aria: `Retry connecting to ${m.name}`, run: () => app.client.call('machines.reconnect', { machine_id: m.id }) }];
-      }
-      case 'auto_continue': {
-        const ac = it.ac;
-        return ac.status === 'budget'
-          ? [{ label: 'Raise budget…', primary: true, run: () => raiseBudget(app, s, ac) }]
-          : [{ label: 'Resume', aria: 'Resume auto-continue', primary: true, run: () => setAutoContinue(app, s, true) }];
       }
       case 'state':
         switch (it.state) {

@@ -1,14 +1,14 @@
 <script lang="ts">
   // The shared todo list (spec §8): the agent and the user both edit it; each entry records who
-  // changed it last. Auto-continue restarts the agent while open entries remain and pauses on its
-  // own (only blocked entries left, stalled, budget used up, or a user cancel). Shown unfolded from
-  // its summary in the panel bar.
+  // changed it last. Shown unfolded from its summary in the panel bar, where the auto-continue
+  // switch is; the header shows the progress and auto-continue's runs of its budget (a click
+  // changes the budget).
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { tasksFor } from '../model/projects';
   import type { FeedSession, SessionDetail, Todo, TodoStatus } from '../protocol';
   import { dismissable } from '../ui/actions';
-  import { raiseBudget, setAutoContinue } from './actions';
+  import { setBudget } from './actions';
 
   let { s, detail }: { s: FeedSession; detail: SessionDetail } = $props();
   const app = useApp();
@@ -21,7 +21,6 @@
   const STATUS: [TodoStatus, string, string][] = [
     ['pending', '○', 'Pending'], ['in_progress', '◐', 'In progress'], ['done', '●', 'Done'], ['blocked', '⊘', 'Blocked'], ['skipped', '–', 'Skipped'],
   ];
-  const AC: Record<string, string> = { on: 'on', off: 'off', paused: 'paused', stalled: 'stalled', budget: 'budget used', unknown: '?' };
   const icon = (st: TodoStatus) => STATUS.find(([v]) => v === st)?.[1] ?? '?';
 
   let menu = $state<string | null>(null);
@@ -76,15 +75,10 @@
   <div class="th">
     <span class="bar" title="{done} of {counted.length} done"><span style:width="{counted.length ? (done / counted.length) * 100 : 0}%"></span></span>
     <span class="sp"></span>
-    <span class="ac ac-{ac.status}" title={ac.reason ?? 'Runs again while todos remain'}>
-      Auto-continue <b>{AC[ac.status]}</b>{#if ac.status === 'on' || ac.status === 'budget'}{' '}<span class="muted" title="Runs used of the budget">{ac.runs_used}/{ac.budget}</span>{/if}
-    </span>
-    {#if ac.status === 'off'}<button class="btn xs" disabled={!online} onclick={() => setAutoContinue(app, s, true)}>Turn on</button>
-    {:else if ac.status === 'on'}<button class="btn xs ghost" disabled={!online} onclick={() => setAutoContinue(app, s, false)}>Turn off</button>
-    {:else if ac.status === 'budget'}<button class="btn xs primary" disabled={!online} onclick={() => raiseBudget(app, s, ac)}>Raise budget…</button>
-    {:else}<button class="btn xs primary" disabled={!online} onclick={() => setAutoContinue(app, s, true)}>Resume</button>{/if}
+    {#if ac.status !== 'off' && ac.status !== 'unknown'}
+      <button class="btn xs ghost runs" title="Auto-continue runs used of the budget" aria-label="Auto-continue budget: {ac.runs_used} of {ac.budget} runs used. Change" disabled={!online} onclick={() => setBudget(app, s, ac)}>{ac.runs_used}/{ac.budget} runs</button>
+    {/if}
   </div>
-  {#if ac.reason && ac.status !== 'off' && ac.status !== 'budget'}<div class="why ac-{ac.status}">{ac.status === 'on' ? '◷ ' : ''}{ac.reason}</div>{/if}
   <ul>
     {#each detail.todos as t, i (t.id)}
       <li class="s-{t.status}" draggable={editing !== t.id} ondragstart={() => (dragged = t.id)} ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); if (dragged && dragged !== t.id) void reorder(dragged, i); dragged = null; }}>
@@ -125,14 +119,7 @@
   .th { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .bar { width: 80px; height: 4px; border-radius: 3px; background: var(--bg3); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--ok); }
-  .ac { font-size: 12px; color: var(--muted); }
-  .ac b { font-weight: 650; }
-  .ac-on b { color: var(--ok); }
-  .ac-paused b, .ac-budget b { color: var(--warn); }
-  .ac-stalled b { color: var(--bad); }
-  .why { font-size: 12px; margin: 4px 0 2px; color: var(--warn); }
-  .why.ac-on { color: var(--muted); }
-  .why.ac-stalled { color: var(--bad); }
+  .runs { color: var(--muted); font-size: 12px; }
   ul { list-style: none; margin: 4px 0; padding: 0; max-height: 220px; overflow: auto; }
   li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 7px; }
   li:hover { background: var(--hover); }

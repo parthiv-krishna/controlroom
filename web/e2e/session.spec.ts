@@ -65,17 +65,19 @@ test('scripted feed: the in-flight queue item is echoed and leaves the queue', a
 
 test('todo panel and auto-continue; a running job from the strip', async ({ page }) => {
   await start(page, S.jobs);
-  // Folded below the transcript, as a one-line summary.
+  // Folded below the transcript, as a one-line summary with the auto-continue switch beside it.
   const summary = page.getByRole('button', { name: 'Todo, 1 of 3 done' });
   await expect(summary).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByLabel('Todo', { exact: true })).toHaveCount(0);
+  const auto = page.getByRole('switch', { name: 'Auto-continue' });
+  await expect(auto).toBeChecked();
+  await expect(auto).toHaveAccessibleDescription('waiting on job tests');
   await summary.click();
   const todo = page.getByLabel('Todo', { exact: true });
-  await expect(todo.getByText('Auto-continue')).toContainText('on');
-  await expect(todo.getByText('◷ waiting on job tests')).toBeVisible();
   await todo.getByLabel('Add todo').fill('Write the regression test');
   await todo.getByLabel('Add todo').press('Enter');
-  await todo.getByRole('button', { name: 'Turn off' }).click();
+  await auto.click();
+  await expect.poll(async () => (await calls(page, 'session.update')).at(-1)?.params).toMatchObject({ id: S.jobs, auto_continue: false });
   await page.getByLabel('Running jobs').getByRole('button', { name: /^Job tests/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Jobs' });
   await expect(sheet.getByLabel('Log tail')).toContainText('FAIL e2e/queue.spec.ts');

@@ -4,7 +4,8 @@
 // A subagent's request or notice is rolled up into its parent's `requests` or `notices` (with
 // `origin_child`), so only top-level sessions are read, and each appears once.
 import type { FeedSession, Machine, OpenNotice, Request } from '../protocol';
-import { AC_WAITING, blockedOn } from './attention';
+import { blockedOn } from './attention';
+import { AC_WAITING } from './autocontinue';
 import { inScope, type Ctx, type Scope } from './projects';
 import { attentionOf, statusLabel } from './status';
 
@@ -30,6 +31,10 @@ export interface Notes {
 
 const isTopLevel = (ctx: Ctx, s: FeedSession): boolean => !s.parent_id || !ctx.sessions.some((p) => p.id === s.parent_id);
 
+/** The session's problem is only that auto-continue is paused (its panel-bar switch shows it). */
+const pauseOnly = (s: FeedSession): boolean =>
+  s.state !== 'failed' && s.state !== 'interrupted' && !!s.todo && AC_WAITING.has(s.todo.auto_continue);
+
 /** What a session's problem is, in a few words (never its preview: that may repeat a notice). */
 export function problemText(s: FeedSession): string {
   if (s.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Failed: ${s.last_error}` : 'Failed';
@@ -39,7 +44,11 @@ export function problemText(s: FeedSession): string {
   return statusLabel(s);
 }
 
-export function notes(ctx: Ctx, scope: Scope): Notes {
+/**
+ * The notifications of a scope. `inView`: the session open on screen, whose paused auto-continue
+ * isn't an alert (its switch is in view).
+ */
+export function notes(ctx: Ctx, scope: Scope, inView: string | null = null): Notes {
   const mine = ctx.sessions.filter((s) => s.state !== 'closed' && inScope(s, scope));
   const top = mine.filter((s) => isTopLevel(ctx, s));
   /** Per session, its pending requests of a tier; the session with the newest first. */
@@ -53,7 +62,7 @@ export function notes(ctx: Ctx, scope: Scope): Notes {
   const recent = (a: FeedSession, b: FeedSession) => b.updated_at - a.updated_at;
   const alerts: Alert[] = [
     ...top.flatMap((s) => s.notices.map((notice): Alert => ({ kind: 'notice', key: `${s.id}:${notice.item_id}`, s, at: notice.created_at, notice }))),
-    ...mine.filter((s) => attentionOf(s) === 'problem').map((s): Alert => ({ kind: 'problem', key: `${s.id}:problem`, s, at: s.updated_at })),
+    ...mine.filter((s) => attentionOf(s) === 'problem' && !(s.id === inView && pauseOnly(s))).map((s): Alert => ({ kind: 'problem', key: `${s.id}:problem`, s, at: s.updated_at })),
   ].sort((a, b) => b.at - a.at);
   const finished = mine.filter((s) => attentionOf(s) === 'unread').sort(recent);
   const blockers = new Map<string, { machine: Machine; sessions: number }>();
