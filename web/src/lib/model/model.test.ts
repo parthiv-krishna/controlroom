@@ -193,12 +193,15 @@ describe('subagent tree', () => {
 });
 
 describe('notifications', () => {
-  it('lists each request once, under the top-level session', () => {
+  it('lists each request once, under the top-level session, one entry per session and tier', () => {
     const n = notes(ctx, null);
-    expect(n.blocking.map((x) => x.req.title)).toContain('Run ./sweep.sh --ctx 64k..128k?');
-    expect(n.blocking.filter((x) => x.req.title === 'Run ./sweep.sh --ctx 64k..128k?')).toHaveLength(1);
-    expect(n.blocking.find((x) => x.req.origin_child)?.s.name).toBe('benchmark coordinator');
-    expect(n.questions.map((x) => x.req.kind)).toEqual(['question']);
+    const titles = n.blocking.flatMap((x) => x.reqs.map((r) => r.title));
+    expect(titles.filter((t) => t === 'Run ./sweep.sh --ctx 64k..128k?')).toHaveLength(1);
+    const coord = n.blocking.find((x) => x.reqs.some((r) => r.origin_child));
+    expect(coord?.s.name).toBe('benchmark coordinator');
+    expect(coord?.reqs.map((r) => r.id)).toEqual(['req-5', 'req-3']);
+    expect(new Set(n.blocking.map((x) => x.s.id)).size).toBe(n.blocking.length);
+    expect(n.questions.map((x) => x.reqs.map((r) => r.kind))).toEqual([['question']]);
     expect(n.finished.map(displayName)).toEqual(['migrate UI to Svelte 5 runes']);
   });
 

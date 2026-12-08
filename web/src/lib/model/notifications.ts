@@ -1,5 +1,5 @@
-// What the notifications panel lists for a scope: Needs you (blocking requests), Questions
-// (non-blocking), Alerts (the agents' open warnings and errors and the sessions with a problem,
+// What the notifications panel lists for a scope, one entry per session and thing: Needs you
+// (a session's blocking requests), Questions (its non-blocking ones), Alerts (the agents' open warnings and errors and the sessions with a problem,
 // one list newest first), Finished, plus machines that open sessions are blocked on.
 // A subagent's request or notice is rolled up into its parent's `requests` or `notices` (with
 // `origin_child`), so only top-level sessions are read, and each appears once.
@@ -8,9 +8,10 @@ import { AC_WAITING, blockedOn } from './attention';
 import { inScope, type Ctx, type Scope } from './projects';
 import { attentionOf, statusLabel } from './status';
 
+/** A session's open requests of one tier, oldest first. */
 export interface RequestNote {
   s: FeedSession;
-  req: Request;
+  reqs: Request[];
 }
 
 /** One alert: an open agent notice, or a session's problem (failed, interrupted, auto-continue waiting). */
@@ -41,9 +42,14 @@ export function problemText(s: FeedSession): string {
 export function notes(ctx: Ctx, scope: Scope): Notes {
   const mine = ctx.sessions.filter((s) => s.state !== 'closed' && inScope(s, scope));
   const top = mine.filter((s) => isTopLevel(ctx, s));
-  const reqs = top
-    .flatMap((s) => s.requests.filter((req) => req.state === 'pending').map((req) => ({ s, req })))
-    .sort((a, b) => b.req.created_at - a.req.created_at);
+  /** Per session, its pending requests of a tier; the session with the newest first. */
+  const tier = (blocking: boolean): RequestNote[] =>
+    top
+      .map((s) => ({ s, reqs: s.requests.filter((r) => r.state === 'pending' && r.blocking === blocking).sort((a, b) => a.created_at - b.created_at) }))
+      .filter((n) => n.reqs.length)
+      .sort((a, b) => b.reqs.at(-1)!.created_at - a.reqs.at(-1)!.created_at);
+  const blocking = tier(true);
+  const questions = tier(false);
   const recent = (a: FeedSession, b: FeedSession) => b.updated_at - a.updated_at;
   const alerts: Alert[] = [
     ...top.flatMap((s) => s.notices.map((notice): Alert => ({ kind: 'notice', key: `${s.id}:${notice.item_id}`, s, at: notice.created_at, notice }))),
@@ -59,11 +65,11 @@ export function notes(ctx: Ctx, scope: Scope): Notes {
     }
   }
   return {
-    blocking: reqs.filter((n) => n.req.blocking),
-    questions: reqs.filter((n) => !n.req.blocking),
+    blocking,
+    questions,
     alerts,
     finished,
     blockedMachines: [...blockers.values()],
-    total: reqs.length + alerts.length + finished.length,
+    total: blocking.length + questions.length + alerts.length + finished.length,
   };
 }

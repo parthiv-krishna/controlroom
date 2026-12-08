@@ -165,12 +165,43 @@
 
   // ------------------------------------------------------------------- jumping to an item
 
+  /** Scrolls an element to the middle, flashes it and, if asked, focuses its first control. */
+  function highlight(el: HTMLElement, control: boolean) {
+    el.scrollIntoView({ block: 'center' });
+    if (control) el.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus({ preventScroll: true });
+    el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1500);
+  }
+
+  /**
+   * The item a jump target names: an item id, a notice's item, or a request's item (found by its
+   * request id). Undefined until it arrives.
+   */
+  function itemOf(target: { id: string; kind?: 'request' | 'notice' }): string | undefined {
+    if (target.kind !== 'request') return timeline.get(target.id) ? target.id : undefined;
+    return timeline.all().find((c) => c.item.kind === 'request' && c.item.request.id === target.id)?.id;
+  }
+
   $effect(() => {
     const target = app.view.focusItem;
+    void rows;
     if (!target || target.key !== key || !scroller || raw) return;
-    const row = timeline.rowOf(target.id);
+    const id = itemOf(target);
+    const row = id ? timeline.rowOf(id) : undefined;
     const i = row ? position.get(row.id) : undefined;
-    if (i === undefined) return;
+    if (i === undefined) {
+      // An open request or notice without an item here (a subagent's) follows the last row,
+      // once the timeline has loaded.
+      const open = target.kind && rows.length ? scroller.querySelector<HTMLElement>(`[data-open="${target.kind}:${CSS.escape(target.id)}"]`) : null;
+      if (open) {
+        untrack(() => {
+          app.view.focusItem = null;
+          stick = anchoring = false;
+          highlight(open, !!target.control);
+        });
+      }
+      return;
+    }
     untrack(() => {
       app.view.focusItem = null;
       focusing = true;
@@ -179,12 +210,8 @@
       scroller!.scrollTop = Math.max(0, index.offset(i) - viewport / 3);
       requestAnimationFrame(() => {
         focusing = false;
-        const el = scroller?.querySelector<HTMLElement>(`[data-item="${CSS.escape(target.id)}"]`);
-        if (!el) return;
-        el.scrollIntoView({ block: 'center' });
-        if (target.control) el.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus({ preventScroll: true });
-        el.classList.add('flash');
-        setTimeout(() => el.classList.remove('flash'), 1500);
+        const el = scroller?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id!)}"]`);
+        if (el) highlight(el, !!target.control);
       });
     });
   });

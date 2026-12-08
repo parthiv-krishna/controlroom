@@ -1,9 +1,9 @@
 <script lang="ts">
-  // What hasn't been dealt with in the active project, one entry per session and thing: Needs you
-  // (blocking requests), Questions (non-blocking; agents keep working), Alerts (agent notices and
-  // sessions with a problem, newest first, one or two lines each), Finished; machines that open
-  // sessions are blocked on; "N more in other projects". Clicking an entry opens the session at
-  // it. A notice's text lives in the transcript: on desktop, the open session's notices say only
+  // What hasn't been dealt with in the active project, one entry per session and thing, one or
+  // two lines each: Needs you (a session's blocking requests: the oldest and "+N"), Questions
+  // (non-blocking; agents keep working), Alerts (agent notices and sessions with a problem, newest
+  // first), Finished; machines that open sessions are blocked on; "N more in other projects".
+  // Clicking an entry opens the session at it (a request is answered there). A notice's text lives in the transcript: on desktop, the open session's notices say only
   // their level here. Under ∗ it aggregates every profile, each entry tagged with its profile
   // (opening one enters it); a project stays scoped.
   import { useApp } from '../app/app.svelte';
@@ -13,8 +13,7 @@
   import { notes, problemText, type Alert, type RequestNote } from '../model/notifications';
   import { ago, connLabel, statusKind } from '../model/status';
   import type { FeedSession } from '../protocol';
-  import { dismissNotice, setAutoContinue } from '../session/actions';
-  import RequestCard from '../session/RequestCard.svelte';
+  import { dismissNotice, reveal, setAutoContinue } from '../session/actions';
   import MachineFix from '../settings/MachineFix.svelte';
   import ProfileChip from '../profiles/ProfileChip.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -29,12 +28,15 @@
   const blocking = $derived<[string, string, RequestNote[]]>(['blocking', 'Needs you', n.blocking]);
   const questions = $derived<[string, string, RequestNote[]]>(['questions', 'Questions', n.questions]);
 
-  /** Opens the session (at an item of its timeline, if given); clicks on the entry's controls don't. */
-  function openAt(e: Event, s: FeedSession, item?: string) {
+  /** Where an entry leads in its session's timeline. */
+  type Target = { request: string } | { notice: string } | null;
+
+  /** Opens the session (at a request or notice, if given); clicks on the entry's controls don't. */
+  function openAt(e: Event, s: FeedSession, target: Target) {
     if (e.target !== e.currentTarget && (e.target as HTMLElement).closest('button, input, textarea, a')) return;
     if (!app.desk) app.view.notesOpen = false;
     app.open(s);
-    if (item) app.view.focusItem = { key: s.id, id: item };
+    if (target) reveal(app, s, target);
   }
   const isOn = (s: FeedSession) => !!app.view.current && app.view.current.id === s.id;
   /** The notice's text is in view in the open session's transcript (desktop). */
@@ -46,8 +48,8 @@
   <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b>{#if pf}<ProfileChip profile={pf} />{/if}<span class="t">{ago(at)}</span></div>
 {/snippet}
 
-{#snippet entry(s: FeedSession, item: string | undefined, kind: string, body: import('svelte').Snippet)}
-  <div class="card k-{kind}" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openAt(e, s, item)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openAt(e, s, item); }}>
+{#snippet entry(s: FeedSession, target: Target, kind: string, body: import('svelte').Snippet)}
+  <div class="card k-{kind}" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openAt(e, s, target)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openAt(e, s, target); }}>
     {@render body()}
   </div>
 {/snippet}
@@ -55,12 +57,17 @@
 {#snippet requests([kind, label, cards]: [string, string, RequestNote[]])}
   {#if cards.length}
     <div class="sec">{label}</div>
-    {#each cards as c (c.s.id + c.req.id)}
+    {#each cards as c (c.s.id)}
+      {@const first = c.reqs[0]}
       {#snippet body()}
-        {@render head(c.s, c.req.created_at)}
-        <RequestCard req={c.req} s={c.s} compact />
+        {@render head(c.s, c.reqs.at(-1)!.created_at)}
+        <div class="what" data-request={first.id}>
+          <span class="lv"><Icon name={first.blocking ? 'flag' : 'flagOutline'} size={12} /></span>
+          <span class="tx">{first.title}</span>
+          {#if c.reqs.length > 1}<span class="more" aria-label="and {c.reqs.length - 1} more">+{c.reqs.length - 1}</span>{/if}
+        </div>
       {/snippet}
-      {@render entry(c.s, undefined, kind, body)}
+      {@render entry(c.s, { request: first.id }, kind, body)}
     {/each}
   {/if}
 {/snippet}
@@ -87,7 +94,7 @@
       </div>
     {/if}
   {/snippet}
-  {@render entry(a.s, a.kind === 'notice' ? a.notice.item_id : undefined, a.kind, body)}
+  {@render entry(a.s, a.kind === 'notice' ? { notice: a.notice.item_id } : null, a.kind, body)}
 {/snippet}
 
 <aside class="np" class:overlay aria-label="Notifications" data-pane="notifications">
@@ -109,7 +116,7 @@
           {@render head(s, s.updated_at)}
           <div class="what"><span class="tx">{s.preview}</span><button class="btn xs ghost" disabled={!online} onclick={() => app.markRead(s)}>Mark read</button></div>
         {/snippet}
-        {@render entry(s, undefined, 'finished', body)}
+        {@render entry(s, null, 'finished', body)}
       {/each}
     {/if}
     {#each n.blockedMachines as { machine, sessions } (machine.id)}
@@ -150,6 +157,8 @@
   .what .btn { flex: none; }
   .lv { flex: none; color: var(--warn); }
   .lv-error { color: var(--bad); }
+  .k-blocking .lv { color: var(--warn); }
+  .more { flex: none; font-size: 11px; font-weight: 650; padding: 0 6px; border-radius: 999px; background: var(--bg3); }
   .off { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 8px 4px; border-top: 1px dashed var(--line); margin-top: 6px; }
   .off span { flex: 1; }
   .off b { color: var(--fg); }

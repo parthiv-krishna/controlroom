@@ -86,7 +86,7 @@ test('todo panel and auto-continue; a running job from the strip', async ({ page
   expect(methods).toEqual(expect.arrayContaining(['todo.add', 'session.update', 'job.logs', 'job.unfollow', 'job.kill']));
 });
 
-test('notifications: blocking and non-blocking tiers; Dismiss answers declined', async ({ page }) => {
+test('notifications: tiers, one entry per session and thing; an entry opens its request, answered there', async ({ page }) => {
   await start(page);
   await page.locator('body').press(']');
   const panel = page.getByRole('complementary', { name: 'Notifications' });
@@ -98,7 +98,16 @@ test('notifications: blocking and non-blocking tiers; Dismiss answers declined',
   await expect(panel.locator('.card.k-problem').filter({ hasText: 'nightly data pipeline' }).locator('.what')).toContainText('Interrupted');
   // An unreachable machine no session is blocked on isn't listed here.
   await expect(panel.locator('[data-blocked-machine]')).toHaveCount(0);
-  await panel.locator('[data-request="req-12"]').getByRole('button', { name: 'Dismiss' }).click();
+  // A session's three blocking requests are one entry: the oldest and "+2".
+  const legacy = panel.locator('.card.k-blocking').filter({ hasText: 'legacy deploy scripts' });
+  await expect(legacy).toHaveCount(1);
+  await expect(legacy.locator('.tx')).toHaveText('Run unsandboxed on devbox: systemctl restart nginx');
+  await expect(legacy.locator('.more')).toHaveText('+2');
+  // The entry opens the session at the request, where Dismiss answers "declined".
+  await panel.locator('.card.k-questions').filter({ hasText: 'blog: deep dive' }).locator('.ch b').click();
+  const card = page.getByRole('main').locator('[data-request="req-12"]');
+  await expect(card).toBeInViewport();
+  await card.getByRole('button', { name: 'Dismiss' }).click();
   const [call] = await calls(page, 'request.respond');
   expect(call.params).toMatchObject({ id: S.blog, response: { kind: 'dismiss' } });
 });

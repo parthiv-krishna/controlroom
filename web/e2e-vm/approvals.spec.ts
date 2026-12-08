@@ -26,7 +26,7 @@ test('git push approvals across two tabs', async ({ page, browser }) => {
     await expect(header(p).locator('.status')).toHaveText('Needs approval');
   }
   const noted = notes.locator('.card.k-blocking', { hasText: 'push' });
-  await expect(noted.locator('.rq-sandbox')).toContainText('HEAD:allowed');
+  await expect(noted).toHaveCount(1);
 
   // Allowed once on the laptop: the desktop sees who answered, and the run finishes.
   await card(page).getByRole('button', { name: 'Allow once' }).click();

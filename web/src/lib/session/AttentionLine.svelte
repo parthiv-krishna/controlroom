@@ -198,9 +198,8 @@
       position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-height: 70dvh; border-radius: 16px 16px 0 0;
       padding: 8px 14px calc(env(safe-area-inset-bottom) + 10px); z-index: 90;
     }
-    li { flex-wrap: wrap; }
-    li .what { white-space: normal; flex-basis: calc(100% - 30px); }
-    li .acts { margin-left: 21px; }
+    li { padding: 9px 2px; }
+    li .what { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
     .acts .btn { padding: 6px 11px; }
   }
 </style>
