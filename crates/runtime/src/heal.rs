@@ -23,9 +23,9 @@
 //! one-line notice says so; the reconcile loop then restarts the agent before re-delivering it.
 //! At most one automatic restart per session in [`HEAL_INTERVAL_MS`], and only for an agent at
 //! least [`HEAL_MIN_AGE_MS`] old (a quarter of its maximum age, if that is shorter: test agents
-//! live seconds): otherwise (a fresh agent failing the same way) nothing is
-//! retried and the summary carries one problem, `model_unreachable`, with the proxy's last
-//! warning, until a run completes or the user restarts the agent.
+//! live seconds): otherwise (a fresh agent failing the same way) nothing is retried and the
+//! summary carries one problem, `model_unreachable`, with the proxy's last warning, until a run
+//! completes or the user restarts the agent.
 
 use std::collections::BTreeMap;
 
@@ -113,8 +113,8 @@ impl Heal {
 
     /// The prompt that started the run that settles now; forgets the others.
     fn take_run_prompt(&mut self) -> Option<Prompt> {
-        let cause = self.run_cause.take()?;
         let prompts = std::mem::take(&mut self.prompts);
+        let cause = self.run_cause.take()?;
         prompts.into_iter().find(|p| tag_key(&p.tag()) == cause)
     }
 }
