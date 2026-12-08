@@ -8,7 +8,7 @@
 //! - `CR_TEST_PATH`: a `PATH` with bash, coreutils-full (as on NixOS, where `/usr/bin/env` is
 //!   the plain coreutils, not on `PATH`), git, ssh, scp, curl, getent and node;
 //! - `CR_TEST_SHADOW_PATH`: a directory with a *different* git store copy;
-//! - `CR_TEST_CONTROLROOMD`: a built `controlroomd`;
+//! - `CR_TEST_CONTROLROOMD`: a built `controlroom-agentd` (the credential helper);
 //! - `CR_TEST_PI` (optional): a pi binary, for the RPC check.
 //!
 //! No test touches the network: model traffic goes to a local mock server, and every other

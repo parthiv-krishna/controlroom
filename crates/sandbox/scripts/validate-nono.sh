@@ -13,7 +13,8 @@ repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 work=$(mktemp -d "${TMPDIR:-/tmp}/cr-validate-nono.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-nix build -o "$work/nono" nixpkgs#nono
+# The pinned nono (nix/nono.nix), not nixpkgs' (which moves on).
+nix build -o "$work/nono" "$repo#nono"
 nix build -o "$work/env" --impure --expr '
   with import <nixpkgs> {};
   buildEnv {
@@ -24,14 +25,15 @@ nix build -o "$work/env" --impure --expr '
 # A second, different git store copy: calling it by absolute path must not bypass mediation.
 nix build -o "$work/shadow" nixpkgs#gitMinimal
 
-(cd "$repo" && cargo build -q -p controlroomd)
+# The credential helper nono runs (`credential`) is the agent daemon's.
+(cd "$repo" && cargo build -q -p controlroom-agentd)
 
 export CR_TEST_NONO="$work/nono/bin/nono"
 CR_TEST_PATH="$(readlink -f "$work/env")/bin"
 export CR_TEST_PATH
 CR_TEST_SHADOW_PATH="$(readlink -f "$work/shadow")/bin"
 export CR_TEST_SHADOW_PATH
-export CR_TEST_CONTROLROOMD="$repo/target/debug/controlroomd"
+export CR_TEST_CONTROLROOMD="$repo/target/debug/controlroom-agentd"
 if [ -z "${CR_TEST_PI:-}" ] && command -v pi >/dev/null; then
   CR_TEST_PI=$(readlink -f "$(command -v pi)")
   export CR_TEST_PI
