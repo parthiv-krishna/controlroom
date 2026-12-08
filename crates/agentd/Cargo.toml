@@ -35,6 +35,8 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 controlroom-fixture-tool = { path = "../fixture-tool" }
 tempfile.workspace = true
+# The HTTPS mock model of the self-healing acceptance test (nono's TLS-intercepting path).
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 ulid.workspace = true
 
 [lints]

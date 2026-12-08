@@ -200,6 +200,12 @@ impl Env {
     /// `controlroom-agentd` with this environment. The fake agent's directory is on its `PATH`, as
     /// agents must be for nono (`doctor` reports agents elsewhere as missing).
     pub fn command(&self) -> Command {
+        self.command_of(Path::new(BIN))
+    }
+
+    /// Like [`Env::command`], running the agent daemon binary at `bin` (a copy of [`BIN`] plays
+    /// another version).
+    pub fn command_of(&self, bin: &Path) -> Command {
         let agent_dir = fake_agent()
             .parent()
             .expect("the fake agent has a directory");
@@ -208,7 +214,7 @@ impl Env {
             std::iter::once(agent_dir.to_owned()).chain(std::env::split_paths(&path)),
         )
         .expect("PATH");
-        let mut cmd = Command::new(BIN);
+        let mut cmd = Command::new(bin);
         cmd.env("SHELL", self.path().join("login-shell"))
             .env("PATH", path)
             .env("HOME", self.path())
@@ -220,6 +226,11 @@ impl Env {
     /// Starts `controlroom-agentd serve` and waits for its socket, then connects the fake
     /// controller.
     pub fn start(&mut self) {
+        self.start_from(Path::new(BIN));
+    }
+
+    /// Like [`Env::start`], running the agent daemon binary at `bin`.
+    pub fn start_from(&mut self, bin: &Path) {
         assert!(self.daemon.is_none(), "the daemon is already running");
         let log = std::fs::OpenOptions::new()
             .create(true)
@@ -227,7 +238,7 @@ impl Env {
             .open(self.path().join("daemon.log"))
             .unwrap();
         let child = self
-            .command()
+            .command_of(bin)
             .args(["serve", "--state-dir"])
             .arg(self.state())
             .stdin(Stdio::null())
