@@ -126,16 +126,19 @@ Sessions need a model provider. There are two ways to configure them, and they c
 - **Defaults**: the provider, model and thinking level of new sessions, from the models pi
   offers with what is configured.
 
-Changes apply to new sessions and to restarts of existing ones; running agents keep what they
-started with (agents outlive restarts of both services, so restarting `controlroom` or
-`controlroom-agent` doesn't relaunch them). To give a running session a new key, sign-in, route,
-profile model access or defaults, use the session's *⋯ › Restart agent*: it relaunches the agent
-with a fresh launch and resumes its conversation (a running turn stops, after a confirm). When a
-session's model requests fail at the connection level (pi's "Connection error.": nono's proxy
-has no route for the provider) and its provider's credentials or its profile's model access
-changed after the agent started, the session says *Credentials changed since this agent
-started.* with a *Restart agent* button. Changes to the server's own files (`sandbox.toml`
-routes, `LoadCredential`) aren't tracked for that hint: restart the session's agent after them.
+Changes apply to new launches. Agents outlive restarts of both services, so restarting
+`controlroom` or `controlroom-agent` doesn't relaunch them; instead the agent daemon replaces a
+running agent launched before a key, sign-in, route or profile model access changed in Settings ›
+Models at its next safe point (idle, or right before its next run), resuming its conversation, so
+nothing needs a manual restart. It does the same before an agent's sandbox proxy CA expires (30
+days; agents from releases before 0.0.42 have nono's 24-hour CA and are replaced as soon as the new
+agent daemon finds them older than 18 hours), and restarts an agent once whose model requests fail
+at the connection level. Changes to the server's own files (`sandbox.toml` routes,
+`LoadCredential`) aren't tracked: use the session's *⋯ › Restart agent* after them (it relaunches
+the agent with a fresh launch and resumes its conversation; a running turn stops, after a
+confirm). `controlroom-agentd doctor --human` lists the running agents with their age and when
+their proxy CA expires; each session's nono warnings are in
+`/var/lib/controlroom-agent/sessions/<id>/nono.log`.
 They are stored in `/var/lib/controlroom-agent/models/` (`keys.json` is mode
 0600, `accounts/` 0700, readable by the agent user only) and logged by both services with the
 device that made them, never with a key. An added account's models are pi's own model list of
