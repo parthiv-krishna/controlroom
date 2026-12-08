@@ -2,7 +2,7 @@
 //! so its model requests fail at the connection level ("Connection error.", as when nono's proxy
 //! has no route for the provider) and the summary says the model is unreachable. The key added
 //! in Settings › Models makes the running agent stale, so the agent daemon replaces it by itself
-//! (no `session.restart`): the next request gets through, and the problem ends.
+//! before its next run (no `session.restart`): the request gets through, and the problem ends.
 
 use controlroom_e2e::world::World;
 use serde_json::json;
@@ -34,20 +34,14 @@ async fn a_key_added_after_the_launch_reaches_a_replaced_agent() {
     assert_eq!(failed["last_error"], "Connection error.", "{failed}");
     assert_eq!(failed["model_unreachable"]["error"], "Connection error.");
 
-    // The key arrives through Settings › Models: the idle agent is replaced with a launch that
-    // has it.
-    let launched = world.session(&id)["updated_at"].clone();
+    // The key arrives through Settings › Models: the next prompt goes to a new agent, launched
+    // with it.
     world
         .ui
         .ok(
             "models.set_key",
             json!({"provider": "anthropic", "key": "sk-ant-api03-fake-0000"}),
         )
-        .await;
-    world
-        .wait_session(&id, "the replaced agent", |s| {
-            s["agent_live"] == true && s["state"] != "starting" && s["updated_at"] != launched
-        })
         .await;
     let mark = world.turn_mark(&id);
     world.send_prompt(&id, "hello again").await;

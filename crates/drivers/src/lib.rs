@@ -44,6 +44,9 @@ use controlroom_transcript::Record;
 /// `<provider>/<model id>`, the provider being the model's account (pi's provider id).
 pub const MODEL_OPTION: &str = "model";
 
+/// The [`AgentView::options`] entry holding the agent's thinking level, if it has one.
+pub const THINKING_OPTION: &str = "thinking";
+
 /// The provider (account) of a [`MODEL_OPTION`] value: what precedes its first `/`, or the
 /// whole value.
 pub fn model_provider(value: &str) -> &str {

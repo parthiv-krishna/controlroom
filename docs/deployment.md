@@ -129,7 +129,7 @@ Sessions need a model provider. There are two ways to configure them, and they c
 Changes apply to new launches. Agents outlive restarts of both services, so restarting
 `controlroom` or `controlroom-agent` doesn't relaunch them; instead the agent daemon replaces a
 running agent launched before a key, sign-in, route or profile model access changed in Settings ›
-Models at its next safe point (idle, or right before its next run), resuming its conversation, so
+Models right before its next run, resuming its conversation with the same model, so
 nothing needs a manual restart. It does the same before an agent's sandbox proxy CA expires (30
 days; agents launched before the self-healing release have nono's 24-hour CA, and the new agent
 daemon replaces them once they are 18 hours old), and restarts an agent once whose model requests fail

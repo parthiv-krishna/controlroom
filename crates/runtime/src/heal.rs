@@ -11,10 +11,11 @@
 //! - **unreachable**: its model requests failed at the connection level (below).
 //!
 //! **Recycling** is silent (a debug log, no timeline item) and happens at a safe point: by the
-//! tick, under idle-stop's conditions (ready, not busy, nothing queued, injected or blocking,
-//! no live work, resumable); and by the reconcile loop right before a prompt, a queue item or a
-//! waking injection would start a run, so a wake that lands past the threshold goes to a fresh
-//! agent.
+//! reconcile loop right before a prompt, a queue item or a waking injection would start a run on
+//! a stale agent, so a wake that lands past the threshold goes to a fresh agent; and, for an
+//! agent that is too old or unreachable, by the tick, under idle-stop's conditions (ready, not
+//! busy, nothing queued, injected or blocking, no live work, resumable). Changed credentials
+//! wait for the next run: every agent would otherwise relaunch at each change.
 //!
 //! **Self-healing** is the safety net for causes nothing else catches. When a run fails at the
 //! connection level after pi's own retries (nothing reached the provider, so retrying is safe),
@@ -29,10 +30,11 @@
 
 use std::collections::BTreeMap;
 
-use controlroom_drivers::LineTag;
+use controlroom_drivers::{LineTag, MODEL_OPTION, THINKING_OPTION};
 use controlroom_protocol::Seq;
+use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::ids::{ItemId, OpId, QueueId, SessionId, UnixMillis};
-use controlroom_protocol::session::{ModelUnreachable, RunOutcome, StartedBy};
+use controlroom_protocol::session::{ModelUnreachable, OptionControl, RunOutcome, StartedBy};
 use controlroom_protocol::timeline::{ItemBody, NoticeLevel};
 use serde::{Deserialize, Serialize};
 
@@ -167,9 +169,11 @@ impl Core {
         None
     }
 
-    /// The tick's recycling: a stale agent at idle-stop's safe point is replaced.
+    /// The tick's recycling: an agent about to outlive its proxy CA, or one whose model is
+    /// unreachable, is replaced at idle-stop's safe point. (Changed credentials wait for the
+    /// agent's next run: replacing every idle agent at each change would only cost launches.)
     pub(crate) fn recycle_if_due(&mut self, id: SessionId) {
-        let Some(why) = self.stale(id) else {
+        let Some(why) = self.stale(id).filter(|why| *why != Stale::Credentials) else {
             return;
         };
         let session = &self.sessions[&id];
@@ -211,6 +215,10 @@ impl Core {
 
     fn replace(&mut self, id: SessionId, why: Stale) {
         tracing::debug!("session {id}: replacing the agent ({why:?})");
+        let kept = current_options(&self.sessions[&id]);
+        if let Ok(session) = self.session_mut(id) {
+            session.live.keep_options = Some(kept);
+        }
         if let Err(e) = self.restart_agent(id, StartedBy::Resume) {
             tracing::warn!("session {id}: replacing the agent: {e}");
         }
@@ -321,6 +329,31 @@ impl Core {
     ) -> Result<(), controlroom_protocol::RpcError> {
         self.session_mut(id)?.data.heal.problem = None;
         Ok(())
+    }
+}
+
+/// The agent's model and thinking level now, as launch defaults.
+fn current_options(session: &Session) -> ModelDefaults {
+    let value = |id: &str| {
+        session
+            .view()
+            .options
+            .iter()
+            .find(|o| o.id == id)
+            .and_then(|o| match &o.control {
+                OptionControl::Select { value, .. } => Some(value.clone()),
+                _ => None,
+            })
+    };
+    let model = value(MODEL_OPTION);
+    let (provider, model) = match model.as_deref().and_then(|m| m.split_once('/')) {
+        Some((provider, model)) => (Some(provider.to_owned()), Some(model.to_owned())),
+        None => (None, None),
+    };
+    ModelDefaults {
+        provider,
+        model,
+        thinking: value(THINKING_OPTION),
     }
 }
 

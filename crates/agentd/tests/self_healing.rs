@@ -429,14 +429,14 @@ async fn a_session_survives_restarts_upgrades_expiry_a_killed_nono_and_credentia
     client.wait_session(&id, "the dead agent", |s| s["agent_live"] == false);
     schedule_wake(&world, &client, &id, 4);
 
-    // A credential change in Settings › Models: the agent is replaced with one that has it.
+    // A credential change in Settings › Models: the wake goes to a new agent that has it.
     let agents = world.agents(&id).1;
     client.call(
         "models.set_key",
         json!({"provider": "openai", "key": "sk-fake-openai-0000"}),
     );
-    harness::wait_until("the replacement", || world.agents(&id).1 > agents);
     schedule_wake(&world, &client, &id, 5);
+    assert_eq!(world.agents(&id).1, agents + 1);
 
     let calls = world.env.controller().methods();
     assert!(!calls.iter().any(|m| m == "session.restart"));

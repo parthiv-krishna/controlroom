@@ -1,9 +1,10 @@
 //! Agents never need a manual restart (`heal`):
 //!
 //! - **recycling**: an agent past its maximum age (its launch's label, or the runtime's default
-//!   for agents launched without one) or launched before a credential or policy change is
-//!   replaced silently at the tick's safe point (never while busy, blocked or with live work),
-//!   or right before a prompt or a wake would start a run on it;
+//!   for agents launched without one) is replaced silently at the tick's safe point (never
+//!   while busy, blocked or with live work); a stale one (too old, or launched before a
+//!   credential or policy change) right before a prompt or a wake would start a run on it; a
+//!   replacement keeps the agent's model and thinking level;
 //! - **self-healing**: a run that fails at the connection level restarts the agent once and
 //!   sends its prompt again (a user's, a schedule's, a job wake), with one notice; a fresh agent
 //!   failing the same way, or a second failure within the rate limit, shows one problem
@@ -13,12 +14,13 @@ use std::time::Duration;
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::agentd::{
-    IfBusy, ModelDefaults, ModelPolicy, ProfilePolicy, RequestRespondParams, SessionCreateParams,
-    SessionPromptParams, SessionRestartParams,
+    IfBusy, ModelDefaults, ModelPolicy, OptionValue, ProfilePolicy, RequestRespondParams,
+    SessionCreateParams, SessionPromptParams, SessionRestartParams, SessionSetOptionParams,
 };
 use controlroom_protocol::ids::{OpId, ProfileId, ScheduleId, SessionId};
 use controlroom_protocol::session::{
-    PromptOrigin, RequestKind, Response, RunOutcome, SessionState, StartedBy,
+    OptionChoice, OptionControl, PromptOrigin, RequestKind, Response, RunOutcome, SessionOption,
+    SessionState, StartedBy,
 };
 use controlroom_protocol::timeline::{ItemBody, RunTrigger};
 
@@ -213,7 +215,7 @@ async fn a_prompt_to_an_old_agent_goes_to_a_fresh_one() {
 }
 
 #[tokio::test]
-async fn agents_launched_before_a_credential_or_policy_change_are_replaced() {
+async fn agents_launched_before_a_credential_or_policy_change_are_replaced_before_their_next_run() {
     let mut h = Harness::new(script()).await;
     let garden = ProfileId::generate();
     let policy = |accounts: &[&str]| ProfilePolicy {
@@ -233,20 +235,26 @@ async fn agents_launched_before_a_credential_or_policy_change_are_replaced() {
     let id = h.rt.create(params).await.unwrap().session.id;
     h.wait_state(id, SessionState::Idle).await;
 
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 1, "nothing changed");
+    // Nothing changed: the prompt goes to the agent.
+    reply(&mut h, id).await;
+    assert_eq!(h.host.launches(id), 1);
+
+    // A credential change: the idle agent is left alone, its next run goes to a new one.
     h.clock.advance(1_000);
     h.rt.credentials_changed(vec!["openai".into()]).unwrap();
     h.rt.tick();
-    launched(&mut h, id, 2).await;
-    h.rt.tick();
+    assert_eq!(h.host.launches(id), 1, "no relaunch while idle");
+    reply(&mut h, id).await;
+    assert_eq!(h.host.launches(id), 2);
+    reply(&mut h, id).await;
     assert_eq!(h.host.launches(id), 2, "the new agent has the change");
 
+    // So does a change of the profile's policy.
     h.clock.advance(1_000);
     h.rt.profiles_report(vec![policy(&["anthropic", "openai"])])
         .unwrap();
-    h.rt.tick();
-    launched(&mut h, id, 3).await;
+    reply(&mut h, id).await;
+    assert_eq!(h.host.launches(id), 3);
     assert_eq!(
         h.host.launch_models(id)[2].0,
         policy(&["anthropic", "openai"]).models
@@ -503,6 +511,72 @@ async fn a_short_lived_agent_is_fresh_for_a_quarter_of_its_age() {
     launched(&mut h, id, 2).await;
     h.wait(id, "the reply", |s| {
         s.state == SessionState::Idle && s.preview == "ok"
+    })
+    .await;
+}
+
+/// A replacement keeps the agent's model and thinking level: its launch starts with them (pi
+/// resumes only choices the session has used).
+#[tokio::test]
+async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
+    let select = |id: &str, value: &str, choices: &[&str]| SessionOption {
+        id: id.into(),
+        label: id.into(),
+        control: OptionControl::Select {
+            value: value.into(),
+            choices: choices
+                .iter()
+                .map(|v| OptionChoice {
+                    value: (*v).into(),
+                    label: (*v).into(),
+                })
+                .collect(),
+        },
+    };
+    let script = script().options(vec![
+        select("model", "anthropic/m", &["anthropic/m", "local/x/y"]),
+        select("thinking", "off", &["off", "high"]),
+    ]);
+    let mut h = Harness::with_agents(script, aging(), None).await;
+    let id = h.create().await;
+    h.wait(id, "the options", |s| !s.options.is_empty()).await;
+    for (option, value) in [("model", "local/x/y"), ("thinking", "high")] {
+        h.rt.set_option(SessionSetOptionParams {
+            op_id: OpId::generate(),
+            id,
+            option_id: option.into(),
+            value: OptionValue::Choice(value.into()),
+        })
+        .await
+        .unwrap();
+    }
+    h.wait(id, "the choices", |s| {
+        s.options.iter().all(|o| {
+            matches!(&o.control, OptionControl::Select { value, .. } if value == "local/x/y" || value == "high")
+        })
+    })
+    .await;
+    h.clock.advance(MAX_AGE);
+    h.rt.tick();
+    launched(&mut h, id, 2).await;
+    let launches = h.host.launch_models(id);
+    assert_eq!(launches[0].1, ModelDefaults::default());
+    assert_eq!(
+        launches[1].1,
+        ModelDefaults {
+            provider: Some("local".into()),
+            model: Some("x/y".into()),
+            thinking: Some("high".into()),
+        }
+    );
+}
+
+/// Prompts "hello" and waits for the reply.
+async fn reply(h: &mut Harness, id: SessionId) {
+    let ends = h.summary(id).last_turn_end_seq;
+    h.prompt(id, "hello").await;
+    h.wait(id, "the reply", |s| {
+        s.last_turn_end_seq > ends && s.state == SessionState::Idle && s.preview == "ok"
     })
     .await;
 }

@@ -45,15 +45,24 @@ impl Core {
                 native_id: SessionId::generate().to_string(),
             },
         };
-        Ok(Some(AgentLaunch {
+        let mut model_defaults = self.profiles.model_defaults(data.profile_id);
+        // A replaced agent's choices go on top (see `heal`).
+        if let Some(kept) = &session.live.keep_options {
+            model_defaults.provider = kept.provider.clone().or(model_defaults.provider);
+            model_defaults.model = kept.model.clone().or(model_defaults.model);
+            model_defaults.thinking = kept.thinking.clone().or(model_defaults.thinking);
+        }
+        let launch = AgentLaunch {
             session: id,
             args: session.driver().launch_args(&mode),
             mode,
             sandbox_level: data.sandbox_level(),
             sandbox: data.sandbox.clone(),
             models: self.profiles.models(data.profile_id),
-            model_defaults: self.profiles.model_defaults(data.profile_id),
-        }))
+            model_defaults,
+        };
+        self.session_mut(id)?.live.keep_options = None;
+        Ok(Some(launch))
     }
 
     pub(crate) fn launch_failed(&mut self, id: SessionId, error: String) -> Result<(), RpcError> {
