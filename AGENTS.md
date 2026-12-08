@@ -51,6 +51,23 @@ nix/                 rust.nix, web.nix (more later)
 - Text the system writes for the agent (schedule prompts, job wakes, notices) is not text for the user:
   render it as a one-line event naming its source, with the full text on expand.
 
+## UI layout
+
+- **The transcript is prime space.** A session opens at its latest agent reply, with the reading area taking most of the
+  viewport (the space-budget smoke tests in `web/e2e/space.spec.ts` enforce it on desktop and on a 390×844 phone).
+  Above the transcript there is at most the session head (title, one chip row) and **one attention line**.
+- **Each fact appears once, in one place.** An agent notice lives in the transcript (one line, "more", Dismiss); the
+  notifications panel links to it. Machine reachability shows in the rail's machine status and on the workspace
+  (its dot, and Retry in its popover); a session names a machine only while it is blocked on it (a tool call waits there).
+- **One attention line per session** aggregates what needs the user (open requests, notices, the session problem,
+  a machine it is blocked on, auto-continue waiting, a state that needs a hand): the most urgent item, its first
+  action and "+N"; a click lists every item with its actions. Requests act in the timeline where they occur; the line
+  points to them. Nothing is pinned above the transcript.
+- **Panels default to folded and stay out of prime space:** todo and schedules are one-line summaries below the
+  transcript; a pinned tasks board without tasks is one line; usage details sit behind the statusline's disclosure.
+- Notifications: one entry per session per thing, one or two lines, linking to the session and item.
+- Phone first: the same rules at 390×844.
+
 ## Process rules
 
 - Work only in your assigned worktree and branch. Commit to your own branch; the supervisor rebases and merges.
