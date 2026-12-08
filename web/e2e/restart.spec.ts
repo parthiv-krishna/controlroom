@@ -6,9 +6,11 @@ import { S, calls, emitSession, emitState, start } from './helpers';
 
 // Restarting a session's agent (⋯ › Restart agent; a running turn stops after a one-line
 // confirm; the fixture's state doesn't change, the calls are checked), what the agent daemon's
-// own restarts show (one timeline line with details; "Can't reach the model provider" when they
-// can't help), and the credential-problem notice that sends the user to Settings › Models.
+// own restarts show (one timeline line with details; "Can't reach the model provider" on the
+// attention line when they can't help), and the credential problem that sends the user to
+// Settings › Models.
 const header = (page: Page) => page.locator('[data-pane="header"]');
+const line = (page: Page) => page.locator('[data-attention]');
 const restarts = async (page: Page) => (await calls(page, 'session.restart')).map((c) => (c.params as { id: string }).id);
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
 const session = (id: string) => fixture.snapshot.sessions.find((s) => s.id === id) as unknown as FeedSession;
@@ -35,20 +37,24 @@ test('⋯ › Restart agent: at once when idle, after a confirm while a turn run
   await expect.poll(() => restarts(page)).toEqual([S.blog, S.flaky]);
 });
 
-test("the model unreachable: one failed banner with the proxy's warning, and no restart hint", async ({ page }) => {
+test("the model unreachable: the failed state's attention item, with the proxy's warning, and no restart hint", async ({ page }) => {
   await start(page, S.blog);
-  const banner = page.locator('[data-model-unreachable]');
-  await expect(banner).toHaveCount(0);
+  const failure = page.locator('[data-model-unreachable]');
+  await expect(failure).toHaveCount(0);
   const problem = { error: 'Connection error.', proxy_log: 'tls_intercept: handshake failed for example.com:443', at: 1767592800000 };
-  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', model_unreachable: problem } as FeedSession;
+  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', unread: true, model_unreachable: problem } as FeedSession;
   await emitState(page, [{ kind: 'session_upserted', session: failed }]);
-  await expect(banner).toHaveText(/Can't reach the model provider/);
-  await expect(banner).toHaveAttribute('title', 'Connection error.\nSandbox proxy: tls_intercept: handshake failed for example.com:443');
+  // It leads the line (above the blog session's open question), its details in the tooltip.
+  await expect(line(page)).toHaveAttribute('data-model-unreachable', 'true');
+  await expect(line(page).locator('.what')).toHaveText("Can't reach the model provider");
+  await expect(line(page).locator('.lead')).toHaveAttribute('title', 'Connection error.\nSandbox proxy: tls_intercept: handshake failed for example.com:443');
   // Shown once: not also as "Turn failed", and credential changes need no restart hint.
   await expect(page.getByText('Turn failed')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restart agent' })).toHaveCount(0);
-  await emitState(page, [{ kind: 'session_upserted', session: { ...failed, state: 'idle', last_outcome: 'completed', last_error: null, model_unreachable: undefined } }]);
-  await expect(banner).toHaveCount(0);
+  await line(page).getByRole('button', { name: 'Dismiss the failure' }).click();
+  await expect.poll(async () => (await calls(page, 'session.mark_read')).map((c) => (c.params as { id: string }).id)).toContain(S.blog);
+  await emitState(page, [{ kind: 'session_upserted', session: { ...failed, state: 'idle', last_outcome: 'completed', last_error: null, unread: false, model_unreachable: undefined } }]);
+  await expect(failure).toHaveCount(0);
 });
 
 test('an automatic restart: one line in the timeline, its details on click', async ({ page }) => {
@@ -72,19 +78,19 @@ test('an automatic restart: one line in the timeline, its details on click', asy
   await expect(timeline.locator('[data-notice-detail]')).toHaveCount(2);
 });
 
-test('a credential problem: a pinned notice that opens Settings › Models', async ({ page }) => {
+test('a credential problem leads the attention line and opens Settings › Models', async ({ page }) => {
   await start(page, S.blog);
-  const notice = page.locator('[data-credential-problem]');
-  await expect(notice).toHaveCount(0);
+  const notice = line(page);
+  await expect(notice.locator('.what')).toHaveText('Which audience should the post target?');
   const problem = { provider: 'openai-codex', label: 'ChatGPT (Codex)', sign_in: true, reason: 'refreshing openai-codex failed: invalid_grant', at: 1767592800000 };
   await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), credential_problem: problem } }]);
-  await expect(notice).toHaveText(/ChatGPT \(Codex\) sign-in needs attention/);
-  await expect(notice).toHaveAttribute('title', problem.reason);
+  await expect(notice.locator('.what')).toHaveText('ChatGPT (Codex) sign-in needs attention');
+  await expect(notice.locator('.lead')).toHaveAttribute('title', problem.reason);
   await expect(page.getByText('fetch failed')).toHaveCount(0);
   await notice.getByRole('button', { name: 'Open Settings › Models to fix the ChatGPT (Codex) sign-in' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Escape');
   await emitState(page, [{ kind: 'session_upserted', session: { ...session(S.blog), credential_problem: undefined } }]);
-  await expect(notice).toHaveCount(0);
+  await expect(notice.locator('.what')).toHaveText('Which audience should the post target?');
 });

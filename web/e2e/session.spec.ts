@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { S, calls, start } from './helpers';
+import fixture from '../fixtures/controlroom.json' with { type: 'json' };
+import type { FeedSession } from '../src/lib/protocol';
+import { S, calls, emitState, start } from './helpers';
 
 test('request card: Allow once records request.respond on the session', async ({ page }) => {
   await start(page, S.auth);
@@ -63,7 +65,12 @@ test('scripted feed: the in-flight queue item is echoed and leaves the queue', a
 
 test('todo panel and auto-continue; a running job from the strip', async ({ page }) => {
   await start(page, S.jobs);
-  const todo = page.getByLabel('Todo');
+  // Folded below the transcript, as a one-line summary.
+  const summary = page.getByRole('button', { name: 'Todo, 1 of 3 done' });
+  await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Todo', { exact: true })).toHaveCount(0);
+  await summary.click();
+  const todo = page.getByLabel('Todo', { exact: true });
   await expect(todo.getByText('Auto-continue')).toContainText('on');
   await expect(todo.getByText('◷ waiting on job tests')).toBeVisible();
   await todo.getByLabel('Add todo').fill('Write the regression test');
@@ -85,9 +92,12 @@ test('notifications: blocking and non-blocking tiers; Dismiss answers declined',
   const panel = page.getByRole('complementary', { name: 'Notifications' });
   await expect(panel.getByText('Needs you')).toBeVisible();
   await expect(panel.getByText('Questions', { exact: true })).toBeVisible();
-  await expect(panel.getByText('Failed or stopped')).toBeVisible();
+  await expect(panel.getByText('Alerts', { exact: true })).toBeVisible();
   await expect(panel.getByText('Finished')).toBeVisible();
-  await expect(panel.locator('[title="1 session with a workspace there"]')).toContainText('gpubox');
+  // A problem says what it is, never the session's preview.
+  await expect(panel.locator('.card.k-problem').filter({ hasText: 'nightly data pipeline' }).locator('.what')).toContainText('Interrupted');
+  // An unreachable machine no session is blocked on isn't listed here.
+  await expect(panel.locator('[data-blocked-machine]')).toHaveCount(0);
   await panel.locator('[data-request="req-12"]').getByRole('button', { name: 'Dismiss' }).click();
   const [call] = await calls(page, 'request.respond');
   expect(call.params).toMatchObject({ id: S.blog, response: { kind: 'dismiss' } });
@@ -95,7 +105,11 @@ test('notifications: blocking and non-blocking tiers; Dismiss answers declined',
 
 test('schedules panel: add a schedule', async ({ page }) => {
   await start(page, '01JAS000000000000000000018');
-  const panel = page.getByLabel('Schedules');
+  const summary = page.getByRole('button', { name: 'Schedules (1)' });
+  await expect(summary).toContainText('1 schedule');
+  await expect(summary).toContainText(/next \w{3} \d\d:\d\d/);
+  await summary.click();
+  const panel = page.getByLabel('Schedules', { exact: true });
   await expect(panel.getByText('Weekdays 09:00')).toBeVisible();
   await panel.getByRole('button', { name: '+ Schedule' }).click();
   await panel.getByLabel('Schedule name').fill('Evening sweep');
@@ -108,7 +122,8 @@ test('schedules panel: add a schedule', async ({ page }) => {
 
 test('schedules panel: recent runs and run now', async ({ page }) => {
   await start(page, '01JAS000000000000000000018');
-  const row = page.getByLabel('Schedules').locator('[data-schedule="01JAC000000000000000000001"]');
+  await page.getByRole('button', { name: 'Schedules (1)' }).click();
+  const row = page.getByLabel('Schedules', { exact: true }).locator('[data-schedule="01JAC000000000000000000001"]');
   await row.getByRole('button', { name: 'fired' }).click();
   await expect(row.locator('.hist')).toContainText('missed \u00d73');
   await expect(row.locator('.hist')).toContainText('devbox unreachable');
@@ -142,10 +157,23 @@ test('a question with several parts is answered in one go', async ({ page }) => 
 // The workspaces chip and its popover: e2e/workspaces.spec.ts.
 test('a workspace on an unreachable machine: the session keeps its state, the workspace waits', async ({ page }) => {
   await start(page, S.dedupe);
+  // Reachability shows on the workspace, where Retry is; no banner while nothing waits for it.
+  await expect(page.locator('[data-machine-banner]')).toHaveCount(0);
   await page.getByRole('banner').getByRole('button', { name: '2 workspaces, 1 unavailable' }).click();
-  await expect(page.getByRole('dialog', { name: 'Session workspaces' }).locator('[data-workspace]').first()).toContainText(/gpubox:~\/data\/dedupe\s*primary\s*unreachable since/);
-  await expect(page.locator('[data-machine-banner="gpubox"]')).toHaveAttribute('title', 'Tool calls there wait up to 10m');
+  const row = page.getByRole('dialog', { name: 'Session workspaces' }).locator('[data-workspace]').first();
+  await expect(row).toContainText(/gpubox:~\/data\/dedupe\s*primary\s*unreachable since/);
+  await row.getByRole('button', { name: 'Retry connecting to gpubox' }).click();
+  await expect.poll(async () => (await calls(page, 'machines.reconnect')).map((c) => c.params)).toEqual([{ machine_id: '01JAM000000000000000000003' }]);
   await expect(page.getByRole('banner').getByText('Needs approval')).toBeVisible();
+  // A tool call waits for gpubox: the attention line names it, with Retry.
+  // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
+  const dedupe = fixture.snapshot.sessions.find((s) => s.id === S.dedupe) as unknown as FeedSession;
+  await emitState(page, [{ kind: 'session_upserted', session: { ...dedupe, live_work: { ...dedupe.live_work, host_calls: 1 } } }]);
+  await page.locator('[data-attention] .lead').click();
+  const item = page.getByRole('dialog', { name: 'Needs attention' }).locator('[data-machine-banner="gpubox"]');
+  await expect(item).toContainText('gpubox unreachable');
+  await expect(item).toHaveAttribute('title', /Tool calls there wait up to 10m\.$/);
+  await expect(item.getByRole('button', { name: 'Retry connecting to gpubox' })).toBeEnabled();
 });
 
 test('agent options follow agent_live: editable after a failed turn, locked while asleep', async ({ page }) => {

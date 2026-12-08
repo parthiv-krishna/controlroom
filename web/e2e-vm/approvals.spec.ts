@@ -3,7 +3,7 @@ import { header, login, newSession, requestCards, send, sessionRow, signIn, step
 
 // pi (on the server) runs `git push` in devbox's shell, which runs under the workspace's nono
 // profile there: nono mediates the push and asks the host daemon, which raises an approval
-// through the server. It shows as a sandbox card pinned above the composer and in the
+// through the server. It shows as a sandbox card in the transcript (the attention line points to it) and in the
 // notifications panel of both tabs. One tab allows it once (the push lands); the other denies the next push with a
 // reason (pi sees it; the test script checks the remote and what pi told the model).
 // Push (push.spec.ts subscribed an iPhone, with no delay): nothing is pushed while a tab is in

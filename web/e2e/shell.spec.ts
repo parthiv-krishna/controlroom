@@ -112,6 +112,7 @@ test('phone: list, full-screen conversation with its panels, back', async ({ bro
   await expect(page.getByRole('dialog', { name: 'Projects' })).toBeVisible();
   await page.getByRole('dialog', { name: 'Projects' }).getByRole('button', { name: /Controlroom/ }).click();
   await page.getByRole('option', { name: /release 0.2 checklist/ }).click();
+  await page.getByRole('button', { name: 'Todo, 3 of 6 done' }).click();
   await expect(page.getByLabel('Todo', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '‹ Sessions' })).toBeVisible();
   await page.getByRole('button', { name: '‹ Sessions' }).click();

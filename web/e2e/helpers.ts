@@ -49,3 +49,27 @@ export async function emitSession(page: Page, id: string, ops: TimelineOp[]): Pr
 export async function advance(page: Page, id: string, n = 1): Promise<number> {
   return page.evaluate(({ id, n }) => window.__fixture?.advance(id, n) ?? 0, { id, n });
 }
+
+/**
+ * How many elements show `text` on screen: visible, and not clipped away by the viewport or a
+ * scrolling ancestor (rows rendered above or below a scrolled timeline don't count; tooltips
+ * never do).
+ */
+export async function shownCount(page: Page, text: string): Promise<number> {
+  return page
+    .getByText(text)
+    .filter({ visible: true })
+    .evaluateAll((els) =>
+      els.filter((el) => {
+        const r = el.getBoundingClientRect();
+        let [top, bottom, left, right] = [Math.max(r.top, 0), Math.min(r.bottom, innerHeight), Math.max(r.left, 0), Math.min(r.right, innerWidth)];
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const css = getComputedStyle(p);
+          if (css.overflowX === 'visible' && css.overflowY === 'visible') continue;
+          const c = p.getBoundingClientRect();
+          [top, bottom, left, right] = [Math.max(top, c.top), Math.min(bottom, c.bottom), Math.max(left, c.left), Math.min(right, c.right)];
+        }
+        return bottom > top && right > left;
+      }).length,
+    );
+}

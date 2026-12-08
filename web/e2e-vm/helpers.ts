@@ -129,9 +129,9 @@ export function timeline(page: Page): Locator {
   return page.locator('[data-pane="session"][aria-label="Timeline"]');
 }
 
-/** The open session's request cards of a kind (a CSS suffix): pinned above the composer while open, then in the timeline. */
+/** The open session's request cards of a kind (a CSS suffix), in its timeline (open ones are answered there). */
 export function requestCards(page: Page, kind: string): Locator {
-  return page.getByRole('region', { name: 'Requests', exact: true }).or(timeline(page)).locator(`.rq-${kind}`);
+  return timeline(page).locator(`.rq-${kind}`);
 }
 
 /** The open session's last agent message. */
@@ -144,13 +144,16 @@ export function toolCalls(page: Page, title: string | RegExp): Locator {
   return timeline(page).locator('.tool').filter({ has: page.locator('.head .title').getByText(title) });
 }
 
-/** The banner of an unreachable machine in the open session. */
+/**
+ * The open session's attention line while it leads with a machine the session is blocked on (a
+ * tool call waits there); a machine that is merely away shows only on its workspace.
+ */
 export function machineBanner(page: Page, machine: string): Locator {
   return page.locator(`[data-machine-banner="${machine}"]`);
 }
 
 /**
- * Waits until no machine banner is left in the open session, pressing "Retry" while the
+ * Waits until the open session's attention line names no machine, pressing its "Retry" while the
  * server waits out its reconnect backoff (it may also reconnect on its own first).
  */
 export async function waitReconnected(page: Page, machine: string): Promise<void> {

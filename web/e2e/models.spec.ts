@@ -232,7 +232,9 @@ test('models: the picker lists models per account and the statusline names the a
   await start(page, '01JAS000000000000000000018');
   const header = page.locator('header').filter({ has: page.getByRole('button', { name: 'Session usage' }) }).first();
   const statusline = page.getByRole('button', { name: 'Session usage' }).first();
-  await expect(statusline.locator('[data-part="account"]')).toHaveText('work');
+  await statusline.click();
+  await expect(page.getByRole('dialog', { name: 'Session usage' }).locator('[data-part="account"]')).toContainText('work');
+  await page.keyboard.press('Escape');
   await header.getByLabel('Model').click();
   await expect(page.getByRole('option', { name: 'Mock Router (default)' })).toBeVisible();
   await page.getByRole('option', { name: 'Mock Router (default)' }).click();
