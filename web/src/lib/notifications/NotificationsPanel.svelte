@@ -3,9 +3,10 @@
   // two lines each: Needs you (a session's blocking requests: the oldest and "+N"), Questions
   // (non-blocking; agents keep working), Alerts (agent notices and sessions with a problem, newest
   // first), Finished; machines that open sessions are blocked on; "N more in other projects".
-  // Clicking an entry opens the session at it (a request is answered there). A notice's text lives in the transcript: on desktop, the open session's notices say only
-  // their level here. Under ∗ it aggregates every profile, each entry tagged with its profile
-  // (opening one enters it); a project stays scoped.
+  // Clicking an entry opens the session at it (a request is answered there). Their text lives in
+  // the transcript and the attention line: on desktop, the open session's entries say only how
+  // many requests, or a notice's level. Under ∗ it aggregates every profile, each entry tagged
+  // with its profile (opening one enters it); a project stays scoped.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { AC_WAITING } from '../model/attention';
@@ -63,8 +64,12 @@
         {@render head(c.s, c.reqs.at(-1)!.created_at)}
         <div class="what" data-request={first.id}>
           <span class="lv"><Icon name={first.blocking ? 'flag' : 'flagOutline'} size={12} /></span>
-          <span class="tx">{first.title}</span>
-          {#if c.reqs.length > 1}<span class="more" aria-label="and {c.reqs.length - 1} more">+{c.reqs.length - 1}</span>{/if}
+          {#if inView(c.s)}
+            <span class="tx">{c.reqs.length} {kind === 'questions' ? 'question' : 'request'}{c.reqs.length === 1 ? '' : 's'}</span>
+          {:else}
+            <span class="tx">{first.title}</span>
+            {#if c.reqs.length > 1}<span class="more" aria-label="and {c.reqs.length - 1} more">+{c.reqs.length - 1}</span>{/if}
+          {/if}
         </div>
       {/snippet}
       {@render entry(c.s, { request: first.id }, kind, body)}

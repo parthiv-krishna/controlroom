@@ -94,7 +94,9 @@ test('busy session with the notifications and tasks panes pinned: each fact once
   await page.addInitScript(() => localStorage.setItem('cr-prefs', JSON.stringify({ topPin: true, notesPin: true })));
   await openBusy(page);
   const panel = page.getByRole('complementary', { name: 'Notifications' });
-  // The open session's notices say only their level in the panel; gpubox shows once there.
+  // The open session's entries say only how many requests, or a notice's level; gpubox shows once there.
+  await expect(panel.locator('.card.k-blocking').filter({ hasText: 'nightly fleet check' }).locator('.tx')).toHaveText('3 requests');
+  expect(await shownCount(page, 'Run systemctl restart backup.service?')).toBe(1);
   const notices = panel.locator('.card').filter({ hasText: 'nightly fleet check' }).locator('[data-notice]');
   await expect(notices).toHaveCount(2);
   await expect(notices).toHaveText([/Agent warning/, /Agent warning/]);
