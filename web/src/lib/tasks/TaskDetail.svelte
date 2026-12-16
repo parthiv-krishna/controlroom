@@ -3,7 +3,6 @@
   // their pending requests, answerable inline), start a session, link an existing one, delete.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
-  import { statusKind } from '../model/status';
   import { PRIORITIES, TASK_COLUMNS, columnTasks, linksSession, orderFor, rollup } from '../model/tasks';
   import type { Priority, Task, TaskStatus } from '../protocol';
   import RequestCard from '../session/RequestCard.svelte';
@@ -71,7 +70,7 @@
       {@const link = t.links[i].session_id}
       {#if s}
         <div class="s" class:on={!!app.view.current && app.view.current.id === s.id} class:unread={s.unread} role="button" tabindex="0" onclick={(e) => { if (!(e.target as HTMLElement).closest('button, input, textarea')) app.open(s); }} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(s); }}>
-          <StatusIcon kind={statusKind(s)} />
+          <StatusIcon kind={app.status(s).kind} still={app.status(s).still} />
           <div class="sm">
             <div class="sn">{displayName(s)}{#if s.todo} <span class="muted small">{s.todo.done}/{s.todo.total}</span>{/if}</div>
             {#if s.preview}<div class="sp-l">{s.preview}</div>{/if}

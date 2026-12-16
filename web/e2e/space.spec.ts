@@ -54,6 +54,19 @@ for (const v of VIEWPORTS) {
       expect(t!.height).toBeGreaterThanOrEqual(v.viewport.height * v.share);
     });
 
+    test('keeps the budget with a folded terminal dock', async ({ page }) => {
+      await openBusy(page);
+      await page.locator('[data-pane="header"]').getByRole('button', { name: 'Session actions' }).click();
+      await page.locator('[data-pane="header"]').getByRole('menu').getByRole('menuitem', { name: 'Terminal' }).click();
+      const dock = page.getByRole('region', { name: 'Terminals' });
+      await expect(dock.locator('[data-terminal]')).toBeVisible();
+      await dock.getByRole('button', { name: v.mobile ? 'Back to the session' : 'Fold the terminals' }).click();
+      await expect(dock.locator('[data-terminal]')).toHaveCount(0);
+      expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(44);
+      const t = await timeline(page).boundingBox();
+      expect(t!.height).toBeGreaterThanOrEqual(v.viewport.height * v.share);
+    });
+
     test('each fact shows once', async ({ page }) => {
       await openBusy(page);
       expect(await shownCount(page, 'The integration suite failed once tonight')).toBeLessThanOrEqual(1);

@@ -3,12 +3,14 @@
   // its name, state (a failure's reason, a waiting update), memory and vCPUs, and Start or Stop and
   // Restart; what else its Nix file declares (the model accounts it may use, its routes, the hosts
   // it may reach); while it runs, its session settings and its daemon's checks; and its egress log.
+  // "Terminal" opens a shell in its VM (in the home directory); its terminals dock below the page.
   import { useApp } from '../app/app.svelte';
   import { STATE_LABELS, agentActions, agentDetail } from '../model/agents';
   import type { DoctorReport } from '../protocol';
   import DoctorView from '../settings/DoctorView.svelte';
   import ServerSessions from '../settings/ServerSessions.svelte';
   import Icon from '../ui/Icon.svelte';
+  import TerminalDock from '../term/TerminalDock.svelte';
   import AgentDot from './AgentDot.svelte';
   import EgressLog from './EgressLog.svelte';
 
@@ -24,6 +26,7 @@
   });
 </script>
 
+<div class="agent">
 <section class="page" aria-label="Agent {name}" data-agent-page={name}>
   <div class="head">
     {#if !app.desk}<button class="back" onclick={() => app.closeAgent()}>‹ Sessions</button>{/if}
@@ -34,6 +37,7 @@
       <span class="small muted" title="Memory" data-memory>{agent.declaration.memory} MiB</span>
       <span class="small muted" title="Virtual CPUs" data-vcpus>{agent.declaration.vcpus} vCPU{agent.declaration.vcpus === 1 ? '' : 's'}</span>
       <span class="sp"></span>
+      {#if agent.state === 'running'}<button class="btn sm" aria-label="New terminal in {name}" title="A shell in the agent's VM" disabled={!online} onclick={() => app.terminals.open(name, '~')}>Terminal</button>{/if}
       {#each agentActions(agent) as a (a)}
         <button class="btn sm" aria-label="{LABELS[a]} {name}" disabled={!online} onclick={() => app.agentAction(name, a)}>{LABELS[a]}</button>
       {/each}
@@ -68,9 +72,12 @@
     <EgressLog agent={name} />
   {/if}
 </section>
+<TerminalDock agent={name} cwd="~" />
+</div>
 
 <style>
-  .page { height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 16px 24px 48px; max-width: 1100px; }
+  .agent { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+  .page { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 16px 24px 48px; max-width: 1100px; }
   .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   h2 { margin: 0; font-size: 18px; }
   .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

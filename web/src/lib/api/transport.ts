@@ -1,6 +1,7 @@
 // All backend traffic goes through a Transport; nothing else in the app touches WebSocket or fetch.
 // Implementations: WebSocketTransport (the web server) and FixtureTransport (development and tests).
 import type { UiMethod, UiMethods, UiNotificationName, UiNotifications } from '../protocol';
+import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
 
 /** Params and result of a UI API method. */
 export type Params<M extends UiMethod> = UiMethods[M]['params'];
@@ -37,6 +38,8 @@ export interface Transport {
   onAuth(handler: (auth: AuthState) => void): () => void;
   /** Ends the login session. */
   logout(): Promise<void>;
+  /** A terminal's stream (spec §22); it connects at once. */
+  openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink;
   close(): void;
 }
 

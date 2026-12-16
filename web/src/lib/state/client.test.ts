@@ -45,6 +45,9 @@ class FakeTransport implements Transport {
     this.states.emit(state);
   }
   async logout() {}
+  openTerminal(): never {
+    throw new Error('no terminals here');
+  }
   close() {}
 }
 

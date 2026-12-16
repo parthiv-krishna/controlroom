@@ -1,11 +1,11 @@
 // A transport for development and tests that serves recorded data: a `state.subscribe` snapshot,
 // session details, canned query results and scripted feed events from a JSON fixture
-// (web/fixtures/), plus recorded session timelines (see fixture-timelines.ts). It holds no backend
-// logic: mutations are only recorded (and answered with an ack, or a canned result when the
-// fixture has one), and the feeds change only by script. Tests can queue the next result (`reply`)
-// or error (`fail`) of a method, answer all its later calls (`respond`), and send state changes and
-// timeline ops of their own (`emitState`, `emitSession`); calls of `held` methods (long polls) wait
-// for one.
+// (web/fixtures/), plus recorded session timelines (see fixture-timelines.ts) and scripted
+// terminals (term/fixture.ts). It holds no backend logic: mutations are only recorded (and
+// answered with an ack, or a canned result when the fixture has one), and the feeds change only by
+// script. Tests can queue the next result (`reply`) or error (`fail`) of a method, answer all its
+// later calls (`respond`), and send state changes and timeline ops of their own (`emitState`,
+// `emitSession`); calls of `held` methods (long polls) wait for one.
 import type {
   ErrorData,
   SessionDetail,
@@ -32,6 +32,8 @@ import {
   type Transport,
 } from './transport';
 import { TimelineReplay, type FixtureTimeline } from './fixture-timelines';
+import { FixtureTerminals } from '../term/fixture';
+import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
 
 /** One scripted feed event; the transport fills in the subscription id it handed out. */
 export type FixtureStep =
@@ -86,6 +88,8 @@ export class FixtureTransport implements Transport {
   auth: AuthState = { status: 'ok' };
   /** Every call, in order (inspected by tests). */
   readonly calls: RecordedCall[] = [];
+  /** The agents' terminals and their streams (inspected by tests). */
+  readonly terminals = new FixtureTerminals();
 
   private readonly hub = new NotificationHub();
   private readonly stateListeners = new Listeners<ConnState>();
@@ -142,6 +146,9 @@ export class FixtureTransport implements Transport {
     return () => {};
   }
   async logout(): Promise<void> {}
+  openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink {
+    return this.terminals.open(target, handlers);
+  }
   close(): void {
     if (this.timer) clearTimeout(this.timer);
     for (const t of this.liveTimers.values()) if (t) clearTimeout(t);
@@ -224,7 +231,7 @@ export class FixtureTransport implements Transport {
   }
 
   private answer<M extends UiMethod>(method: M, params: Params<M>): Result<M> {
-    const result = this.subscription(method, params) ?? this.fixture.responses[method] ?? (isAck(method) ? {} : undefined);
+    const result = this.subscription(method, params) ?? this.terminals.call(method, params) ?? this.fixture.responses[method] ?? (isAck(method) ? {} : undefined);
     if (result === undefined) throw new RpcError(-32006, `fixture: no result for ${method}`, { kind: 'unsupported' });
     return result as Result<M>;
   }

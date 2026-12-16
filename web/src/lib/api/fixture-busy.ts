@@ -149,6 +149,7 @@ export function withBusySession(source: Fixture): Fixture {
     name: 'nightly release check',
     title: null,
     parent_id: null,
+    workdir: '~/work/nightly-release-check-00000019',
     created_at: NOW - 86400_000,
     updated_at: NOW - MIN,
     closed_at: null,

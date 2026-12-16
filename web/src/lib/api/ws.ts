@@ -13,9 +13,11 @@
 // - Heartbeat: a `ping` every `heartbeatMs` while open.
 // - Reconnects with exponential backoff, and at once when the page comes back (visible again,
 //   `pageshow`, `resume`, `online`): a closed connection reconnects now, an open one is probed.
-//   (`freeze` needs nothing: no timer runs while frozen.)
+//   Terminal streams are woken with it. (`freeze` needs nothing: no timer runs while frozen.)
 import type { UiMethod, UiNotificationName, UiNotifications } from '../protocol';
 import { ConnectionError, RpcError } from './errors';
+import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
+import { openTerminalSocket } from '../term/socket';
 import { HANDSHAKE, resendable } from './policy';
 import { timeoutFor } from './timeouts';
 import {
@@ -65,6 +67,8 @@ export class WebSocketTransport implements Transport {
   private readonly hub = new NotificationHub();
   private readonly stateListeners = new Listeners<ConnState>();
   private readonly authListeners = new Listeners<AuthState>();
+  /** Terminal streams skip their backoff when the page comes back. */
+  private readonly wakeListeners = new Listeners<void>();
   private readonly pending = new Map<number, Pending>();
   private readonly options: Required<Omit<WsOptions, 'WebSocketImpl' | 'fetchImpl'>>;
   private readonly WebSocketImpl: typeof WebSocket;
@@ -124,10 +128,12 @@ export class WebSocketTransport implements Transport {
 
   /**
    * The page is back (shown again, restored, resumed, online): a connection waiting out its
-   * backoff reconnects now, and an open one is probed (it may be half-open).
+   * backoff reconnects now, an open one is probed (it may be half-open), and terminal streams
+   * reconnect too.
    */
   wake(): void {
     if (this.closedByUser) return;
+    this.wakeListeners.emit();
     if (this.state === 'open') {
       this.probe(this.options.wakeProbeMs);
     } else if (this.state === 'closed' && this.retryTimer) {
@@ -151,6 +157,13 @@ export class WebSocketTransport implements Transport {
     this.csrf = null;
     this.dropSocket('closed');
     void this.connect();
+  }
+
+  openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink {
+    return openTerminalSocket(this.options.base, target, handlers, {
+      WebSocketImpl: this.WebSocketImpl,
+      onWake: (wake) => this.wakeListeners.add(wake),
+    });
   }
 
   close(): void {

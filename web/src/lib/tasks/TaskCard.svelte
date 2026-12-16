@@ -4,7 +4,6 @@
   // on a card links the session.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
-  import { statusKind } from '../model/status';
   import { columnLabel, rollup, suggestMove } from '../model/tasks';
   import type { Task } from '../protocol';
   import StatusIcon from '../ui/StatusIcon.svelte';
@@ -68,7 +67,7 @@
     <div class="ss">
       {#each shown.slice(0, 4) as s, i (s ? s.id : `missing-${i}`)}
         {#if s}
-          <button class="s" class:unread={s.unread} title={displayName(s)} onclick={() => app.open(s)}><StatusIcon kind={statusKind(s)} /><span class="sn">{displayName(s)}</span>{#if s.todo}<span class="todo">{s.todo.done}/{s.todo.total}</span>{/if}</button>
+          <button class="s" class:unread={s.unread} title={displayName(s)} onclick={() => app.open(s)}><StatusIcon kind={app.status(s).kind} still={app.status(s).still} /><span class="sn">{displayName(s)}</span>{#if s.todo}<span class="todo">{s.todo.done}/{s.todo.total}</span>{/if}</button>
         {:else}
           <span class="s missing" title="Deleted"><span class="q">?</span><span class="sn">missing session</span></span>
         {/if}

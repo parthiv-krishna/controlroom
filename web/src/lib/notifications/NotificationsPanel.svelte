@@ -9,7 +9,7 @@
   import { onSession } from '../app/app.svelte';
   import { displayName } from '../model/filters';
   import { notes, problemText, type Alert, type RequestNote } from '../model/notifications';
-  import { ago, statusKind } from '../model/status';
+  import { ago } from '../model/status';
   import type { SessionSummary } from '../protocol';
   import { dismissNotice, reveal } from '../session/actions';
   import Icon from '../ui/Icon.svelte';
@@ -39,7 +39,7 @@
 </script>
 
 {#snippet head(s: SessionSummary, at: number)}
-  <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b><span class="t">{ago(at)}</span></div>
+  <div class="ch"><StatusIcon kind={app.status(s).kind} still={app.status(s).still} /><b>{displayName(s)}</b><span class="t">{ago(at)}</span></div>
 {/snippet}
 
 {#snippet entry(s: SessionSummary, target: Target, kind: string, body: import('svelte').Snippet)}

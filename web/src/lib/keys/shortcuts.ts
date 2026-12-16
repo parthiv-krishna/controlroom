@@ -1,6 +1,7 @@
 // The shortcut list shown by `?` and in Settings › Keyboard.
 export const SHORTCUTS: [string, string][] = [
   ['Ctrl-h/j/k/l', 'Focus pane'],
+  ['Ctrl-\\ h/j/k/l', 'Focus pane from a terminal'],
   ['⌘K · Ctrl-Shift-K · :', 'Command palette'],
   ['j / k', 'Next / previous session'],
   ['h / l', 'Fold / unfold subagents'],

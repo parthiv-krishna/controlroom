@@ -296,3 +296,28 @@ for (const v of VIEWPORTS) {
     });
   });
 }
+
+test("a cached busy session doesn't move on the task board, in the task detail or in the notifications", async ({ page }) => {
+  await start(page);
+  await twoAgents(page, 'stopped');
+  await moveTo(page, 'agent-beta', [S.auth]);
+  await page.locator('body').press('t');
+  const card = page.getByRole('region', { name: 'Tasks' }).locator('[data-task="01JAT000000000000000000001"]');
+  const linked = card.getByRole('button', { name: 'auth token refresh race' });
+  await expect(linked.locator('.si-paused')).toHaveCount(1);
+  // Its sibling on the same task runs on alpha: unchanged.
+  await expect(card.getByRole('button', { name: 'upgrade tokio to 1.47' }).locator('.si-attention')).toHaveCount(1);
+  await card.getByText('Fix random logouts').click();
+  const detail = page.getByLabel('Task details');
+  await expect(detail.locator('.s', { hasText: 'auth token refresh race' }).locator('.si-paused')).toHaveCount(1);
+  await page.locator('body').press(']');
+  const panel = page.getByRole('complementary', { name: 'Notifications' });
+  await expect(panel.locator('.ch', { hasText: 'auth token refresh race' }).first().locator('.si-paused')).toHaveCount(1);
+
+  // Its agent starting: the last state, still.
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-beta', 'starting', ['openai-codex']) }]);
+  await expect(linked.locator('.si-attention')).toHaveCount(1);
+  await moveTo(page, 'agent-beta', [S.flaky]);
+  const flaky = page.getByRole('region', { name: 'Tasks' }).locator('[data-task="01JAT000000000000000000002"]').getByRole('button', { name: 'flaky e2e tests' });
+  await expect(flaky.locator('.orb.still')).toHaveCount(1);
+});

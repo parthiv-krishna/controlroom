@@ -26,8 +26,10 @@ const remembered = new WeakMap<HTMLElement, HTMLElement>();
 
 function focusPane(p: Pane): void {
   const last = remembered.get(p.el);
+  // A terminal pane focuses its terminal (xterm.js takes the keys in its textarea).
   const target =
     (last?.isConnected && p.el.contains(last) ? last : null) ??
+    p.el.querySelector<HTMLElement>('[data-terminal] textarea') ??
     p.el.querySelector<HTMLElement>('[aria-selected="true"], textarea, input, button, [tabindex]');
   if (!p.el.hasAttribute('tabindex')) p.el.tabIndex = -1;
   (target ?? p.el).focus();

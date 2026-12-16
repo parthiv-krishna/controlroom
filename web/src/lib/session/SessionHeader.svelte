@@ -1,8 +1,8 @@
 <script lang="ts">
   // The session header, two lines. First: the editable title (it shrinks last), status and a ⋯ menu
-  // (todo, schedules, link to task, restart agent, mark read/unread, raw, archive). Second,
-  // wrapping: badges, options, the agent (when there are two or more; it opens the agent's page),
-  // parent and task chips, and the usage statusline.
+  // (todo, schedules, link to task, a terminal in its directory, restart agent, mark read/unread,
+  // raw, archive). Second, wrapping: badges, options, the agent (when there are two or more; it
+  // opens the agent's page), parent and task chips, and the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { agentDetail, agentDown, isCached, namesAgents } from '../model/agents';
@@ -22,8 +22,8 @@
   const own = $derived(app.client.feed.agents.get(s.agent));
   const agent = $derived(namesAgents(app.client.feed.agentList) ? own : undefined);
   const status = $derived(displayStatus(s, own));
-  /** Why Restart agent waits: the session's agent doesn't run. */
-  const restartWaits = $derived(isCached(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
+  /** Why Restart agent and Terminal wait: the session's agent doesn't run. */
+  const agentWaits = $derived(isCached(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
   const tasks = $derived(tasksFor(app.tasks, s));
   const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);
@@ -35,8 +35,9 @@
     { label: 'Todo', checked: todoShown, run: () => (app.view.panels['todo:' + key] = !todoShown) },
     { label: schedules ? `Schedules (${schedules})` : 'Schedules', checked: schedulesShown, run: () => (app.view.panels['schedules:' + key] = !schedulesShown) },
     { label: tasks.length ? 'Tasks…' : 'Link to task…', run: () => (app.view.modal = { kind: 'link-tasks', session: { id: s.id } }) },
+    { label: 'Terminal', hint: agentWaits ?? "A shell in the agent's VM, in this session's directory", disabled: !online || !!agentWaits, run: () => void app.terminals.open(s.agent, s.workdir || '~') },
     ...(s.state !== 'closed'
-      ? [{ label: 'Restart agent', hint: restartWaits ?? 'Relaunch with the current credentials, model access and defaults', disabled: !online || s.state === 'starting' || !!restartWaits, run: () => void app.restartAgent(s) }]
+      ? [{ label: 'Restart agent', hint: agentWaits ?? 'Relaunch with the current credentials, model access and defaults', disabled: !online || s.state === 'starting' || !!agentWaits, run: () => void app.restartAgent(s) }]
       : []),
     s.unread
       ? { label: 'Mark read', disabled: !online, run: () => app.markRead(s) }

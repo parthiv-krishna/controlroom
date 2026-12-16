@@ -7,7 +7,7 @@ import { visibleSessions } from '../model/filters';
 import { namesAgents } from '../model/agents';
 import { GROUPS, groupByAgent, groupSessions, type AgentSection, type Group, type GroupBy } from '../model/grouping';
 import { agentLinkHash, deepLinkHash } from '../model/misc';
-import { busy } from '../model/status';
+import { busy, displayStatus, type ShownStatus } from '../model/status';
 import { taskPrompt } from '../model/tasks';
 import { randomUuid } from '../model/uuid';
 import { leadsToMatch, treeIndex, treeRoots, type TreeIndex } from '../model/tree';
@@ -15,6 +15,7 @@ import type { SessionSummary, OpId, SessionDetail, SessionId, Task, TaskStatus, 
 import type { Client } from '../state/client.svelte';
 import { Accounts } from './accounts.svelte';
 import { Catalog } from './catalog.svelte';
+import { Terminals } from '../term/terminals.svelte';
 import { Dialogs, Toasts } from './overlays.svelte';
 import { Prefs } from './prefs.svelte';
 import { InputHeartbeat, pageShown } from './presence';
@@ -35,6 +36,8 @@ export class App {
   readonly accounts: Accounts;
   /** The agents' models, for sessions' model pickers. */
   readonly catalog: Catalog;
+  /** The agents' terminals and their docks. */
+  readonly terminals: Terminals;
   /** User input, reported in the background (failures stay silent) so pushes wait while the user is here. */
   private readonly heartbeat = new InputHeartbeat(() => {
     this.client.fire('client.activity', {}, { queue: false });
@@ -56,6 +59,7 @@ export class App {
     client.onError = (message, error) => this.toasts.show(message, 'error', { agent: stoppedAgent(error) });
     this.accounts = new Accounts(client);
     this.catalog = new Catalog(client);
+    this.terminals = new Terminals(client);
     const feed = client.feed;
     this.sessions = $derived(feed.sessionList);
     this.tasks = $derived(feed.taskList);
@@ -70,6 +74,12 @@ export class App {
       const { sections, unstarted } = groupByAgent(agents, this.tasks, list, this.prefs.group, this.view.filtering);
       return { visible, tree, sections, groups: unstarted };
     });
+  }
+
+  /** A session's status as shown, given its agent (a cached session's shows nothing moving). */
+  status(s: SessionSummary): ShownStatus {
+    const feed = this.client.feed;
+    return displayStatus(s, feed.agents.get(feed.sessions.get(s.id)?.agent ?? ''));
   }
 
   /** The detail of a session whose feed is held (the open session), else null. */

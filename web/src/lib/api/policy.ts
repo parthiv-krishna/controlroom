@@ -19,6 +19,7 @@ const READS = new Set<UiMethod>([
   'models.accounts',
   'models.login_wait',
   'doctor.report',
+  'terminal.list',
 ]);
 
 /** Calls the server answers before `hello` (everything else waits for the handshake). */

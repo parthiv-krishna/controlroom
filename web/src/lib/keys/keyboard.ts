@@ -1,8 +1,10 @@
 // Global keyboard handling (spec §13, keyboard everywhere). The capture handler runs before any
-// field: the pane navigator and the palette work from text fields too. The bubble handler takes
-// the list shortcuts when no field, dialog or modal has the keyboard.
+// field: the pane navigator and the palette work from text fields too (a terminal keeps
+// Ctrl-h/j/k/l). The bubble handler takes the list shortcuts when no field, terminal, dialog or
+// modal has the keyboard.
 import type { App } from '../app/app.svelte';
 import { displayName } from '../model/filters';
+import { inTerminal } from '../term/keys';
 import { moveFocus } from './navigator';
 
 const inField = (t: EventTarget | null): t is HTMLElement =>
@@ -18,6 +20,8 @@ export function onCaptureKey(app: App, e: KeyboardEvent): void {
     app.view.palette = app.view.palette === null ? '' : null;
     return;
   }
+  // A terminal takes Ctrl-h/j/k/l itself (Ctrl-\ then h/j/k/l leaves it, see term/keys.ts).
+  if (inTerminal(e.target)) return;
   if (!app.prefs.keyboard.navigator || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !'hjkl'.includes(k) || k.length !== 1) return;
   if (app.view.palette !== null || app.view.modal || app.view.settings) return;
   e.preventDefault();
@@ -30,6 +34,8 @@ let pendingG = 0;
 export function onKey(app: App, e: KeyboardEvent): void {
   const { view, prefs } = app;
   if (e.defaultPrevented || app.dialogs.current || view.modal || view.settings || view.palette !== null) return;
+  // A terminal takes every key, Esc included.
+  if (inTerminal(e.target)) return;
   if (inField(e.target)) {
     if (e.key === 'Escape') e.target.blur();
     return;
