@@ -5,7 +5,9 @@
 //! opens a separate reader connection per `read`, so a record stream that isn't drained never
 //! stalls a barrier on the writer connection.
 
-use std::path::PathBuf;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -126,12 +128,13 @@ impl Host for ServerHost {
             self.sockets.forget(session);
             let id = Self::session_id(session)?;
             let paths = supervisor_paths(&self.dirs, &id);
-            for result in [
-                tokio::fs::remove_dir_all(&paths.dir).await,
-                tokio::fs::remove_file(&paths.socket).await,
-            ] {
+            let dir = paths.dir.clone();
+            let removed = tokio::task::spawn_blocking(move || remove_tree(&dir))
+                .await
+                .map_err(|e| HostError(e.to_string()))?;
+            for result in [removed, tokio::fs::remove_file(&paths.socket).await] {
                 match result {
-                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
                         return Err(host_error(e));
                     }
                     _ => {}
@@ -265,4 +268,66 @@ fn read_file(path: PathBuf, from: u64) -> FileRecords {
         }
     });
     FileRecords(rx)
+}
+
+/// Removes `dir` and everything in it. Tools the agent runs can leave read-only trees in the
+/// session (e.g. a module cache under its `HOME`), so on a permission error every directory in
+/// `dir` is made user-writable, without following symlinks, and the removal retried.
+fn remove_tree(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            make_dirs_writable(dir)?;
+            std::fs::remove_dir_all(dir)
+        }
+        result => result,
+    }
+}
+
+/// Adds `u+rwx` to `dir` and every directory below it; symlinks are left alone.
+fn make_dirs_writable(dir: &Path) -> io::Result<()> {
+    let meta = std::fs::symlink_metadata(dir)?;
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let mut permissions = meta.permissions();
+    permissions.set_mode(permissions.mode() | 0o700);
+    std::fs::set_permissions(dir, permissions)?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            make_dirs_writable(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, Permissions};
+
+    use super::*;
+
+    #[test]
+    fn remove_tree_removes_read_only_subtrees_without_following_symlinks() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = root.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::set_permissions(&outside, Permissions::from_mode(0o500)).unwrap();
+
+        let session = root.path().join("session");
+        let cache = session.join("home/go/pkg/mod/example.com/m");
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(cache.join("go.mod"), "module example.com/m\n").unwrap();
+        fs::set_permissions(cache.join("go.mod"), Permissions::from_mode(0o444)).unwrap();
+        std::os::unix::fs::symlink(&outside, session.join("home/link")).unwrap();
+        for dir in [cache.as_path(), cache.parent().unwrap()] {
+            fs::set_permissions(dir, Permissions::from_mode(0o555)).unwrap();
+        }
+
+        remove_tree(&session).unwrap();
+        assert!(!session.exists());
+        let mode = fs::metadata(&outside).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o500, "the symlink's target is untouched");
+        fs::set_permissions(&outside, Permissions::from_mode(0o700)).unwrap();
+    }
 }
