@@ -30,6 +30,9 @@ test('an expired sign-in shows on the session as a credential problem, without a
   await expect(problem).toContainText('ChatGPT (Codex) sign-in needs attention');
   await expect(problem).toHaveAttribute('title', /openai-codex/);
   await expect(problem.getByRole('button', { name: /Open Settings › Models/ })).toBeVisible();
+  // The guard here is the model-unreachable count: the session is younger than the heal
+  // restart's minimum age, so no "Agent restarted" line could appear even if heal took the error
+  // for an unreachable model. The runtime's heal tests cover an agent old enough for a restart.
   await expect(attention.locator('[data-model-unreachable]')).toHaveCount(0);
   await expect(timeline(page).getByText('Agent restarted: the model was unreachable')).toHaveCount(0);
   await page.keyboard.press('Escape');

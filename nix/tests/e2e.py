@@ -344,7 +344,9 @@ def credential() -> None:
     lines = egress_lines("account:openai-codex")
     assert lines and all(e["status"] == 503 for e in lines), lines
     assert all(e.get("reason", "").startswith("credential problem: ") for e in lines), lines
-    # One launch of the session's agent: no heal restart.
+    # One launch of the session's agent. The session is younger than the heal restart's minimum age,
+    # so this holds even if heal took the error for an unreachable model: the guard is the spec's
+    # model-unreachable count (and the runtime's heal tests, on an agent old enough).
     transcript = guest_ok("sudo sh -c \"grep -lF 'Hello?' /var/lib/controlroom/sessions/*/transcript.jsonl\"").strip()
     assert len(transcript.splitlines()) == 1, transcript
     metas = guest_ok(f"sudo grep -c '\"dir\":\"meta\"' {transcript}").strip()
