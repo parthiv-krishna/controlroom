@@ -25,7 +25,8 @@ use crate::proto::{
 
 /// Default per-call timeout.
 pub const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(30);
-/// Records buffered per stream before the connection is backpressured.
+/// Records buffered per stream before the connection is backpressured, unless the stream
+/// names its own ([`Client::read_with_queue`]).
 const RECORD_QUEUE: usize = 1024;
 /// Requests buffered before callers wait.
 const REQUEST_QUEUE: usize = 256;
@@ -155,8 +156,18 @@ impl Client {
     /// Streams every record with `seq >= from_seq`, then live records, until the
     /// exit record. Replaces an earlier stream on this connection.
     pub async fn read(&self, from_seq: u64) -> Result<RecordStream, ClientError> {
+        self.read_with_queue(from_seq, RECORD_QUEUE).await
+    }
+
+    /// Like [`Self::read`], buffering at most `queue` records (at least one) before the
+    /// connection is backpressured.
+    pub async fn read_with_queue(
+        &self,
+        from_seq: u64,
+        queue: usize,
+    ) -> Result<RecordStream, ClientError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, records) = mpsc::channel(RECORD_QUEUE);
+        let (tx, records) = mpsc::channel(queue.max(1));
         // Register before sending: records follow the response immediately.
         *lock(&self.stream) = Some((id, tx));
         let result: ReadResult = self
@@ -359,6 +370,7 @@ mod tests {
                     "transcript": "/t", "writer": true, "future_field": 1
                 }),
                 Some("sync") => serde_json::json!({"durable_seq": 7}),
+                Some("read") => serde_json::json!({"last_seq": 0}),
                 _ => {
                     let error = serde_json::json!({"id": request["id"],
                         "error": {"code": "something_new", "message": "no"}});
@@ -390,6 +402,15 @@ mod tests {
             Err(ClientError::Remote(body)) => assert_eq!(body.code, crate::ErrorCode::Unknown),
             other => panic!("unexpected {:?}", other.map(|_| ())),
         }
+    }
+
+    #[tokio::test]
+    async fn a_stream_holds_the_records_it_was_given_room_for() {
+        let client = connect_to_fake(PROTOCOL_VERSION).await.unwrap();
+        let stream = client.read_with_queue(0, 64).await.unwrap();
+        assert_eq!(stream.records.max_capacity(), 64);
+        let stream = client.read(0).await.unwrap();
+        assert_eq!(stream.records.max_capacity(), RECORD_QUEUE);
     }
 
     #[tokio::test]
