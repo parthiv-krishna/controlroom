@@ -32,6 +32,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use controlroom_credentials::agent_dir::{AgentDirSpec, build_agent_config};
+use controlroom_credentials::credential::{
+    CredentialManifest, KeyStore, OAuthAccount, OAuthSource, StoredKeys, capture_validity_secs,
+};
+use controlroom_credentials::{AbsPath, Name};
 use controlroom_protocol::agentd::{
     AccountUsage, KeyKind, LoginCancelParams, LoginInputParams, LoginStartParams, LoginState,
     LoginStep, LoginWaitParams, ModelProvider, ModelsAccounts, ModelsAddAccountParams,
@@ -41,11 +46,6 @@ use controlroom_protocol::agentd::{
 };
 use controlroom_protocol::session::DeviceRef;
 use controlroom_protocol::{ErrorData, Resource, RpcError, UnixMillis};
-use controlroom_sandbox::agent_dir::{AgentDirSpec, build_agent_config};
-use controlroom_sandbox::credential::{
-    CredentialManifest, KeyStore, OAuthAccount, OAuthSource, StoredKeys, capture_validity_secs,
-};
-use controlroom_sandbox::{AbsPath, Name};
 use serde_json::{Map, Value};
 
 use self::accounts::UsageSource;
@@ -55,7 +55,9 @@ use self::probe::ProbeRequest;
 use self::server::{ServerConfig, signed_in_as};
 use self::store::{Store, Stored, StoredProvider};
 use crate::broker::{Broker, Health, Labels};
-use crate::config::sandbox::{self as sandbox_config, DEFAULT_CACHE_TTL_SECS, SandboxSettings};
+use crate::config::credentials::{
+    self as credentials_config, CredentialSettings, DEFAULT_CACHE_TTL_SECS,
+};
 use crate::dirs::{Dirs, create_private_dir, home};
 use crate::launch::find_program;
 use crate::shell::login_shell;
@@ -109,7 +111,7 @@ struct CachedCatalog {
 
 /// Everything a request looks at, read fresh.
 struct Context {
-    sandbox: SandboxSettings,
+    credential_settings: CredentialSettings,
     server: ServerConfig,
     stored: Stored,
     keys: KeyStore,
@@ -250,7 +252,7 @@ impl Models {
         }
         merge::gateway_route(id, &gateway)
             .map_err(invalid)?
-            .resolve(ctx.sandbox.allow_loopback_upstreams)
+            .resolve()
             .map_err(|e| invalid(e.to_string()))?;
         let mut keys = ctx.keys;
         let mut stored = ctx.stored;
@@ -331,7 +333,7 @@ impl Models {
             return Err(invalid(format!("not signed in to {id}")));
         }
         let (dir, signed_in) = self.login_dir(&ctx, id)?;
-        let helper = self.models_helper(&ctx.sandbox)?;
+        let helper = self.models_helper(&ctx.credential_settings)?;
         helper.logout(&dir, &signed_in).await.map_err(internal)?;
         self.changed(&p.by, id, "signed out");
         self.credential_changed(id);
@@ -501,7 +503,9 @@ impl Models {
         } else {
             create_private_dir(&dir).map_err(internal)?;
         }
-        let mut command = self.models_helper(&ctx.sandbox)?.command("login", &dir);
+        let mut command = self
+            .models_helper(&ctx.credential_settings)?
+            .command("login", &dir);
         command.arg("--provider").arg(&signed_in);
         let generation = self.generation.clone();
         let credentials = self.credentials.clone();
@@ -544,8 +548,8 @@ impl Models {
     // ---------------------------------------------------------------------------------------
 
     fn context(&self) -> Result<Context, RpcError> {
-        let loaded = sandbox_config::load(&self.dirs);
-        let sandbox = loaded
+        let loaded = credentials_config::load(&self.dirs);
+        let credential_settings = loaded
             .value
             .resolve(home().as_ref(), &self.dirs.pi_agent_dir())
             .map_err(internal)?;
@@ -564,12 +568,12 @@ impl Models {
             .map(|source| accounts::usage(source, UnixMillis::now()))
             .unwrap_or_default();
         let mut ctx = Context {
-            server: ServerConfig::load(&sandbox),
+            server: ServerConfig::load(&credential_settings),
             stored,
             keys,
             account_auth,
             usage,
-            sandbox,
+            credential_settings,
             health: BTreeMap::new(),
         };
         ctx.health = self.sign_in_health(&ctx);
@@ -602,7 +606,7 @@ impl Models {
                 ctx.stored.base_of(id).to_owned(),
             ))
         } else {
-            Ok((agent_dir(&ctx.sandbox)?, id.to_owned()))
+            Ok((agent_dir(&ctx.credential_settings)?, id.to_owned()))
         }
     }
 
@@ -642,7 +646,9 @@ impl Models {
     /// added accounts up to date, which the accounts' providers are defined with: when they
     /// changed, the catalog is asked again with them.
     async fn fresh_catalog(&self, ctx: &Context) -> Result<Catalog, String> {
-        let helper = self.models_helper(&ctx.sandbox).map_err(|e| e.message)?;
+        let helper = self
+            .models_helper(&ctx.credential_settings)
+            .map_err(|e| e.message)?;
         let mut bases: Vec<String> = ctx
             .stored
             .providers
@@ -676,12 +682,12 @@ impl Models {
         helper: &Helper,
         definitions: &[String],
     ) -> Result<Catalog, String> {
-        let mut sandbox = ctx.sandbox.clone();
-        merge::apply(&self.dirs, &mut sandbox);
+        let mut credential_settings = ctx.credential_settings.clone();
+        merge::apply(&self.dirs, &mut credential_settings);
         let dir = self.store.catalog_dir();
         let spec = AgentDirSpec {
             oauth_helper: None,
-            ..sandbox.agent_dir
+            ..credential_settings.agent_dir
         };
         build_agent_config(&dir, &spec).map_err(|e| e.to_string())?;
         helper.list(&dir, definitions).await
@@ -704,7 +710,7 @@ impl Models {
 
     /// The credential manifest a session would get, for tests.
     fn manifest(&self, ctx: &Context) -> Result<CredentialManifest, RpcError> {
-        let agent_dir = agent_dir(&ctx.sandbox)?;
+        let agent_dir = agent_dir(&ctx.credential_settings)?;
         let api_key_providers = ctx
             .server
             .declared()
@@ -733,7 +739,7 @@ impl Models {
             agent_dir,
             api_key_providers,
             oauth_providers: ctx.server.signed_in(),
-            oauth_helper: self.oauth_helper(&ctx.sandbox),
+            oauth_helper: self.oauth_helper(&ctx.credential_settings),
             stored_keys: Some(StoredKeys {
                 path: self.store.keys_path(),
                 providers: stored,
@@ -742,11 +748,11 @@ impl Models {
         })
     }
 
-    fn models_helper(&self, sandbox: &SandboxSettings) -> Result<Helper, RpcError> {
+    fn models_helper(&self, credential_settings: &CredentialSettings) -> Result<Helper, RpcError> {
         let mut programs = self.programs.lock().unwrap_or_else(PoisonError::into_inner);
         if programs.models.is_none() {
             programs.models = Some(
-                find_program(&login_shell(), &sandbox.models_helper)
+                find_program(&login_shell(), &credential_settings.models_helper)
                     .map_err(|e| unsupported(format!("the models helper: {e}")))?,
             );
         }
@@ -757,10 +763,10 @@ impl Models {
             .ok_or_else(|| internal("the models helper"))
     }
 
-    fn oauth_helper(&self, sandbox: &SandboxSettings) -> Option<AbsPath> {
+    fn oauth_helper(&self, credential_settings: &CredentialSettings) -> Option<AbsPath> {
         let mut programs = self.programs.lock().unwrap_or_else(PoisonError::into_inner);
         if programs.oauth.is_none() {
-            programs.oauth = find_program(&login_shell(), &sandbox.oauth_helper).ok();
+            programs.oauth = find_program(&login_shell(), &credential_settings.oauth_helper).ok();
         }
         programs.oauth.clone()
     }
@@ -940,8 +946,8 @@ fn probe_target(ctx: &Context, id: &str) -> Result<Option<ProbeRequest>, RpcErro
     }))
 }
 
-fn agent_dir(sandbox: &SandboxSettings) -> Result<AbsPath, RpcError> {
-    sandbox
+fn agent_dir(credential_settings: &CredentialSettings) -> Result<AbsPath, RpcError> {
+    credential_settings
         .agent_dir
         .user_agent_dir
         .clone()

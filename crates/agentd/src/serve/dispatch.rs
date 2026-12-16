@@ -1,11 +1,8 @@
 //! Routes one request (after `hello`) to the runtime or to the agent daemon's own handlers.
 //!
-//! Session, workspace, queue, request, todo, job and settings commands go to the runtime (a
-//! `job.kill` here is the user's). The host bridge (`hostops.*`) is the controller's only;
-//! debug clients get `unsupported`. `agents.list` and `doctor.report` run here on blocking
-//! threads. `models.*` go to Settings › Models ([`crate::models`]). `profiles.report` and
-//! `session.move` are the controller's only, like the host bridge. `sandbox.revoke` (session
-//! grants) answers `unsupported` until grants land.
+//! Session, queue, request, todo and settings commands go to the runtime. `agents.list` and
+//! `doctor.report` run here on blocking threads. `models.*` go to Settings › Models
+//! ([`crate::models`]).
 
 use std::sync::Arc;
 
@@ -47,16 +44,6 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         Ok(call) => call,
         Err(e) => return conn.respond(id, Err(e)).await,
     };
-    let method = call.method();
-    let controller_only =
-        method.starts_with("hostops.") || matches!(method, "profiles.report" | "session.move");
-    if controller_only && !conn.is_controller() {
-        let error = RpcError::new(
-            ErrorData::Unsupported,
-            format!("{method} is for the controller only"),
-        );
-        return conn.respond(id, Err(error)).await;
-    }
     let runtime = &conn.shared.runtime;
     let models = &conn.shared.models;
     let result = match call {
@@ -68,7 +55,6 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
             return feeds::subscribe_sessions(conn, id, p).await;
         }
         AgentdRequest::SessionSubscribe(p) => return feeds::subscribe_session(conn, id, p).await,
-        AgentdRequest::HostOpsSubscribe(_) => return feeds::subscribe_hostops(conn, id).await,
         AgentdRequest::Unsubscribe(p) => {
             if conn.remove_subscription(&p.subscription_id) {
                 ack(Ok(()))
@@ -84,8 +70,6 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         }
 
         AgentdRequest::SessionCreate(p) => json(runtime.create(p).await),
-        AgentdRequest::SessionWorkspaceAdd(p) => json(runtime.workspace_add(p).await),
-        AgentdRequest::SessionWorkspaceRemove(p) => ack(runtime.workspace_remove(p).await),
         AgentdRequest::SessionPrompt(p) => json(runtime.prompt(p).await),
         AgentdRequest::SessionCancel(p) => ack(runtime.cancel(p).await),
         AgentdRequest::SessionClose(p) => ack(runtime.close(p).await),
@@ -98,10 +82,6 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         AgentdRequest::SessionMarkRead(p) => json(runtime.mark_read(p).await),
         AgentdRequest::SessionMarkUnread(p) => json(runtime.mark_unread(p).await),
         AgentdRequest::SessionSetOption(p) => ack(runtime.set_option(p).await),
-        AgentdRequest::SessionSetSandboxLevel(p) => ack(runtime.set_sandbox_level(p).await),
-        AgentdRequest::SessionMove(p) => ack(runtime.move_session(p).await),
-        AgentdRequest::SessionTerminalOpen(p) => json(runtime.terminal_open(p).await),
-        AgentdRequest::SessionTerminalClose(p) => ack(runtime.terminal_close(p).await),
 
         AgentdRequest::QueueSendNow(p) => json(runtime.send_now(p).await),
         AgentdRequest::QueueEdit(p) => ack(runtime.queue_edit(p).await),
@@ -117,29 +97,13 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         AgentdRequest::TodoRemove(p) => ack(runtime.todo_remove(p).await),
         AgentdRequest::TodoReorder(p) => ack(runtime.todo_reorder(p).await),
 
-        AgentdRequest::JobList(p) => json(runtime.job_list(p).await),
-        AgentdRequest::JobLogsMethod(p) => json(runtime.job_logs(p).await),
-        AgentdRequest::JobKill(p) => json(runtime.job_kill(p).await),
-        AgentdRequest::JobFollowMethod(p) => json(runtime.job_follow(p).await),
-        AgentdRequest::JobUnfollow(p) => json(runtime.job_unfollow(p).await),
-
-        AgentdRequest::ProfilesReport(p) => ack(runtime.profiles_report(p.profiles)),
-        AgentdRequest::SandboxRevoke(_) => Err(RpcError::new(
-            ErrorData::Unsupported,
-            format!("{method} is not available in this version"),
-        )),
-
         AgentdRequest::AgentsList(_) => {
             let dirs = conn.shared.dirs.clone();
             json(
                 blocking(move || {
                     let agents = agents_config::load(&dirs).value;
                     Ok(AgentsListResult {
-                        agents: doctor::check_agents(
-                            &login_shell(),
-                            &std::env::var("PATH").unwrap_or_default(),
-                            &agents,
-                        ),
+                        agents: doctor::check_agents(&login_shell(), &agents),
                     })
                 })
                 .await,
@@ -166,16 +130,6 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         AgentdRequest::ModelsAddAccount(p) => json(models.add_account(p).await),
         AgentdRequest::ModelsRenameAccount(p) => json(models.rename_account(p).await),
         AgentdRequest::ModelsAccountsList(_) => json(models.accounts()),
-
-        AgentdRequest::HostOpsRespond(p) => {
-            runtime.hostops_respond(&p.id, p.outcome);
-            ack(Ok(()))
-        }
-        AgentdRequest::HostOpsNotify(p) => {
-            runtime.hostops_notify(p.machine_id, p.notification);
-            ack(Ok(()))
-        }
-        AgentdRequest::HostOpsMachines(p) => ack(runtime.hostops_machines(p.machines)),
     };
     conn.respond(id, result).await;
 }

@@ -1,15 +1,15 @@
 //! `controlroom-agentd credential <session> <provider>`: prints a provider's real credential for
-//! nono's `credential_capture` (spec §11.3).
+//! the injection into the session's requests on the provider's route (spec §11.3).
 //!
 //! It asks the running agent daemon's token broker ([`crate::broker`]), which answers from its
 //! cache at once: no Node, no lock and no refresh on the request path. Only when the agent
 //! daemon can't be reached (e.g. while it restarts) does it produce the credential itself, as
 //! the broker would: the API key, or an OAuth token through the controlroom-pi bundle's helper,
 //! refreshed by pi under the `auth.json` lock after a stale lock is removed, and bounded by
-//! [`FALLBACK_TIMEOUT`], well under nono's capture timeout (60 s in the generated profiles).
+//! [`FALLBACK_TIMEOUT`].
 //!
-//! nono runs this host-side, unsandboxed, and injects stdout into requests on the provider's
-//! credential route. The credential goes to stdout only, without a trailing newline; errors go
+//! Its caller injects stdout into requests on the provider's credential route. The credential
+//! goes to stdout only, without a trailing newline; errors go
 //! to stderr and never contain key or token material.
 
 use std::io::Write;
@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use controlroom_sandbox::credential::{Secret, load_manifest, resolve_credential};
-use controlroom_sandbox::{AbsPath, Name, SessionId, SessionLayout};
+use controlroom_credentials::credential::{Secret, load_manifest, resolve_credential};
+use controlroom_credentials::{AbsPath, Name, SessionId, SessionLayout};
 
 use crate::broker::socket::{self, Request};
 use crate::dirs::credentials_socket;
@@ -33,8 +33,8 @@ pub struct Args {
     /// Agent daemon state directory [default: as for `serve`].
     #[arg(long)]
     state_dir: Option<PathBuf>,
-    /// OAuth tokens must stay valid this long after they are printed (nono caches them for the
-    /// route's TTL); refreshed first otherwise. API keys are unaffected.
+    /// OAuth tokens must stay valid this long after they are printed (the caller caches them
+    /// for the route's TTL); refreshed first otherwise. API keys are unaffected.
     #[arg(long, default_value_t = 600)]
     valid_for_secs: u32,
     /// Session id (ULID).

@@ -1,8 +1,8 @@
 //! The token broker (spec §11.3): the agent daemon holds each OAuth sign-in's access token in
 //! memory and is its only refresher; sessions read the cached token.
 //!
-//! nono's credential capture runs `controlroom-agentd credential <session> <provider>`, which
-//! asks the running agent daemon over [`socket`]. The broker answers from the session's
+//! `controlroom-agentd credential <session> <provider>` asks the running agent daemon over
+//! [`socket`]. The broker answers from the session's
 //! credential manifest:
 //!
 //! - an OAuth sign-in (the default sign-ins in the agent daemon's pi `auth.json`, and each
@@ -29,18 +29,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use controlroom_protocol::UnixMillis;
-use controlroom_protocol::session::CredentialProblem;
-use controlroom_sandbox::credential::{
+use controlroom_credentials::credential::{
     CredentialManifest, CredentialSource, OAuthSource, Secret, credential_source, load_manifest,
     resolve_key,
 };
-use controlroom_sandbox::{AbsPath, Name, SessionId, SessionLayout};
+use controlroom_credentials::{AbsPath, Name, SessionId, SessionLayout};
+use controlroom_protocol::UnixMillis;
+use controlroom_protocol::session::CredentialProblem;
 use serde_json::Value;
 
 use self::account::Account;
 pub use self::account::Health;
-use crate::config::sandbox as sandbox_config;
+use crate::config::credentials as credentials_config;
 use crate::dirs::{Dirs, home};
 use crate::launch::find_program;
 use crate::shell::login_shell;
@@ -175,7 +175,8 @@ impl Broker {
         }
     }
 
-    /// `provider`'s credential for `session` (its credential manifest), as nono captures it.
+    /// `provider`'s credential for `session` (its credential manifest), for
+    /// `controlroom-agentd credential`.
     /// A failure is pinned on the session until the provider's credential is served again.
     pub async fn session_credential(
         &self,
@@ -276,18 +277,18 @@ impl Inner {
     }
 }
 
-/// The OAuth helper of the agent daemon's configuration (`sandbox.toml` `oauth_helper`),
+/// The OAuth helper of the agent daemon's configuration (`credentials.toml` `oauth_helper`),
 /// looked up until found.
 pub fn helper_lookup(dirs: Dirs) -> HelperLookup {
     let found: Mutex<Option<AbsPath>> = Mutex::new(None);
     Arc::new(move || {
         let mut found = lock(&found);
         if found.is_none() {
-            let sandbox = sandbox_config::load(&dirs)
+            let credential_settings = credentials_config::load(&dirs)
                 .value
                 .resolve(home().as_ref(), &dirs.pi_agent_dir())
                 .ok()?;
-            *found = find_program(&login_shell(), &sandbox.oauth_helper).ok();
+            *found = find_program(&login_shell(), &credential_settings.oauth_helper).ok();
         }
         found.clone()
     })
@@ -296,7 +297,7 @@ pub fn helper_lookup(dirs: Dirs) -> HelperLookup {
 /// The sign-ins the agent daemon has: OAuth credentials in its pi `auth.json` and in each added
 /// account's (`<state>/models/accounts/<id>/auth.json`).
 pub fn sign_ins(dirs: &Dirs) -> Vec<OAuthSource> {
-    let agent_dir = sandbox_config::load(dirs)
+    let agent_dir = credentials_config::load(dirs)
         .value
         .resolve(home().as_ref(), &dirs.pi_agent_dir())
         .ok()

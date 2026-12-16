@@ -1,24 +1,24 @@
 //! What the server's configuration (Nix, or files edited by hand) says about model providers:
-//! `sandbox.toml`'s routes and pi's `models.json`, `auth.json` and `settings.json` in the
+//! `credentials.toml`'s routes and pi's `models.json`, `auth.json` and `settings.json` in the
 //! agent daemon's agent dir. Read-only here.
 //!
-//! A provider is **server-declared** when `sandbox.toml` has a route for it, `models.json`
+//! A provider is **server-declared** when `credentials.toml` has a route for it, `models.json`
 //! defines it, or `auth.json` holds an API key for it. Settings › Models doesn't manage
 //! server-declared providers: the server's configuration wins on a name clash. A sign-in
 //! (an OAuth credential in `auth.json`, written by pi) is not configuration: it can be added
 //! and removed from the UI for any provider pi can sign in to.
 
+use controlroom_credentials::AbsPath;
+use controlroom_credentials::route::CredentialRoute;
 use controlroom_protocol::agentd::ModelDefaults;
-use controlroom_sandbox::AbsPath;
-use controlroom_sandbox::spec::CredentialRoute;
 use serde_json::{Map, Value};
 
-use crate::config::sandbox::SandboxSettings;
+use crate::config::credentials::CredentialSettings;
 
 /// The server's provider configuration.
 #[derive(Debug, Clone, Default)]
 pub struct ServerConfig {
-    /// `sandbox.toml`'s routes.
+    /// `credentials.toml`'s routes.
     pub routes: Vec<CredentialRoute>,
     /// The agent dir.
     pub agent_dir: Option<AbsPath>,
@@ -31,10 +31,10 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    /// Reads the files of `sandbox`'s agent dir. Unreadable files count as empty (the session
+    /// Reads the files of `credential_settings`'s agent dir. Unreadable files count as empty (the session
     /// launch reports them).
-    pub fn load(sandbox: &SandboxSettings) -> Self {
-        let agent_dir = sandbox.agent_dir.user_agent_dir.clone();
+    pub fn load(credential_settings: &CredentialSettings) -> Self {
+        let agent_dir = credential_settings.agent_dir.user_agent_dir.clone();
         let read = |name: &str| -> Map<String, Value> {
             let Some(dir) = &agent_dir else {
                 return Map::new();
@@ -51,7 +51,7 @@ impl ServerConfig {
         let settings = read("settings.json");
         let text = |key: &str| settings.get(key).and_then(Value::as_str).map(str::to_owned);
         Self {
-            routes: sandbox.routes.clone(),
+            routes: credential_settings.routes.clone(),
             models,
             auth: read("auth.json"),
             defaults: ModelDefaults {
@@ -71,7 +71,7 @@ impl ServerConfig {
     /// Why `provider` is server-declared, if it is.
     pub fn declares(&self, provider: &str) -> Option<&'static str> {
         if self.route(provider).is_some() {
-            Some("sandbox.toml has a route for it")
+            Some("credentials.toml has a route for it")
         } else if self.models.contains_key(provider) {
             Some("models.json defines it")
         } else if self.auth_type(provider) == Some("api_key") {
@@ -181,7 +181,7 @@ mod tests {
         let c = config(
             json!({
                 "keyed": {"type": "api_key", "key": "k"},
-                "sub": {"type": "oauth", "access": token(json!({"profile": {"email": "alice@example.com"}}))},
+                "sub": {"type": "oauth", "access": token(json!({"user": {"email": "alice@example.com"}}))},
                 "opaque": {"type": "oauth", "access": "sk-ant-oat01-x"}
             }),
             json!({"gw": {"baseUrl": "https://gw.example.com/v1", "apiKey": "!cat key"}}),

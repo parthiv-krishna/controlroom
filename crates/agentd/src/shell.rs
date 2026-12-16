@@ -1,12 +1,23 @@
-//! Running host commands with a timeout, and resolving programs the way agents see them: through
-//! the user's login shell (`$SHELL -lc`), which sets up `PATH` (spec §6.1).
+//! Running server commands with a timeout, and resolving programs the way agents see them:
+//! through the user's login shell (`$SHELL -lc`), which sets up `PATH` (spec §6.1).
 
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use controlroom_sandbox::AbsPath;
-use controlroom_sandbox::launch::shell_quote;
+use controlroom_credentials::AbsPath;
+
+/// Quotes `s` for a POSIX shell (single quotes unless only safe characters).
+pub fn shell_quote(s: &str) -> String {
+    let safe = !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@%+=:,./-_".contains(&b));
+    if safe {
+        s.to_owned()
+    } else {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
+}
 
 /// Login shells can be slow (nvm, asdf, direnv, ...).
 pub const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(20);

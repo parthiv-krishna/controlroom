@@ -1,14 +1,14 @@
 //! The providers Settings › Models offers, with the routes their credentials take.
 //!
 //! Each route was checked against pi 1.2.0's provider implementations (`pi-ai`): the origin pi
-//! talks to, the endpoints it calls, and the header its SDK puts the credential in (nono's
-//! proxy replaces that header's placeholder with the real credential). Models come from pi,
+//! talks to, the endpoints it calls, and the header its SDK puts the credential in (the
+//! injection replaces that header's placeholder with the real credential). Models come from pi,
 //! never from here. Only these presets and explicit custom gateways get routes from the UI, so
-//! the sandbox's network allow-list stays deliberate.
+//! the agents' network allow-list stays deliberate.
 
 use controlroom_protocol::agentd::{AuthHeader, KeyKind};
 
-use crate::config::sandbox::RouteConfig;
+use crate::config::credentials::RouteConfig;
 
 /// Where a credential goes and in which header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub struct RouteSpec {
     pub upstream: &'static str,
     /// `METHOD /path-glob` rules sessions may use the credential for.
     pub allow: &'static [&'static str],
-    /// The header nono puts the credential in.
+    /// The header the credential goes in.
     pub header: &'static str,
     /// Its value template.
     pub format: &'static str,
@@ -30,11 +30,9 @@ impl RouteSpec {
             provider: provider.to_owned(),
             upstream: self.upstream.to_owned(),
             allow: self.allow.iter().map(|r| (*r).to_owned()).collect(),
-            approve: Vec::new(),
             inject_header: Some(self.header.to_owned()),
             credential_format: Some(self.format.to_owned()),
-            cache_ttl_secs: crate::config::sandbox::DEFAULT_CACHE_TTL_SECS,
-            tls_ca: None,
+            cache_ttl_secs: crate::config::credentials::DEFAULT_CACHE_TTL_SECS,
         }
     }
 }
@@ -272,8 +270,8 @@ mod tests {
                 .map(|(route, _)| route)
                 .chain(p.subscription.iter().map(|s| &s.route));
             for route in routes {
-                let resolved = route.route(p.id).resolve(false).unwrap();
-                assert!(!resolved.endpoints.allow.is_empty(), "{}", p.id);
+                let resolved = route.route(p.id).resolve().unwrap();
+                assert!(!resolved.allow.is_empty(), "{}", p.id);
             }
             assert!(p.api_key.is_some() || p.subscription.is_some());
         }

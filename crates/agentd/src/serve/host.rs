@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use controlroom_credentials::SessionLayout;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId};
 use controlroom_runtime::ports::{Host, HostError, RecordStream, SupervisorConn};
-use controlroom_sandbox::SessionLayout;
 use controlroom_supervisor::{Client, ClientError, ErrorCode, LaunchRequest, SpawnSpec};
 use controlroom_transcript::{Reader, Record};
 use futures::future::BoxFuture;
@@ -46,8 +46,9 @@ impl ServerHost {
         }
     }
 
-    fn session_id(id: SessionId) -> Result<controlroom_sandbox::SessionId, HostError> {
-        controlroom_sandbox::SessionId::new(&id.to_string()).map_err(|e| HostError(e.to_string()))
+    fn session_id(id: SessionId) -> Result<controlroom_credentials::SessionId, HostError> {
+        controlroom_credentials::SessionId::new(&id.to_string())
+            .map_err(|e| HostError(e.to_string()))
     }
 }
 
@@ -106,8 +107,7 @@ impl Host for ServerHost {
                 return Err(HostError(format!("invalid file name {name:?}")));
             }
             let id = Self::session_id(session)?;
-            // The agent reads these (history exports), so they go where a sandboxed agent may
-            // read: its HOME. The session dir itself is protected from the sandbox.
+            // The agent reads these (history exports): they go into its HOME.
             let dir = SessionLayout::new(self.dirs.state(), &id)
                 .home()
                 .as_path()
@@ -138,19 +138,6 @@ impl Host for ServerHost {
                 }
             }
             Ok(())
-        })
-    }
-
-    fn proxy_log(&self, session: SessionId) -> BoxFuture<'_, Option<String>> {
-        Box::pin(async move {
-            let id = Self::session_id(session).ok()?;
-            let log = SessionLayout::new(self.dirs.state(), &id).nono_log();
-            tokio::task::spawn_blocking(move || {
-                controlroom_sandbox::proxy::last_warning(log.as_path())
-            })
-            .await
-            .ok()
-            .flatten()
         })
     }
 }

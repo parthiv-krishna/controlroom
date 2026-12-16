@@ -1,5 +1,6 @@
 //! The `models.*` service against a scripted models helper and temporary directories.
 
+use controlroom_credentials::AbsPath;
 use controlroom_protocol::ErrorData;
 use controlroom_protocol::agentd::{
     AuthHeader, Gateway, KeyKind, LoginStartParams, LoginStep, LoginWaitParams, ModelDefaults,
@@ -9,7 +10,6 @@ use controlroom_protocol::agentd::{
 };
 use controlroom_protocol::ids::DeviceId;
 use controlroom_protocol::session::DeviceRef;
-use controlroom_sandbox::AbsPath;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,7 +61,7 @@ printf '}}'
     );
     std::fs::create_dir_all(dirs.config().as_path()).unwrap();
     std::fs::write(
-        dirs.sandbox_toml().as_path(),
+        dirs.credentials_toml().as_path(),
         format!(
             "models_helper = \"{}\"\noauth_helper = \"/nonexistent\"\n[[routes]]\nprovider = \"mock\"\nupstream = \"https://mock.example.com\"\nallow = [\"POST /v1/chat/completions\"]\n",
             helper.display()
@@ -257,16 +257,10 @@ async fn gateways_and_defaults() {
         key: key.map(str::to_owned),
         by: laptop(),
     };
-    // New gateways need a key; loopback isn't allowed here; names are checked.
+    // New gateways need a key; names are checked.
     assert!(
         f.models
             .set_gateway(gateway("https://gw.example.com/v1", None))
-            .await
-            .is_err()
-    );
-    assert!(
-        f.models
-            .set_gateway(gateway("http://127.0.0.1:4000/v1", Some("k")))
             .await
             .is_err()
     );
@@ -321,14 +315,18 @@ async fn gateways_and_defaults() {
     assert_eq!(state.defaults.model.as_deref(), Some("gw-model"));
 
     // A launch gets the gateway's route and models.json entry, the key store and the defaults.
-    let mut sandbox = crate::config::sandbox::load(&f.dirs)
+    let mut credential_settings = crate::config::credentials::load(&f.dirs)
         .value
         .resolve(None, &f.dirs.pi_agent_dir())
         .unwrap();
-    super::merge::apply(&f.dirs, &mut sandbox);
-    let routes: Vec<_> = sandbox.routes.iter().map(|r| r.provider.as_str()).collect();
+    super::merge::apply(&f.dirs, &mut credential_settings);
+    let routes: Vec<_> = credential_settings
+        .routes
+        .iter()
+        .map(|r| r.provider.as_str())
+        .collect();
     assert_eq!(routes, ["mock", "gw"]);
-    let managed = &sandbox.agent_dir.managed;
+    let managed = &credential_settings.agent_dir.managed;
     assert_eq!(managed.key_providers, ["gw"]);
     assert_eq!(managed.settings["defaultModel"], "gw-model");
     assert_eq!(managed.settings["defaultThinkingLevel"], "high");
@@ -728,7 +726,7 @@ async fn an_account_signs_in_with_its_own_dir() {
     let manifest = f.models.manifest(&ctx).unwrap();
     assert_eq!(
         manifest.oauth_accounts["openai-codex-work"],
-        controlroom_sandbox::credential::OAuthAccount {
+        controlroom_credentials::credential::OAuthAccount {
             agent_dir: account_dir.clone(),
             provider: "openai-codex".into()
         }

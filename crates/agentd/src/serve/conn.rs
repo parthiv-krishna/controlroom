@@ -3,8 +3,7 @@
 //! - Every line is parsed on its own ([`Message::parse`]); a bad line fails only its own id.
 //! - `hello` must come first (`hello_required` otherwise): a major version mismatch gets
 //!   `incompatible_version`; a controller is registered under the single-controller rule
-//!   ([`super::controller`]); debug clients may connect alongside, but only the controller
-//!   may carry host requests (`hostops.*`).
+//!   ([`super::controller`]); debug clients may connect alongside.
 //! - After `hello`, each request runs on its own task, at most [`MAX_IN_FLIGHT`] at a time (the
 //!   read loop waits for a slot), so slow work never blocks reading.
 //! - Everything outgoing goes through one bounded queue drained by a writer task; a slow
@@ -13,7 +12,6 @@
 //!   running finish, and their answers are dropped.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use controlroom_protocol::agentd::{ClientRole, HelloParams, HelloResult, methods};
@@ -51,16 +49,9 @@ pub struct Conn {
     out: mpsc::Sender<String>,
     subscriptions: Mutex<HashMap<SubscriptionId, AbortHandle>>,
     close: watch::Sender<bool>,
-    /// The client said hello as the controller.
-    controller: AtomicBool,
 }
 
 impl Conn {
-    /// Whether this is the controller's connection.
-    pub fn is_controller(&self) -> bool {
-        self.controller.load(Ordering::Relaxed)
-    }
-
     /// Queues a line; a closed connection drops it.
     pub async fn send_line(&self, line: String) {
         let _ = self.out.send(line).await;
@@ -119,7 +110,6 @@ pub async fn serve(shared: Arc<Shared>, id: u64, stream: UnixStream) {
         out,
         subscriptions: Mutex::new(HashMap::new()),
         close,
-        controller: AtomicBool::new(false),
     });
     let mut reader = BufReader::new(read);
     let slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
@@ -214,7 +204,6 @@ fn hello(conn: &Conn, request: RpcRequest<Value>) -> Result<Value, RpcError> {
         conn.shared
             .controllers
             .claim(controller_id, conn.id, conn.close.clone())?;
-        conn.controller.store(true, Ordering::Relaxed);
     }
     tracing::info!(
         "connection {}: hello from {:?} ({:?})",

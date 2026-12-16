@@ -21,7 +21,7 @@ fn queue_auto_advances_and_pauses_on_failure() {
     ]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     assert_eq!(client.prompt(&id, "first")["outcome"], "sent");
     env.wait_gate("first");
@@ -62,7 +62,7 @@ fn queue_auto_advances_and_pauses_on_failure() {
 /// The agent reaching the gate doesn't mean the daemon has folded its output yet: tests that
 /// depend on what the daemon saw of the run wait for it with [`wait_preview`].
 fn busy_with_queue(env: &Env, client: &Client) -> (String, String) {
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "first");
     env.wait_gate("hold");

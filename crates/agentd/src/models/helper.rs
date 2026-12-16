@@ -13,8 +13,8 @@
 use std::process::Stdio;
 use std::time::Duration;
 
+use controlroom_credentials::AbsPath;
 use controlroom_protocol::agentd::ModelChoice;
-use controlroom_sandbox::AbsPath;
 use serde::Deserialize;
 use tokio::process::Command;
 

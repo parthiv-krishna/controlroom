@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use controlroom_agentd::ctl::render::Renderer;
-use controlroom_protocol::ids::{DaemonId, ItemId, JobId, RequestId, SessionId, TodoId};
+use controlroom_protocol::ids::{DaemonId, ItemId, RequestId, SessionId, TodoId};
 use controlroom_protocol::session::{
-    Author, ContentPart, Job, JobStatus, OptionStyle, PeerRef, Request, RequestAnswer, RequestKind,
-    RequestOption, RequestState, Response, RunOutcome, SessionState, Todo, TodoStatus,
+    Author, ContentPart, OptionStyle, PeerRef, Request, RequestAnswer, RequestKind, RequestOption,
+    RequestState, Response, RunOutcome, SessionState, Todo, TodoStatus,
 };
 use controlroom_protocol::timeline::{
     Actor, CompactionPhase, CompactionReason, ItemBody, MessageDirection, MessageOutcome,
@@ -105,7 +105,7 @@ fn request(state: RequestState, answer: Option<&str>) -> ItemBody {
     ItemBody::Request {
         request: Request {
             id: RequestId::new("req-1"),
-            kind: RequestKind::Sandbox,
+            kind: RequestKind::Permission,
             blocking: true,
             state,
             title: "Run git push origin main?".into(),
@@ -169,7 +169,6 @@ fn session_ops() -> Vec<TimelineOp> {
                 title: None,
                 model: Some("mock-model".into()),
                 thinking: Some("medium".into()),
-                sandbox: None,
             },
         ),
         item("r1", 2, false, run(RunState::Running, None, None)),
@@ -225,30 +224,6 @@ fn session_ops() -> Vec<TimelineOp> {
             15,
             false,
             request(RequestState::Answered, Some("Allowed once")),
-        ),
-        item(
-            "j1",
-            16,
-            false,
-            ItemBody::Job {
-                job: Job {
-                    id: ULID.parse::<JobId>().unwrap(),
-                    name: "build".into(),
-                    command: "make".into(),
-                    cwd: "/home/alice/project".into(),
-                    machine_id: None,
-                    workspace_id: None,
-                    status: JobStatus::Failed,
-                    exit: Some(2),
-                    signal: None,
-                    started_at: UnixMillis(1),
-                    ended_at: Some(UnixMillis(2)),
-                    timeout_s: None,
-                    log_path: "/home/alice/project/.controlroom/jobs/j1.log".into(),
-                    lines: 10,
-                    follow: None,
-                },
-            },
         ),
         item(
             "sub",

@@ -33,21 +33,14 @@ fn hello_required_and_errors() {
 
     raw.call_err(
         "session.create",
-        json!({"op_id": op(), "workspaces": [
-            {"machine_id": ulid::Ulid::generate().to_string(), "path": env.work()}
-        ]}),
-        "machine_unavailable",
+        json!({"op_id": op(), "parent_id": ulid::Ulid::generate().to_string()}),
+        "unknown_session",
     );
     raw.call_err("session.nope", json!({}), "method_not_found");
     raw.call_err("session.prompt", json!({"id": 3}), "invalid_params");
     raw.call_err(
-        "sandbox.revoke",
-        json!({"op_id": op(), "id": ulid::Ulid::generate().to_string(), "grant_id": ulid::Ulid::generate().to_string()}),
-        "unsupported",
-    );
-    raw.call_err(
-        "job.list",
-        json!({"id": ulid::Ulid::generate().to_string()}),
+        "session.cancel",
+        json!({"op_id": op(), "id": ulid::Ulid::generate().to_string()}),
         "unknown_session",
     );
     raw.call_err(
@@ -68,8 +61,6 @@ fn hello_required_and_errors() {
         (fake["status"].as_str(), fake["driver"].as_str()),
         (Some("ok"), Some("pi"))
     );
-    // Listings are the hosts' (through the controller), not the agent daemon's.
-    raw.call_err("fs.list", json!({"path": "~"}), "method_not_found");
     let settings = raw.call("settings.set", json!({"op_id": op(), "idle_timeout_h": 12}));
     assert_eq!(settings["idle_timeout_h"], 12);
     assert_eq!(raw.call("settings.get", json!({}))["idle_timeout_h"], 12);
@@ -92,24 +83,22 @@ fn one_controller_per_daemon() {
         "controller_conflict",
     );
     assert_eq!(err["data"]["controller_id"], CONTROLLER);
-    // Debug clients connect alongside, but can't carry host requests.
+    // Debug clients connect alongside.
     let debug = env.client();
     debug.call("settings.get", json!({}));
-    debug.call_err("hostops.subscribe", json!({}), "unsupported");
     // The same controller reconnecting replaces the old connection.
     let again = Client::connect(&env.socket());
     again.call("hello", controller(CONTROLLER));
     env.controller().wait_closed();
     again.call("settings.get", json!({}));
-    again.call("hostops.subscribe", json!({}));
 }
 
 #[test]
 fn subscriptions_resume_from_since_seq_and_since_rev() {
     let env = Env::with(texts(&["One.", "Two."]));
     let client = env.client();
-    let machine = client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let feed = client.watch_sessions();
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "first");
     client.wait_session(&id, "the first turn", |s| s["last_outcome"] == "completed");
@@ -120,7 +109,7 @@ fn subscriptions_resume_from_since_seq_and_since_rev() {
         ops.iter()
             .any(|op| op["item"]["content"][0]["text"] == "One.")
     );
-    let rev = client.call("sessions.subscribe", json!({"since_rev": machine["rev"]}));
+    let rev = client.call("sessions.subscribe", json!({"since_rev": feed["rev"]}));
     assert!(
         rev["snapshot"].is_null(),
         "a known rev resumes without a snapshot"
@@ -178,12 +167,7 @@ fn ctl_round_trip() {
         );
         String::from_utf8(out.stdout).unwrap()
     };
-    let workspace = format!(
-        "{}:{}",
-        env.workspaces()[0]["machine_id"].as_str().unwrap(),
-        env.work()
-    );
-    let created = ctl(&["create", "--workspace", &workspace, "--sandbox", "off"]);
+    let created = ctl(&["create", "--name", "from ctl"]);
     let summary: Value = serde_json::from_str(&created).unwrap();
     let id = summary["id"].as_str().unwrap().to_owned();
     let watcher = env.client();
@@ -231,7 +215,7 @@ fn ctl_round_trip() {
 fn unsubscribe_right_after_subscribe_always_finds_it() {
     let env = Env::with(json!({}));
     let client = env.client();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     for _ in 0..200 {
         let feed = client.call("sessions.subscribe", json!({"since_rev": null}));
         client.call(

@@ -6,22 +6,24 @@
 //!
 //! An added account (e.g. `anthropic-work`) is a provider of its own for pi: a `models.json`
 //! entry with its provider's models (pi's definitions, [`Store::definitions`]; a gateway's own),
-//! an API-key stand-in in `auth.json`, and its provider's route under its own id, so nono
-//! injects that account's credential. A signed-in account's stand-in is a synthetic token
+//! an API-key stand-in in `auth.json`, and its provider's route under its own id, so that
+//! account's credential is the one injected. A signed-in account's stand-in is a synthetic token
 //! keeping the claims pi reads (`synthetic_access`), and its token is refreshed in its own
 //! `auth.json` ([`OAuthAccount`]).
 
 use std::collections::BTreeMap;
 
+use controlroom_credentials::agent_dir::{
+    ManagedProviders, PLACEHOLDER, stand_in, synthetic_access,
+};
+use controlroom_credentials::credential::{KeyStore, OAuthAccount, Secret};
 use controlroom_protocol::agentd::{Gateway, KeyKind, ModelDefaults};
-use controlroom_sandbox::agent_dir::{ManagedProviders, PLACEHOLDER, stand_in, synthetic_access};
-use controlroom_sandbox::credential::{KeyStore, OAuthAccount, Secret};
 use serde_json::{Map, Value, json};
 
 use super::presets::{self, PRESETS, Preset};
 use super::server::ServerConfig;
 use super::store::{Definitions, Store, Stored};
-use crate::config::sandbox::{DEFAULT_CACHE_TTL_SECS, RouteConfig, SandboxSettings};
+use crate::config::credentials::{CredentialSettings, DEFAULT_CACHE_TTL_SECS, RouteConfig};
 use crate::dirs::Dirs;
 
 /// What Settings › Models adds to the server's configuration.
@@ -191,10 +193,10 @@ impl Additions {
     }
 }
 
-/// Adds Settings › Models to `sandbox` (resolved `sandbox.toml`) for a launch. A store that
+/// Adds Settings › Models to `credential_settings` (resolved `credentials.toml`) for a launch. A store that
 /// can't be read, or a route that is no longer valid, is skipped with a warning: the server's
 /// own providers keep working.
-pub fn apply(dirs: &Dirs, sandbox: &mut SandboxSettings) {
+pub fn apply(dirs: &Dirs, credential_settings: &mut CredentialSettings) {
     let store = Store::new(dirs.models());
     let (stored, keys) = match (store.load(), store.keys()) {
         (Ok(stored), Ok(keys)) => (stored, keys),
@@ -203,22 +205,22 @@ pub fn apply(dirs: &Dirs, sandbox: &mut SandboxSettings) {
             return;
         }
     };
-    let server = ServerConfig::load(sandbox);
+    let server = ServerConfig::load(credential_settings);
     let additions = additions(&stored, &keys, &store, &server);
     for route in additions.routes {
-        match route.resolve(sandbox.allow_loopback_upstreams) {
-            Ok(route) => sandbox.routes.push(route),
+        match route.resolve() {
+            Ok(route) => credential_settings.routes.push(route),
             Err(e) => tracing::warn!("Settings › Models: {e}"),
         }
     }
     for (provider, claims) in additions.claims {
-        sandbox
+        credential_settings
             .agent_dir
             .oauth_claims
             .entry(provider)
             .or_insert(claims);
     }
-    sandbox.agent_dir.managed = additions.managed;
+    credential_settings.agent_dir.managed = additions.managed;
 }
 
 /// A gateway's base URL split into its origin and path (without a trailing `/`).
@@ -250,11 +252,9 @@ pub fn gateway_route(provider: &str, gateway: &Gateway) -> Result<RouteConfig, S
         provider: provider.to_owned(),
         upstream: origin,
         allow: vec![format!("POST {path}/chat/completions")],
-        approve: Vec::new(),
         inject_header: Some(header.to_owned()),
         credential_format: Some(format.to_owned()),
         cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
-        tls_ca: None,
     })
 }
 
@@ -268,7 +268,7 @@ pub fn gateway_models_entry(gateway: &Gateway) -> Value {
         "models": models,
     });
     // pi's OpenAI SDK always sends `Authorization`; another header gets a placeholder too, so
-    // nono finds it to replace.
+    // the injection finds it to replace.
     if let Some((header, _)) = presets::gateway_header(gateway.auth_header)
         && header != "Authorization"
     {
@@ -281,9 +281,9 @@ pub fn gateway_models_entry(gateway: &Gateway) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use controlroom_credentials::AbsPath;
     use controlroom_protocol::UnixMillis;
     use controlroom_protocol::agentd::{AuthHeader, ModelDefaults, StoredKey};
-    use controlroom_sandbox::AbsPath;
     use serde_json::json;
 
     use super::super::store::StoredProvider;
@@ -399,7 +399,7 @@ mod tests {
             json!({"defaultProvider": "gw", "defaultModel": "m1"})
         );
         for route in a.routes {
-            route.resolve(false).unwrap();
+            route.resolve().unwrap();
         }
     }
 
@@ -427,7 +427,7 @@ mod tests {
                 ["POST /v1/messages".to_owned()].as_slice(),
             )
         );
-        route.resolve(false).unwrap();
+        route.resolve().unwrap();
         assert_eq!(a.managed.key_providers, ["anthropic"]);
         assert_eq!(
             a.managed.stand_ins["anthropic"],
@@ -520,7 +520,7 @@ mod tests {
         keys.insert("gw-team", "gw-team-key");
         // The codex account's own sign-in, with the account claim pi reads.
         let claim = json!({"chatgpt_account_id": "acct-work"});
-        let access = controlroom_sandbox::agent_dir::unsigned_jwt(
+        let access = controlroom_credentials::agent_dir::unsigned_jwt(
             json!({"https://api.openai.com/auth": claim, "email": "alice@example.com"})
                 .as_object()
                 .unwrap(),
@@ -562,7 +562,7 @@ mod tests {
             ])
         );
         for route in &a.routes {
-            route.clone().resolve(false).unwrap();
+            route.clone().resolve().unwrap();
         }
         let m = &a.managed;
         assert_eq!(

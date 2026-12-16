@@ -74,7 +74,7 @@ fn the_extension_drives_todos_a_question_and_auto_continue() {
             .contains(&json!("todos"))
     );
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
 
     // The agent plans two items, ends its turn, and auto-continue starts the next run, in
@@ -161,7 +161,7 @@ fn the_agent_socket_takes_only_its_session_token_and_survives_a_restart() {
     let mut env = Env::with(json!({}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     let socket = agent_socket(&env, &id);
     let token = agent_token(&env, &id);
@@ -218,13 +218,13 @@ fn a_warning_notice_stays_pinned_until_dismissed() {
         agent_tool("call_info", "notify_user", "notify",
             json!({"text": "Checked 3 units", "level": "info"})),
         agent_tool("call_warn", "notify_user", "notify",
-            json!({"text": "devbox has a failed unit", "level": "warning"})),
+            json!({"text": "the backup unit failed", "level": "warning"})),
         say("Told the user."),
     ]});
     let mut env = Env::with(scenario);
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "check the units");
     let s = client.wait_session(&id, "the open notice", |s| {
@@ -233,7 +233,7 @@ fn a_warning_notice_stays_pinned_until_dismissed() {
     assert_eq!(s["attention"], "notice");
     let notice = s["notices"][0].clone();
     assert_eq!(notice["level"], "warning");
-    assert_eq!(notice["text"], "devbox has a failed unit");
+    assert_eq!(notice["text"], "the backup unit failed");
     let notices = |client: &Client| {
         let (result, ops) = client.session_ops(&id, 0);
         client.call(
@@ -271,107 +271,4 @@ fn a_warning_notice_stays_pinned_until_dismissed() {
     let items = notices(&client);
     assert_eq!(items[1]["dismissed"]["by"]["label"], "Phone");
     assert_eq!(env.prompts_sent(&id).len(), prompts, "the agent isn't told");
-}
-
-/// A job's exit reported mid-run is steered into the user's run: its message item names the
-/// job wake and its job, not the user.
-#[test]
-fn a_job_wake_steered_mid_run_names_its_job() {
-    use controlroom_protocol::host::{JobEvent, JobEventKind};
-    use controlroom_protocol::ids::{JobId, RemotePath, Rev, UnixMillis};
-
-    let env = Env::with(json!({"replies": [gated("Working", "hold", " done."), say("Noted.")]}));
-    let client = env.client();
-    client.watch_sessions();
-    let id = client.create(&env.workspaces());
-    let summary = client.wait_idle(&id);
-    let workspace = summary["workspaces"][0]["id"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let mark = client.turn_mark(&id);
-    client.prompt(&id, "build it");
-    env.wait_gate("hold");
-    client.wait_session(&id, "the run", |s| {
-        s["state"] == "working" && s["preview"] == "Working"
-    });
-
-    let job = JobId::generate();
-    let event = |rev: u64, kind: JobEventKind| JobEvent {
-        rev: Rev(rev),
-        at: UnixMillis::now(),
-        job_id: job,
-        kind,
-    };
-    env.controller().job_events(vec![
-        event(
-            1,
-            JobEventKind::Started {
-                session_id: id.parse().unwrap(),
-                workspace_id: workspace,
-                name: "build".into(),
-                command: "make".into(),
-                cwd: RemotePath::new(env.work()),
-                log_path: RemotePath::new(format!("{}/build.log", env.work())),
-                timeout_s: None,
-                follow: None,
-            },
-        ),
-        event(
-            2,
-            JobEventKind::Exit {
-                exit_code: Some(0),
-                signal: None,
-                timed_out: false,
-                lost: None,
-                lines: 3,
-                duration_ms: 1_000,
-            },
-        ),
-    ]);
-    // The wake is in the agent's steering queue (not only written to its stdin), so the run
-    // takes it in before it ends rather than starting a run of its own.
-    wait_until("the steered wake", || {
-        env.lines_out(&id).iter().any(|l| {
-            l["type"] == "queue_update"
-                && l["steering"].as_array().is_some_and(|queued| {
-                    queued
-                        .iter()
-                        .any(|m| m.as_str().is_some_and(|m| m.contains("[controlroom] Job")))
-                })
-        })
-    });
-    env.release("hold");
-    client.wait_turn(&id, mark);
-
-    let (result, ops) = client.session_ops(&id, 0);
-    client.call(
-        "unsubscribe",
-        json!({"subscription_id": result["subscription_id"]}),
-    );
-    let users: Vec<&Value> = ops
-        .iter()
-        .map(|op| &op["item"])
-        .filter(|item| item["kind"] == "message" && item["role"] == "user")
-        .collect();
-    let wake = users
-        .iter()
-        .find(|item| {
-            item["content"][0]["text"]
-                .as_str()
-                .is_some_and(|t| t.contains("[controlroom] Job"))
-        })
-        .expect("the wake's message");
-    assert_eq!(
-        wake["origin"],
-        json!({"kind": "inject", "origin": "job", "label": "job: build (exit 0)",
-               "source": job.to_string()})
-    );
-    let prompt = users
-        .iter()
-        .find(|item| item["content"][0]["text"] == "build it")
-        .expect("the prompt's message");
-    assert_eq!(prompt["origin"], json!({"kind": "user", "device": null}));
-    assert_eq!(triggers(&client, &id), ["user"]);
 }

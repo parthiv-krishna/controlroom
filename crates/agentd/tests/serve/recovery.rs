@@ -33,7 +33,7 @@ fn daemon_killed_mid_turn_loses_nothing() {
     ]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "first");
     env.wait_gate("mid");
@@ -72,7 +72,7 @@ fn a_run_finishing_while_the_daemon_is_down_is_picked_up() {
     ]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "first");
     env.wait_gate("mid");
@@ -100,7 +100,7 @@ fn agent_crash_mid_turn_is_interrupted() {
     ]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "go");
     let s = client.wait_session(&id, "interrupted", |s| s["state"] == "interrupted");
@@ -113,7 +113,7 @@ fn supervisor_killed_mid_turn_is_interrupted() {
     let env = Env::with(json!({"replies": [gated("Working", "hold", ".")]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "go");
     env.wait_gate("hold");
@@ -129,7 +129,7 @@ fn dormant_session_resumes_lazily_on_prompt() {
     let mut env = Env::with(texts(&["First.", "Resumed."]));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "one");
     client.wait_session(&id, "the first turn", |s| s["last_outcome"] == "completed");

@@ -1,27 +1,24 @@
-//! `sessions.subscribe`, `session.subscribe` and `hostops.subscribe` as notification feeds.
+//! `sessions.subscribe` and `session.subscribe` as notification feeds.
 //!
 //! The subscribe result is queued before the feed task starts, so it precedes every
 //! notification of the subscription. A feed that lags behind the runtime's broadcast
 //! resubscribes from the last rev or `head_seq` it sent, so the client sees no gap. If the
-//! sessions rev log no longer reaches back that far, or the host bridge feed lags (its pending
-//! requests can only be resent whole), the feed can't be repaired in place and the connection
-//! is closed; the controller reconnects and resubscribes (disconnecting does nothing else). A detail-only session subscription (`timeline: false`) gets no backlog and
+//! sessions rev log no longer reaches back that far, the feed can't be repaired in place and
+//! the connection is closed; the controller reconnects and resubscribes (disconnecting does
+//! nothing else). A detail-only session subscription (`timeline: false`) gets no backlog and
 //! no timeline ops, only the detail when it changes (and raw frames if it asked for them).
 
 use std::sync::Arc;
 
-use controlroom_protocol::agentd::notifications::{
-    HostOpsRequest, HostOpsWithdraw, SessionEvents, SessionsEvents,
-};
+use controlroom_protocol::agentd::notifications::{SessionEvents, SessionsEvents};
 use controlroom_protocol::agentd::{
-    HostOpsRequestParams, HostOpsSubscribeResult, HostOpsWithdrawParams, SessionEventsParams,
-    SessionSubscribeParams, SessionSubscribeResult, SessionsChange, SessionsEventsParams,
-    SessionsSubscribeParams, SessionsSubscribeResult,
+    SessionEventsParams, SessionSubscribeParams, SessionSubscribeResult, SessionsChange,
+    SessionsEventsParams, SessionsSubscribeParams, SessionsSubscribeResult,
 };
 use controlroom_protocol::ids::{Rev, Seq, SessionId, SubscriptionId};
 use controlroom_protocol::timeline::{RawFrame, TimelineItem, TimelineOp};
 use controlroom_protocol::{RpcError, RpcId, RpcNotification};
-use controlroom_runtime::{BridgeEvent, SessionUpdate};
+use controlroom_runtime::SessionUpdate;
 use tokio::sync::broadcast::{Receiver, error::RecvError, error::TryRecvError};
 
 use super::conn::Conn;
@@ -122,75 +119,6 @@ async fn sessions_feed(
             Err(RecvError::Closed) => return,
         }
     }
-}
-
-/// `hostops.subscribe`: every pending host request, then new ones and withdrawals.
-pub async fn subscribe_hostops(conn: &Arc<Conn>, id: RpcId) {
-    let subscription = conn.shared.runtime.hostops_subscribe();
-    let subscription_id = subscription.subscription_id;
-    let result = HostOpsSubscribeResult {
-        subscription_id,
-        requests: subscription.requests,
-    };
-    let feed = hostops_feed(conn.clone(), subscription_id, subscription.events);
-    start_after_result(conn, id, subscription_id, to_value(&result), feed).await;
-}
-
-async fn hostops_feed(
-    conn: Arc<Conn>,
-    subscription_id: SubscriptionId,
-    mut events: Receiver<BridgeEvent>,
-) {
-    loop {
-        let first = match events.recv().await {
-            Ok(event) => event,
-            Err(RecvError::Lagged(_)) => {
-                tracing::warn!("the host bridge feed lagged; closing the connection");
-                conn.close();
-                return;
-            }
-            Err(RecvError::Closed) => return,
-        };
-        let mut batch = vec![first];
-        while batch.len() < BATCH {
-            match events.try_recv() {
-                Ok(event) => batch.push(event),
-                Err(_) => break,
-            }
-        }
-        let mut requests = Vec::new();
-        for event in batch {
-            match event {
-                BridgeEvent::Request(request) => requests.push(*request),
-                BridgeEvent::Withdraw(id) => {
-                    send_requests(&conn, subscription_id, std::mem::take(&mut requests)).await;
-                    let params = HostOpsWithdrawParams {
-                        subscription_id,
-                        ids: vec![id],
-                    };
-                    conn.send(&RpcNotification::new::<HostOpsWithdraw>(params))
-                        .await;
-                }
-            }
-        }
-        send_requests(&conn, subscription_id, requests).await;
-    }
-}
-
-async fn send_requests(
-    conn: &Conn,
-    subscription_id: SubscriptionId,
-    requests: Vec<controlroom_protocol::agentd::HostOpRequest>,
-) {
-    if requests.is_empty() {
-        return;
-    }
-    let params = HostOpsRequestParams {
-        subscription_id,
-        requests,
-    };
-    conn.send(&RpcNotification::new::<HostOpsRequest>(params))
-        .await;
 }
 
 /// `session.subscribe`.

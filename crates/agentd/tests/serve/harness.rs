@@ -1,10 +1,10 @@
 //! Harness for end-to-end tests: a real `controlroom-agentd serve` in a scratch directory, real
 //! supervisors, `controlroom-fake-agent` (pi RPC) as the agent, and a fake controller (see
-//! [`crate::controller`]) that serves one machine, `devbox`, whose host runs in this process.
+//! [`crate::controller`]).
 //!
 //! **Finding the fake agent.** `CARGO_BIN_EXE_*` only covers this package's binaries, so the
 //! harness looks for `controlroom-fake-agent` next to `controlroom-agentd`: both land in the
-//! same `target/<profile>/` under `cargo test` of the workspace and under crane's `cargoTest`.
+//! same target directory under `cargo test` of the workspace and under crane's `cargoTest`.
 //! `$CONTROLROOM_FAKE_AGENT` overrides the path; if it is missing (`cargo test -p
 //! controlroom-agentd` on a clean tree) the harness builds it once through `$CARGO`.
 //!
@@ -31,15 +31,9 @@ use crate::controller::FakeController;
 pub const BIN: &str = env!("CARGO_BIN_EXE_controlroom-agentd");
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A stand-in `$SHELL`: runs `-lc <command>` with a plain `/bin/sh`, so host profile scripts
-/// can't print into transcripts.
+/// A stand-in `$SHELL`: runs `-lc <command>` with a plain `/bin/sh`, so login scripts can't
+/// print into transcripts.
 const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
-
-/// A stand-in nono (`sandbox.toml` `nono`): pi always runs under nono on the server, and these
-/// tests have none, so it runs the command after `--` unconfined. Its arguments are checked
-/// by `launch`'s unit tests.
-const STAND_IN_NONO: &str =
-    "#!/bin/sh\nwhile [ $# -gt 0 ] && [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n";
 
 /// The fake agent binary; see the module docs.
 pub fn fake_agent() -> &'static Path {
@@ -50,25 +44,17 @@ pub fn fake_agent() -> &'static Path {
         }
         let path = Path::new(BIN).with_file_name("controlroom-fake-agent");
         if !path.exists() {
-            let profile = match Path::new(BIN)
+            let release = Path::new(BIN)
                 .parent()
                 .and_then(Path::file_name)
-                .and_then(|p| p.to_str())
-            {
-                Some("debug") | None => "dev".to_owned(),
-                Some(other) => other.to_owned(),
-            };
+                .is_some_and(|dir| dir == "release");
             let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-            let status = Command::new(cargo)
-                .args([
-                    "build",
-                    "-p",
-                    "controlroom-fake-agent",
-                    "--profile",
-                    &profile,
-                ])
-                .status()
-                .expect("building controlroom-fake-agent");
+            let mut build = Command::new(cargo);
+            build.args(["build", "-p", "controlroom-fake-agent"]);
+            if release {
+                build.arg("--release");
+            }
+            let status = build.status().expect("building controlroom-fake-agent");
             assert!(status.success(), "building controlroom-fake-agent failed");
         }
         assert!(path.exists(), "{} not found", path.display());
@@ -100,8 +86,6 @@ pub struct Env {
     dir: tempfile::TempDir,
     daemon: Option<Child>,
     controller: Option<FakeController>,
-    /// The fake controller's machine (stable across agent daemon restarts).
-    machine: String,
 }
 
 impl Env {
@@ -118,22 +102,12 @@ impl Env {
             .unwrap();
         let shell = dir.path().join("login-shell");
         write_executable(&shell, LOGIN_SHELL);
-        let nono = dir.path().join("nono");
-        write_executable(&nono, STAND_IN_NONO);
-        let config = dir.path().join("state/config");
-        std::fs::create_dir_all(&config).unwrap();
-        std::fs::write(
-            config.join("sandbox.toml"),
-            format!("nono = {:?}\n", nono.display().to_string()),
-        )
-        .unwrap();
-        std::fs::create_dir_all(dir.path().join("work")).unwrap();
+        std::fs::create_dir_all(dir.path().join("state/config")).unwrap();
         std::fs::create_dir_all(dir.path().join("gates")).unwrap();
         Env {
             dir,
             daemon: None,
             controller: None,
-            machine: ulid::Ulid::generate().to_string(),
         }
     }
 
@@ -151,15 +125,6 @@ impl Env {
 
     pub fn state(&self) -> PathBuf {
         self.path().join("state")
-    }
-
-    pub fn work(&self) -> String {
-        self.path().join("work").to_string_lossy().into_owned()
-    }
-
-    /// One workspace, `devbox:<work>`, as `session.create` takes it.
-    pub fn workspaces(&self) -> Value {
-        json!([{"machine_id": self.machine, "path": self.work()}])
     }
 
     pub fn socket(&self) -> PathBuf {
@@ -197,8 +162,7 @@ impl Env {
         .unwrap();
     }
 
-    /// `controlroom-agentd` with this environment. The fake agent's directory is on its `PATH`, as
-    /// agents must be for nono (`doctor` reports agents elsewhere as missing).
+    /// `controlroom-agentd` with this environment. The fake agent's directory is on its `PATH`.
     pub fn command(&self) -> Command {
         self.command_of(Path::new(BIN))
     }
@@ -249,7 +213,7 @@ impl Env {
         self.daemon = Some(child);
         let socket = self.socket();
         wait_until("the daemon socket", || UnixStream::connect(&socket).is_ok());
-        self.controller = Some(FakeController::connect(&socket, &self.machine, self.path()));
+        self.controller = Some(FakeController::connect(&socket));
     }
 
     /// SIGKILLs the daemon (supervisors and agents keep running).
@@ -300,17 +264,6 @@ impl Env {
             .into_iter()
             .filter_map(|r| match r.body {
                 Body::In(line) => serde_json::from_str(&line.raw).ok(),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The JSON lines the agent wrote, in order.
-    pub fn lines_out(&self, session: &str) -> Vec<Value> {
-        self.records(session)
-            .into_iter()
-            .filter_map(|r| match r.body {
-                Body::Out(line) => serde_json::from_str(&line.raw).ok(),
                 _ => None,
             })
             .collect()
@@ -593,22 +546,6 @@ impl Client {
         })
     }
 
-    /// Waits (without a deadline) for a notification matching `pred`, taking it out of the
-    /// log; `None` once the connection is closed.
-    pub fn next_notification(&self, pred: impl Fn(&Value) -> bool) -> Option<Value> {
-        let (_, cond) = &*self.inbox;
-        let mut inbox = self.lock();
-        loop {
-            if let Some(index) = inbox.notifications.iter().position(&pred) {
-                return Some(inbox.notifications.remove(index));
-            }
-            if inbox.closed {
-                return None;
-            }
-            inbox = cond.wait(inbox).unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
     /// Waits until the daemon closes the connection.
     pub fn wait_closed(&self) {
         self.wait("the connection to close", |inbox| {
@@ -616,12 +553,9 @@ impl Client {
         });
     }
 
-    /// Creates a session (sandbox off) on `workspaces` ([`Env::workspaces`]); returns its id.
-    pub fn create(&self, workspaces: &Value) -> String {
-        let result = self.call(
-            "session.create",
-            json!({"op_id": op(), "workspaces": workspaces, "sandbox_level": "off"}),
-        );
+    /// Creates a session; returns its id.
+    pub fn create(&self) -> String {
+        let result = self.call("session.create", json!({"op_id": op()}));
         result["session"]["id"].as_str().unwrap().to_owned()
     }
 

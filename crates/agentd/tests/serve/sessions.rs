@@ -10,7 +10,7 @@ fn create_prompt_reply_idle() {
     let env = Env::with(texts(&["Hello there."]));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     assert_eq!(client.prompt(&id, "hi")["outcome"], "sent");
     let summary = client.wait_session(&id, "idle after the reply", |s| {
@@ -47,8 +47,7 @@ fn create_with_a_first_prompt_and_a_detail_only_subscription() {
     let env = Env::with(texts(&["Started on it."]));
     let client = env.client();
     client.watch_sessions();
-    let create = json!({"op_id": op(), "workspaces": env.workspaces(), "sandbox_level": "off",
-                        "prompt": {"content": text("fix the flaky test")}});
+    let create = json!({"op_id": op(), "prompt": {"content": text("fix the flaky test")}});
     let created = client.call("session.create", create.clone());
     assert_eq!(created["prompt"]["outcome"], "queued");
     assert_eq!(created["session"]["queue"]["len"], 1);
@@ -88,8 +87,7 @@ fn op_id_replay_applies_once() {
     let env = Env::with(json!({}));
     let client = env.client();
     client.watch_sessions();
-    let create =
-        json!({"op_id": "create-1", "workspaces": env.workspaces(), "sandbox_level": "off"});
+    let create = json!({"op_id": "create-1"});
     let first = client.call("session.create", create.clone());
     let again = client.call("session.create", create);
     assert_eq!(first["session"]["id"], again["session"]["id"]);
@@ -132,7 +130,7 @@ fn set_option_model_and_thinking_including_during_a_turn() {
     let env = Env::with(json!({"replies": [gated("Working", "busy", " done.")]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     // Choices arrive with the state refresh after start (only the value before that).
     client.wait_session(&id, "options", |s| {
         s["state"] == "idle"
@@ -188,7 +186,7 @@ fn context_usage_is_on_the_summary() {
     ]}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "count");
     let summary = client.wait_session(&id, "context usage", |s| {
@@ -202,7 +200,7 @@ fn start_fresh_with_history() {
     let env = Env::with(texts(&["Remember 42.", "Fresh start."]));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     client.prompt(&id, "remember");
     client.wait_session(&id, "the first turn", |s| s["last_outcome"] == "completed");
@@ -212,7 +210,7 @@ fn start_fresh_with_history() {
         json!({"op_id": op(), "id": id, "include_history": true}),
     );
     let path = result["history_path"].as_str().unwrap().to_owned();
-    // In the session's sandboxed HOME, which a strict sandbox lets the agent read.
+    // In the session's HOME.
     assert!(
         path.ends_with(&format!("/sessions/{id}/home/history-1.md")),
         "{path}"
@@ -258,7 +256,7 @@ fn close_reopen_delete() {
     let env = Env::with(json!({}));
     let client = env.client();
     client.watch_sessions();
-    let id = client.create(&env.workspaces());
+    let id = client.create();
     client.wait_idle(&id);
     let (supervisor, _) = env.supervisor_pids(&id);
 

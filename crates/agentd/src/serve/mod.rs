@@ -5,17 +5,13 @@
 //! while [`Runtime::recover`] re-folds transcripts and reattaches supervisors concurrently;
 //! commands wait for it.
 //!
-//! Running: one task per connection ([`conn`]), `tick()` once a second, leaked `/tmp/nono-*`
-//! directories and dead nono sessions' state cleaned once at start. Agents launched before an
-//! upgrade recorded no maximum age; the runtime replaces those older than nono's default CA
-//! lifetime allows at their next safe point (see `controlroom_sandbox::proxy`). SIGTERM or SIGINT stop accepting, drop every supervisor
-//! connection and exit 0; agents keep running under their supervisors (systemd's
-//! `KillMode=process`). SIGHUP is ignored.
+//! Running: one task per connection ([`conn`]), `tick()` once a second. SIGTERM or SIGINT stop
+//! accepting, drop every supervisor connection and exit 0; agents keep running under their
+//! supervisors (systemd's `KillMode=process`). SIGHUP is ignored.
 //!
 //! - [`host`], [`agents`]: the runtime's ports on the server;
 //! - [`agent`]: the per-session agent sockets @controlroom/pi talks to;
-//! - [`conn`], [`controller`], [`dispatch`], [`feeds`]: the agent daemon API, including the
-//!   host bridge the controller carries.
+//! - [`conn`], [`controller`], [`dispatch`], [`feeds`]: the agent daemon API.
 
 mod agent;
 mod agents;
@@ -34,17 +30,11 @@ use anyhow::Context;
 use controlroom_protocol::Capability;
 use controlroom_runtime::ports::SystemClock;
 use controlroom_runtime::{Runtime, RuntimeConfig};
-use controlroom_sandbox::AbsPath;
-use controlroom_sandbox::proxy::{NONO_DEFAULT_CA_VALIDITY, max_agent_age};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::broker::{self, Broker, BrokerConfig, Timing};
-use crate::config::sandbox as sandbox_config;
 use crate::dirs::{Dirs, Overrides};
 use crate::instance;
-
-/// Leaked nono temp dirs older than this are removed at start.
-const NONO_TMP_MIN_AGE: Duration = Duration::from_secs(3600);
 
 /// Where the agent daemon keeps its files: the options of `serve` and of every subcommand
 /// that finds a running daemon's files.
@@ -123,20 +113,12 @@ fn serve(dirs: Dirs) -> anyhow::Result<()> {
 
 async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result<()> {
     let exe = std::env::current_exe().context("resolving the controlroom-agentd path")?;
-    let agentd = AbsPath::from_path(&exe).context("the controlroom-agentd path")?;
     let sockets = agent::AgentSockets::new(dirs.clone(), tokio::runtime::Handle::current());
     let runtime = Runtime::open(RuntimeConfig {
         db_path: dirs.database().as_path().to_owned(),
         host: Arc::new(host::ServerHost::new(dirs.clone(), exe, sockets.clone())),
-        agents: Arc::new(agents::ServerAgents::new(
-            dirs.clone(),
-            agentd,
-            sockets.clone(),
-        )),
+        agents: Arc::new(agents::ServerAgents::new(dirs.clone(), sockets.clone())),
         clock: Arc::new(SystemClock),
-        // Agents launched by agent daemons before the launch recorded a maximum age run under
-        // profiles without a CA lifetime: nono's default applies.
-        default_max_age: Some(max_agent_age(NONO_DEFAULT_CA_VALIDITY)),
     })?;
     // Agents that outlived the previous daemon reconnect to their sockets.
     let open = runtime
@@ -157,13 +139,6 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
         dirs.socket()
     );
 
-    tokio::task::spawn_blocking({
-        let dirs = dirs.clone();
-        move || {
-            clean_nono_tmp(&dirs);
-            clean_nono_sessions(&dirs);
-        }
-    });
     tokio::spawn({
         let runtime = runtime.clone();
         async move {
@@ -200,11 +175,7 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
                     }
                 }
             })),
-        capabilities: vec![
-            Capability::TODOS,
-            Capability::JOBS,
-            Capability::SANDBOX_APPROVALS,
-        ],
+        capabilities: vec![Capability::TODOS],
     });
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -231,7 +202,7 @@ async fn serve_async(dirs: Dirs, instance: instance::Instance) -> anyhow::Result
 }
 
 /// The token broker: it loads every sign-in (refreshing those near expiry at once) and serves
-/// nono's credential captures on its socket while the agent daemon runs.
+/// `controlroom-agentd credential` on its socket while the agent daemon runs.
 fn start_broker(dirs: &Dirs, runtime: &Runtime) -> anyhow::Result<Broker> {
     let runtime = runtime.clone();
     let broker = Broker::new(BrokerConfig {
@@ -263,31 +234,4 @@ fn init_logging() {
         .with_writer(std::io::stderr)
         .with_ansi(false)
         .try_init();
-}
-
-/// Removes the TLS-interception dirs and session records killed nonos left in nono's session
-/// registry (spec §11.5).
-fn clean_nono_sessions(dirs: &Dirs) {
-    let nono = controlroom_sandbox::launch::NonoDirs::under(dirs.state());
-    let sessions = nono.state.join("nono/sessions");
-    let removed = controlroom_sandbox::tempdirs::clean_dead_nono_sessions(
-        sessions.as_path(),
-        NONO_TMP_MIN_AGE,
-    );
-    if !removed.is_empty() {
-        tracing::info!("removed {} entries of dead nono sessions", removed.len());
-    }
-}
-
-/// Removes `nono-*` dirs a crashed nono left in its TMPDIR (spec §11.5).
-fn clean_nono_tmp(dirs: &Dirs) {
-    let config = sandbox_config::load(dirs).value;
-    let Ok(tmp) = crate::dirs::expand_home(&config.nono_tmp, crate::dirs::home().as_ref()) else {
-        return;
-    };
-    let removed =
-        controlroom_sandbox::tempdirs::clean_leaked_nono_dirs(tmp.as_path(), NONO_TMP_MIN_AGE);
-    if !removed.is_empty() {
-        tracing::info!("removed {} leaked nono temp dirs", removed.len());
-    }
 }

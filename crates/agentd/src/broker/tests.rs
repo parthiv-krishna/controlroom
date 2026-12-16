@@ -5,10 +5,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use controlroom_credentials::credential::{
+    CredentialManifest, OAuthAccount, OAuthSource, StoredKeys,
+};
+use controlroom_credentials::{AbsPath, Name, SessionId, SessionLayout};
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::session::CredentialProblem;
-use controlroom_sandbox::credential::{CredentialManifest, OAuthAccount, OAuthSource, StoredKeys};
-use controlroom_sandbox::{AbsPath, Name, SessionId, SessionLayout};
 use serde_json::json;
 
 use super::{Broker, BrokerConfig, Health, Timing};
@@ -288,7 +290,7 @@ async fn captures_are_served_from_memory() {
 
 /// The incident: the token is inside the 600 s a capture asks for, and `auth.json.lock` was
 /// left behind by a helper killed mid-refresh. The old path ran the helper per capture, which
-/// waited for pi's lock (30 s) until nono gave up. The broker removes the stale lock, refreshes
+/// waited for pi's lock (30 s) until the caller gave up. The broker removes the stale lock, refreshes
 /// once, and serves the new token.
 #[tokio::test]
 async fn a_stale_lock_and_a_token_inside_the_window_are_served() {
@@ -392,7 +394,7 @@ async fn a_token_that_outlives_the_cache_is_served_while_the_refresh_fails() {
         lead: Duration::from_secs(60),
         ..timing()
     });
-    // Valid for 7 minutes: less than the 600 s asked for, more than nono's 300 s cache.
+    // Valid for 7 minutes: less than the 600 s asked for, more than the route's 300 s cache.
     let source = w.sign_in("agent", "openai-codex", "still-good", 7 * MINUTE);
     std::fs::write(source.agent_dir.join("fail").as_path(), "").unwrap();
     w.session("openai-codex", &source);

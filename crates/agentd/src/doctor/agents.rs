@@ -1,25 +1,23 @@
 //! Agent dependencies: whether each `agents.toml` command resolves through the login shell to a
-//! program in one of the agent daemon's `PATH` directories (the `PATH` nono gets). A missing
-//! program marks that agent unavailable, with the reason and the fix.
+//! program. A missing program marks that agent unavailable, with the reason.
 
 use std::path::Path;
 
+use controlroom_credentials::AbsPath;
 use controlroom_protocol::agentd::{AgentInfo, AgentStatus};
-use controlroom_sandbox::AbsPath;
 
 use crate::config::agents::Agents;
 use crate::shell::{command_program, resolve_program};
 
-/// Checks every configured agent, in parallel (login shells can be slow). `path_var` is the
-/// `PATH` sandboxed launches get (the agent daemon's own).
-pub fn check_agents(shell: &AbsPath, path_var: &str, agents: &Agents) -> Vec<AgentInfo> {
+/// Checks every configured agent, in parallel (login shells can be slow).
+pub fn check_agents(shell: &AbsPath, agents: &Agents) -> Vec<AgentInfo> {
     std::thread::scope(|scope| {
         let checks: Vec<_> = agents
             .0
             .iter()
             .map(|(name, entry)| {
                 scope.spawn(move || {
-                    let (status, path, detail) = resolve(shell, path_var, &entry.command);
+                    let (status, path, detail) = resolve(shell, &entry.command);
                     AgentInfo {
                         agent: name.clone(),
                         driver: entry.driver,
@@ -38,11 +36,7 @@ pub fn check_agents(shell: &AbsPath, path_var: &str, agents: &Agents) -> Vec<Age
     })
 }
 
-fn resolve(
-    shell: &AbsPath,
-    path_var: &str,
-    command: &str,
-) -> (AgentStatus, Option<String>, String) {
+fn resolve(shell: &AbsPath, command: &str) -> (AgentStatus, Option<String>, String) {
     let Some(program) = command_program(command) else {
         return (AgentStatus::Missing, None, "empty command".into());
     };
@@ -57,70 +51,27 @@ fn resolve(
         }
         Err(e) => return (AgentStatus::Unknown, None, e.describe(shell.as_str())),
     };
-    match on_path(Path::new(&path), path_var) {
-        PathCheck::InDir(dir) => (
-            AgentStatus::Ok,
-            Some(path.clone()),
-            format!("found at {path} (PATH directory {dir})"),
-        ),
-        PathCheck::NotAProgram => (
+    if !Path::new(&path).is_absolute() {
+        return (
             AgentStatus::Missing,
             None,
             format!(
                 "`{program}` is a shell alias, function or builtin ({path}); \
-                 set `command` in agents.toml to a program on PATH"
+                 set `command` in agents.toml to a program"
             ),
-        ),
-        PathCheck::Outside => {
-            let name = Path::new(&path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            (
-                AgentStatus::Missing,
-                Some(path.clone()),
-                format!(
-                    "{path} is not in a PATH directory of controlroom-agentd, and sessions (pi runs \
-                     under nono) can only start programs from PATH directories; install it into a \
-                     profile on PATH (e.g. home.packages) and set `command = \"{name} …\"` in \
-                     agents.toml"
-                ),
-            )
-        }
+        );
     }
-}
-
-/// Where a resolved program stands relative to `PATH`.
-#[derive(Debug, PartialEq, Eq)]
-enum PathCheck {
-    /// The same file is reachable through this `PATH` directory.
-    InDir(String),
-    /// Not a path at all (alias, function, builtin).
-    NotAProgram,
-    /// A file, but in no `PATH` directory.
-    Outside,
-}
-
-/// Whether `program` (as printed by `command -v`) is, file for file, an entry of a `path_var`
-/// directory. nono compares canonical files, so symlinked profile entries count.
-fn on_path(program: &Path, path_var: &str) -> PathCheck {
-    let (Some(name), true) = (program.file_name(), program.is_absolute()) else {
-        return PathCheck::NotAProgram;
-    };
-    let Ok(real) = std::fs::canonicalize(program) else {
-        return PathCheck::Outside;
-    };
-    path_var
-        .split(':')
-        .filter(|dir| dir.starts_with('/'))
-        .find(|dir| std::fs::canonicalize(Path::new(dir).join(name)).is_ok_and(|p| p == real))
-        .map_or(PathCheck::Outside, |dir| PathCheck::InDir(dir.to_owned()))
+    (
+        AgentStatus::Ok,
+        Some(path.clone()),
+        format!("found at {path}"),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::PermissionsExt;
 
     use controlroom_protocol::session::DriverKind;
 
@@ -134,38 +85,10 @@ mod tests {
     }
 
     #[test]
-    fn programs_must_be_in_a_path_directory() {
+    fn resolves_through_the_login_shell() {
         let t = tempfile::tempdir().unwrap();
-        let store = t.path().join("store/aaaa-pi/bin/pi");
-        executable(&store);
-        let profile = t.path().join("profile/bin");
-        std::fs::create_dir_all(&profile).unwrap();
-        symlink(&store, profile.join("pi")).unwrap();
-        let path_var = format!("relative:{}", profile.display());
-
-        // Through a profile link, or by the store path the link points to: the same file.
-        assert_eq!(
-            on_path(&profile.join("pi"), &path_var),
-            PathCheck::InDir(profile.display().to_string())
-        );
-        assert_eq!(
-            on_path(&store, &path_var),
-            PathCheck::InDir(profile.display().to_string())
-        );
-        // A different copy elsewhere is not on PATH.
-        let other = t.path().join("elsewhere/pi");
-        executable(&other);
-        assert_eq!(on_path(&other, &path_var), PathCheck::Outside);
-        assert_eq!(on_path(Path::new("pi"), &path_var), PathCheck::NotAProgram);
-    }
-
-    #[test]
-    fn resolves_through_the_shell_and_checks_path() {
-        let t = tempfile::tempdir().unwrap();
-        let bin = t.path().join("bin");
-        executable(&bin.join("agent"));
-        let outside = t.path().join("outside/agent");
-        executable(&outside);
+        let agent = t.path().join("bin/agent");
+        executable(&agent);
         let entry = |command: String| AgentEntry {
             command,
             driver: DriverKind::Pi,
@@ -173,11 +96,7 @@ mod tests {
         let agents = Agents(BTreeMap::from([
             (
                 "found".to_owned(),
-                entry(format!("{}/agent --mode rpc", bin.display())),
-            ),
-            (
-                "outside".to_owned(),
-                entry(format!("{} --mode rpc", outside.display())),
+                entry(format!("{} --mode rpc", agent.display())),
             ),
             ("builtin".to_owned(), entry("true".into())),
             (
@@ -186,23 +105,10 @@ mod tests {
             ),
             ("empty".to_owned(), entry("  ".into())),
         ]));
-        let path_var = bin.display().to_string();
-        let infos = check_agents(&AbsPath::new("/bin/sh").unwrap(), &path_var, &agents);
+        let infos = check_agents(&AbsPath::new("/bin/sh").unwrap(), &agents);
         let by_name = |n: &str| infos.iter().find(|i| i.agent == n).unwrap();
         assert_eq!(by_name("found").status, AgentStatus::Ok);
         assert!(by_name("found").path.is_some());
-        let outside = by_name("outside");
-        assert_eq!(outside.status, AgentStatus::Missing);
-        assert!(
-            outside.detail.contains("not in a PATH directory"),
-            "{}",
-            outside.detail
-        );
-        assert!(
-            outside.detail.contains("command = \"agent …\""),
-            "{}",
-            outside.detail
-        );
         assert_eq!(by_name("builtin").status, AgentStatus::Missing);
         assert!(
             by_name("builtin")

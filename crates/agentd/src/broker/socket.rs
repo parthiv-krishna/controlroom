@@ -1,5 +1,5 @@
-//! The token broker's socket, `<state>/run/credentials.sock` (0600, under the state dir no
-//! sandbox can reach): one JSON request line, one JSON answer line, then the connection
+//! The token broker's socket, `<state>/run/credentials.sock` (0600, under the agent daemon's
+//! state dir): one JSON request line, one JSON answer line, then the connection
 //! closes. Only processes of the agent daemon's own user are answered.
 //!
 //! [`ask`] is `controlroom-agentd credential`'s side: it tells an agent daemon that can't be
@@ -11,8 +11,8 @@ use std::os::unix::net::UnixStream as StdStream;
 use std::sync::Arc;
 use std::time::Duration;
 
-use controlroom_sandbox::credential::Secret;
-use controlroom_sandbox::{AbsPath, Name, SessionId};
+use controlroom_credentials::credential::Secret;
+use controlroom_credentials::{AbsPath, Name, SessionId};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};

@@ -1,6 +1,6 @@
 //! `controlroom-agentd login <provider>`: a one-time sign-in to an OAuth subscription on the
 //! server from a terminal (design §9); Settings › Models does the same from the UI. It runs the
-//! session agent's pi interactively on the agent daemon's own agent dir (`sandbox.toml`'s
+//! session agent's pi interactively on the agent daemon's own agent dir (`credentials.toml`'s
 //! `pi_agent_dir`, by default `<state>/agent`; `PI_CODING_AGENT_DIR`), where the user signs in with pi's
 //! `/login <provider>`; pi stores the credential in that dir's `auth.json`. Afterwards it
 //! checks that an OAuth credential for the provider is there. From then on the agent daemon is
@@ -16,7 +16,7 @@ use anyhow::{Context, bail};
 use serde_json::Value;
 
 use crate::config::agents::{self as agents_config, SESSION_AGENT};
-use crate::config::sandbox as sandbox_config;
+use crate::config::credentials as credentials_config;
 use crate::dirs::{Dirs, create_private_dir, home};
 use crate::serve::Location;
 use crate::shell::login_shell;
@@ -48,11 +48,11 @@ pub fn run(args: Args) -> ExitCode {
 }
 
 fn login(dirs: &Dirs, provider: &str) -> anyhow::Result<()> {
-    let sandbox = sandbox_config::load(dirs);
-    if let Some(e) = &sandbox.error {
+    let credential_settings = credentials_config::load(dirs);
+    if let Some(e) = &credential_settings.error {
         bail!("{e}");
     }
-    let agent_dir = sandbox
+    let agent_dir = credential_settings
         .value
         .resolve(home().as_ref(), &dirs.pi_agent_dir())?
         .agent_dir

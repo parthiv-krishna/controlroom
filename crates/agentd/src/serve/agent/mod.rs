@@ -1,17 +1,14 @@
 //! The agent sockets (spec §9, `docs/protocol.md` §9): one unix socket per session,
 //! `run/<id>.agent.sock`, served for `@controlroom/pi` running inside that session's agent.
 //!
-//! - **Isolation.** A session's sandbox profile grants only its own socket, and a socket
-//!   serves only its own session: the agent can't name another session anywhere in the API.
+//! - **Isolation.** A socket serves only its own session: the agent can't name another
+//!   session anywhere in the API.
 //! - **Authentication.** `hello` carries the launch's token (`CONTROLROOM_AGENT_TOKEN`, from
 //!   the env file), compared in constant time against `sessions/<id>/agent.token`. A token
 //!   rotates with every launch, so an older launch's agent can't come back.
 //! - **Lifetime.** A socket is bound before its agent starts (from the launch) and again for
 //!   every open session when the daemon starts, so agents that outlive the daemon reconnect.
 //!   Deleting the session stops its listener and removes the socket.
-//! - **Remote tools.** The connection advertises `remote_tools` and pushes `session.info` after
-//!   `hello` and on every change, plus `host.output` and `host.waiting_input` while the
-//!   session's `bash` calls run.
 
 mod conn;
 

@@ -21,16 +21,16 @@ enum Command {
     Login(login::Args),
     /// Debug client: talk to the agent daemon, render a session's timeline.
     Ctl(ctl::Args),
-    /// Check the server: sandbox, agents, configuration.
+    /// Check the server: agents, configuration.
     Doctor(doctor::Args),
-    /// Print a provider's credential for nono's credential capture.
+    /// Print a provider's credential for a session (served by the token broker).
     Credential(credential::Args),
     /// Run one detached supervisor (an agent and its transcript).
     Supervise(supervise::Args),
 }
 
 fn main() -> ExitCode {
-    // `NONO_*` flags and provider keys never reach what the daemon starts.
+    // Provider keys never reach what the daemon starts.
     environment::strip_inherited();
     match Cli::parse().command {
         Command::Serve(args) => serve::run(args),

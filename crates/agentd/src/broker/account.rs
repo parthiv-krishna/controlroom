@@ -10,17 +10,17 @@
 //! - **Single flight:** a request needing a fresher token than the cache has starts a refresh,
 //!   or joins the one running, and waits for it at most [`Timing::request_wait`]. Requests
 //!   during a backoff fail at once with the last failure: they never start more refreshes.
-//!   While refreshes fail, a token that still outlives nono's cache is served without the
-//!   margin a capture asks for on top.
+//!   While refreshes fail, a token that still outlives the route's cache is served without the
+//!   margin a request asks for on top.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use controlroom_protocol::UnixMillis;
-use controlroom_sandbox::credential::{
+use controlroom_credentials::credential::{
     CredentialError, OAuthSource, Secret, StoredToken, TOKEN_VALIDITY_MARGIN_SECS,
     read_stored_token, refresh_oauth_token,
 };
+use controlroom_protocol::UnixMillis;
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 
@@ -96,9 +96,9 @@ impl Account {
         }
     }
 
-    /// A token valid for at least `valid_for_secs` (nono's cache time plus
+    /// A token valid for at least `valid_for_secs` (the route's cache time plus
     /// [`TOKEN_VALIDITY_MARGIN_SECS`]), refreshed first if needed (see the module docs). While
-    /// the refresh fails, a token that still outlives nono's cache is served without the
+    /// the refresh fails, a token that still outlives the route's cache is served without the
     /// margin. Errors never contain token material.
     pub(super) async fn token(self: &Arc<Self>, valid_for_secs: u32) -> Result<Secret, String> {
         self.reload();
@@ -164,7 +164,7 @@ impl Account {
         let before = self.lock().token.as_ref().map(|t| t.expires_ms);
         let result = match (self.helper)() {
             None => Err(
-                "no OAuth helper: the controlroom-pi bundle's controlroom-pi-oauth (sandbox.toml \
+                "no OAuth helper: the controlroom-pi bundle's controlroom-pi-oauth (credentials.toml \
                  `oauth_helper`)"
                     .to_owned(),
             ),

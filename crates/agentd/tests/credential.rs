@@ -4,12 +4,12 @@
 
 use std::process::Command;
 
-use controlroom_sandbox::agent_dir::{AgentDirSpec, build_session_dirs};
-use controlroom_sandbox::{AbsPath, SessionId, SessionLayout};
+use controlroom_credentials::agent_dir::{AgentDirSpec, build_session_dirs};
+use controlroom_credentials::{AbsPath, SessionId, SessionLayout};
 
 const SESSION: &str = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
 
-fn controlroomd(state: &AbsPath, args: &[&str]) -> std::process::Output {
+fn credential_command(state: &AbsPath, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_controlroom-agentd"))
         .args(["credential", "--state-dir", state.as_str()])
         .args(args)
@@ -63,7 +63,7 @@ fn session(root: &AbsPath, helper: Option<&str>) -> AbsPath {
 }
 
 fn assert_fails_closed(state: &AbsPath, args: &[&str]) {
-    let out = controlroomd(state, args);
+    let out = credential_command(state, args);
     assert!(!out.status.success(), "{args:?}");
     assert!(out.stdout.is_empty(), "{args:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -79,7 +79,7 @@ fn prints_the_key_without_newline_and_fails_closed() {
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
     let state = session(&root, None);
 
-    let ok = controlroomd(&state, &[SESSION, "gateway"]);
+    let ok = credential_command(&state, &[SESSION, "gateway"]);
     assert!(
         ok.status.success(),
         "{}",
@@ -96,7 +96,7 @@ fn prints_the_key_without_newline_and_fails_closed() {
     ] {
         assert_fails_closed(&state, &args);
     }
-    let out = controlroomd(&state, &[SESSION, "sub"]);
+    let out = credential_command(&state, &[SESSION, "sub"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("controlroom-pi-oauth"));
 }
 
@@ -106,7 +106,7 @@ fn oauth_tokens_come_from_the_helper() {
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
     let state = session(&root, Some("printf 'access-token\\n'"));
 
-    let ok = controlroomd(&state, &["--valid-for-secs", "900", SESSION, "sub"]);
+    let ok = credential_command(&state, &["--valid-for-secs", "900", SESSION, "sub"]);
     assert!(
         ok.status.success(),
         "{}",
@@ -123,7 +123,7 @@ fn oauth_tokens_come_from_the_helper() {
     );
     // API keys don't go through the helper.
     assert_eq!(
-        controlroomd(&state, &[SESSION, "gateway"]).stdout,
+        credential_command(&state, &[SESSION, "gateway"]).stdout,
         b"sk-test-key"
     );
 }
@@ -137,7 +137,7 @@ fn a_failing_oauth_helper_fails_closed_with_its_message() {
         Some("echo 'controlroom-pi-oauth: refreshing sub failed: invalid_grant' >&2; exit 1"),
     );
     assert_fails_closed(&state, &[SESSION, "sub"]);
-    let out = controlroomd(&state, &[SESSION, "sub"]);
+    let out = credential_command(&state, &[SESSION, "sub"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("invalid_grant"));
 }
 
@@ -179,7 +179,7 @@ async fn a_running_agent_daemon_serves_from_its_broker() {
 
     let run = |provider: &'static str| {
         let state = state.clone();
-        tokio::task::spawn_blocking(move || controlroomd(&state, &[SESSION, provider]))
+        tokio::task::spawn_blocking(move || credential_command(&state, &[SESSION, provider]))
     };
     let out = run("sub").await.expect("join");
     assert!(
@@ -229,7 +229,7 @@ fn an_unreachable_agent_daemon_falls_back_quickly() {
         .expect("age lock");
 
     let started = std::time::Instant::now();
-    let out = controlroomd(&state, &[SESSION, "sub"]);
+    let out = credential_command(&state, &[SESSION, "sub"]);
     assert!(
         out.status.success(),
         "{}",
@@ -248,10 +248,10 @@ fn an_unreachable_agent_daemon_falls_back_quickly() {
 /// header as pi sends the key) and the session's manifest points the helper at the key store.
 #[test]
 fn stored_keys_resolve_per_preset_route() {
-    use controlroom_agentd::config::sandbox as sandbox_config;
+    use controlroom_agentd::config::credentials as credentials_config;
     use controlroom_agentd::dirs::Dirs;
     use controlroom_agentd::models::merge;
-    use controlroom_sandbox::credential::KeyStore;
+    use controlroom_credentials::credential::KeyStore;
 
     let t = tempfile::tempdir().expect("tempdir");
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
@@ -269,11 +269,11 @@ fn stored_keys_resolve_per_preset_route() {
     keys.save(&dirs.models().join("keys.json"))
         .expect("save keys");
 
-    let mut sandbox = sandbox_config::SandboxConfig::default()
+    let mut settings = credentials_config::CredentialsConfig::default()
         .resolve(None, &dirs.pi_agent_dir())
-        .expect("sandbox");
-    merge::apply(&dirs, &mut sandbox);
-    let routes: Vec<_> = sandbox
+        .expect("credential settings");
+    merge::apply(&dirs, &mut settings);
+    let routes: Vec<_> = settings
         .routes
         .iter()
         .map(|r| {
@@ -314,9 +314,9 @@ fn stored_keys_resolve_per_preset_route() {
     );
 
     let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &sandbox.agent_dir).expect("build session dirs");
+    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
     for (provider, key) in [("anthropic", "sk-ant-stored"), ("google", "google-stored")] {
-        let out = controlroomd(dirs.state(), &[SESSION, provider]);
+        let out = credential_command(dirs.state(), &[SESSION, provider]);
         assert!(
             out.status.success(),
             "{}",
@@ -335,11 +335,11 @@ fn stored_keys_resolve_per_preset_route() {
 /// token as is (it is never refreshed).
 #[test]
 fn a_pasted_subscription_token_is_printed_as_is() {
-    use controlroom_agentd::config::sandbox as sandbox_config;
+    use controlroom_agentd::config::credentials as credentials_config;
     use controlroom_agentd::dirs::Dirs;
     use controlroom_agentd::models::merge;
-    use controlroom_sandbox::agent_dir::PLACEHOLDER;
-    use controlroom_sandbox::credential::KeyStore;
+    use controlroom_credentials::agent_dir::PLACEHOLDER;
+    use controlroom_credentials::credential::KeyStore;
 
     let t = tempfile::tempdir().expect("tempdir");
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
@@ -351,11 +351,11 @@ fn a_pasted_subscription_token_is_printed_as_is() {
     keys.save(&dirs.models().join("keys.json"))
         .expect("save keys");
 
-    let mut sandbox = sandbox_config::SandboxConfig::default()
+    let mut settings = credentials_config::CredentialsConfig::default()
         .resolve(None, &dirs.pi_agent_dir())
-        .expect("sandbox");
-    merge::apply(&dirs, &mut sandbox);
-    let route = &sandbox.routes[0];
+        .expect("credential settings");
+    merge::apply(&dirs, &mut settings);
+    let route = &settings.routes[0];
     assert_eq!(
         (
             route.provider.as_str(),
@@ -372,14 +372,14 @@ fn a_pasted_subscription_token_is_printed_as_is() {
     );
 
     let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &sandbox.agent_dir).expect("build session dirs");
+    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
     let auth = std::fs::read_to_string(layout.agent().join("auth.json").as_path()).expect("auth");
     let auth: serde_json::Value = serde_json::from_str(&auth).expect("auth.json");
     assert_eq!(
         auth["anthropic"],
         serde_json::json!({"type": "api_key", "key": format!("sk-ant-oat01-{PLACEHOLDER}")})
     );
-    let out = controlroomd(dirs.state(), &[SESSION, "anthropic"]);
+    let out = credential_command(dirs.state(), &[SESSION, "anthropic"]);
     assert!(
         out.status.success(),
         "{}",
@@ -395,12 +395,12 @@ fn a_pasted_subscription_token_is_printed_as_is() {
 /// credential`, and an account's token is refreshed in its own directory only.
 #[test]
 fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
-    use controlroom_agentd::config::sandbox as sandbox_config;
+    use controlroom_agentd::config::credentials as credentials_config;
     use controlroom_agentd::dirs::Dirs;
     use controlroom_agentd::models::merge;
     use controlroom_agentd::models::store::{Store, StoredProvider};
-    use controlroom_sandbox::agent_dir::PLACEHOLDER;
-    use controlroom_sandbox::credential::KeyStore;
+    use controlroom_credentials::agent_dir::PLACEHOLDER;
+    use controlroom_credentials::credential::KeyStore;
     use serde_json::json;
 
     let t = tempfile::tempdir().expect("tempdir");
@@ -452,7 +452,8 @@ fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
     // account's in its own directory.
     let oauth = |account: &str| {
         let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": account}});
-        let access = controlroom_sandbox::agent_dir::unsigned_jwt(claims.as_object().expect("obj"));
+        let access =
+            controlroom_credentials::agent_dir::unsigned_jwt(claims.as_object().expect("obj"));
         json!({"openai-codex": {"type": "oauth", "access": access, "refresh": "r", "expires": 1}})
     };
     std::fs::create_dir_all(dirs.pi_agent_dir().as_path()).expect("mkdir");
@@ -484,12 +485,12 @@ fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
         .expect("write helper");
     assert!(status.success());
 
-    let mut sandbox = sandbox_config::SandboxConfig::default()
+    let mut settings = credentials_config::CredentialsConfig::default()
         .resolve(None, &dirs.pi_agent_dir())
-        .expect("sandbox");
-    merge::apply(&dirs, &mut sandbox);
-    sandbox.agent_dir.oauth_helper = Some(helper);
-    let mut routes: Vec<(String, String, String)> = sandbox
+        .expect("credential settings");
+    merge::apply(&dirs, &mut settings);
+    settings.agent_dir.oauth_helper = Some(helper);
+    let mut routes: Vec<(String, String, String)> = settings
         .routes
         .iter()
         .map(|r| {
@@ -515,10 +516,10 @@ fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
             route("openai-codex-work", "https://chatgpt.com", "Authorization"),
         ]
     );
-    assert!(sandbox.agent_dir.oauth_claims.contains_key("openai-codex"));
+    assert!(settings.agent_dir.oauth_claims.contains_key("openai-codex"));
 
     let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &sandbox.agent_dir).expect("build session dirs");
+    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
     let read = |name: &str| -> serde_json::Value {
         let text = std::fs::read_to_string(layout.agent().join(name).as_path()).expect("read");
         assert!(
@@ -562,7 +563,7 @@ fn two_accounts_of_a_provider_resolve_to_their_own_credentials() {
     );
 
     let credential = |provider: &str| {
-        let out = controlroomd(dirs.state(), &[SESSION, provider]);
+        let out = credential_command(dirs.state(), &[SESSION, provider]);
         assert!(
             out.status.success(),
             "{}",

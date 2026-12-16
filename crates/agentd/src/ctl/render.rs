@@ -1,4 +1,4 @@
-//! A plain-text terminal renderer for timeline ops (spec §7), for `controlroomd ctl`.
+//! A plain-text terminal renderer for timeline ops (spec §7), for `controlroom-agentd ctl`.
 //!
 //! The renderer keeps the items it has seen and prints only what changed:
 //!
@@ -348,13 +348,6 @@ fn summary(body: &ItemBody) -> Option<String> {
             }
             line
         }
-        ItemBody::Job { job } => {
-            let mut line = format!("job {}: {} ({})", job.name, job.command, name(&job.status));
-            if let Some(exit) = job.exit {
-                line.push_str(&format!(", exit {exit}"));
-            }
-            line
-        }
         ItemBody::SessionMessage {
             direction,
             peer,
@@ -434,18 +427,11 @@ fn summary(body: &ItemBody) -> Option<String> {
             title,
             model,
             thinking,
-            sandbox,
         } => {
-            let sandbox = sandbox.as_ref().map(name);
-            let fields: Vec<String> = [
-                ("title", title),
-                ("model", model),
-                ("thinking", thinking),
-                ("sandbox", &sandbox),
-            ]
-            .into_iter()
-            .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}={v}")))
-            .collect();
+            let fields: Vec<String> = [("title", title), ("model", model), ("thinking", thinking)]
+                .into_iter()
+                .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k}={v}")))
+                .collect();
             format!("session: {}", fields.join(", "))
         }
         ItemBody::Unknown => "(an item kind this build doesn't know)".to_owned(),

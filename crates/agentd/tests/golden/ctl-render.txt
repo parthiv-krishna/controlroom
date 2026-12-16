@@ -13,9 +13,8 @@ tool completed: bash: Run cargo test (exit 0, 1250 ms)
 todo (2 items)
   [done] run the tests
   [in_progress] push
-request pending (sandbox, blocking): Run git push origin main? [Allow once / Deny]
-request answered (sandbox, blocking): Run git push origin main? -> Allowed once
-job build: make (failed), exit 2
+request pending (permission, blocking): Run git push origin main? [Allow once / Deny]
+request answered (permission, blocking): Run git push origin main? -> Allowed once
 subagent reviewer (pi, idle): Review the diff -> completed
 message sent backend: API ready? (delivered)
 retry 1/3 waiting: Connection error.

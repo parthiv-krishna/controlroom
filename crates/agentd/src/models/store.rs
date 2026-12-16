@@ -16,9 +16,9 @@
 
 use std::collections::BTreeMap;
 
+use controlroom_credentials::AbsPath;
+use controlroom_credentials::credential::KeyStore;
 use controlroom_protocol::agentd::{Gateway, ModelDefaults, ProviderTest, StoredKey};
-use controlroom_sandbox::AbsPath;
-use controlroom_sandbox::credential::KeyStore;
 use serde::{Deserialize, Serialize};
 
 use crate::dirs::{create_private_dir, write_private_file};

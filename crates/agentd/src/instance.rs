@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn one_instance_at_a_time() {
         let t = tempfile::tempdir().unwrap();
-        let dirs = Dirs::under(controlroom_sandbox::AbsPath::from_path(t.path()).unwrap());
+        let dirs = Dirs::under(controlroom_credentials::AbsPath::from_path(t.path()).unwrap());
         let first = claim(&dirs).unwrap();
         assert!(claim(&dirs).is_err());
         let mode = std::fs::metadata(dirs.socket().as_path())

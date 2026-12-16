@@ -6,15 +6,11 @@
 //! controlroom-agentd ctl call <method> [<params JSON>] any method; prints the result
 //! controlroom-agentd ctl watch <session> [--since N]   subscribe and render the timeline live
 //! controlroom-agentd ctl render [<file>]               render ops offline (JSONL)
-//! controlroom-agentd ctl create --workspace <machine id>:<path>... [--profile <id>] [--sandbox off]
-//!                                                      [prompt...]
+//! controlroom-agentd ctl create [--name <name>] [prompt...]
 //! controlroom-agentd ctl prompt <session> <text...>
 //! controlroom-agentd ctl cancel <session>
 //! controlroom-agentd ctl approve <session> <request> <option>
 //! ```
-//!
-//! Creating a session needs the controller connected (it carries the workspaces' requests to
-//! their hosts).
 //!
 //! `render` accepts lines that are `session.events` notifications, their params, or single
 //! timeline ops, so recorded feeds and driver output can be inspected without a daemon.
@@ -32,8 +28,8 @@ use controlroom_protocol::agentd::{
     InitialPrompt, PromptResult, RequestRespondParams, SessionCreateParams, SessionEventsParams,
     SessionOpParams, SessionPromptParams, SessionSubscribeParams, methods,
 };
-use controlroom_protocol::ids::{MachineId, OpId, ProfileId, RemotePath, RequestId, SessionId};
-use controlroom_protocol::session::{ContentPart, Response, SandboxLevel, WorkspaceSpec};
+use controlroom_protocol::ids::{OpId, RequestId, SessionId};
+use controlroom_protocol::session::{ContentPart, Response};
 use controlroom_protocol::timeline::TimelineOp;
 use controlroom_protocol::{NotificationMethod, Seq};
 use serde_json::Value;
@@ -73,18 +69,9 @@ enum Cmd {
     },
     /// Create a session and print its summary; with a prompt, send it too.
     Create {
-        /// A workspace, `<machine id>:<path>` (repeat for more; the first is the primary).
-        #[arg(long = "workspace", required = true)]
-        workspaces: Vec<String>,
         /// A name for the session.
         #[arg(long)]
         name: Option<String>,
-        /// The profile (needed once the controller has reported profiles).
-        #[arg(long)]
-        profile: Option<ProfileId>,
-        /// The sandbox level (strict, relaxed or off) [default: the daemon's default].
-        #[arg(long)]
-        sandbox: Option<String>,
         /// A first prompt.
         prompt: Vec<String>,
     },
@@ -151,13 +138,7 @@ fn online(socket: &std::path::Path, command: Cmd) -> anyhow::Result<()> {
             print_json(&client.call_raw(&method, params).context(method)?)
         }
         Cmd::Watch { session, since } => watch(&mut client, session, since),
-        Cmd::Create {
-            workspaces,
-            name,
-            profile,
-            sandbox,
-            prompt,
-        } => create(&mut client, &workspaces, name, profile, sandbox, &prompt),
+        Cmd::Create { name, prompt } => create(&mut client, name, &prompt),
         Cmd::Prompt { session, text } => {
             print_json(&serde_json::to_value(prompt(&mut client, session, &text)?)?)
         }
@@ -192,41 +173,13 @@ fn online(socket: &std::path::Path, command: Cmd) -> anyhow::Result<()> {
 
 fn create(
     client: &mut DaemonClient,
-    workspaces: &[String],
     name: Option<String>,
-    profile_id: Option<ProfileId>,
-    sandbox: Option<String>,
     first_prompt: &[String],
 ) -> anyhow::Result<()> {
-    let workspaces = workspaces
-        .iter()
-        .map(|w| {
-            let (machine, path) = w
-                .split_once(':')
-                .with_context(|| format!("{w:?} is not <machine id>:<path>"))?;
-            let machine_id: MachineId = machine.parse().context("the machine id")?;
-            Ok(WorkspaceSpec {
-                machine_id,
-                path: RemotePath::new(path),
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let sandbox_level = sandbox
-        .map(|level| match level.as_str() {
-            "strict" => Ok(SandboxLevel::Strict),
-            "relaxed" => Ok(SandboxLevel::Relaxed),
-            "off" => Ok(SandboxLevel::Off),
-            other => Err(anyhow::anyhow!("unknown sandbox level {other:?}")),
-        })
-        .transpose()?;
     let created = client.call::<methods::SessionCreate>(SessionCreateParams {
         op_id: OpId::generate(),
-        workspaces,
         name,
         parent_id: None,
-        profile_id,
-        sandbox_level,
-        sandbox: None,
         prompt: (!first_prompt.is_empty()).then(|| InitialPrompt {
             content: vec![ContentPart::text(first_prompt.join(" "))],
             origin: Default::default(),

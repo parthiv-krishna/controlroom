@@ -1,9 +1,9 @@
 //! The real pi request path of an Anthropic subscription token pasted in Settings › Models: the
-//! launch merge and the sandbox crate build the session's agent dir, and pi 1.2.0 (the
+//! launch merge and the credentials crate build the session's agent dir, and pi 1.2.0 (the
 //! `controlroom-pi` bundle) runs one prompt on it against a local mock of Anthropic's Messages
 //! API (the session's `models.json` points `anthropic` there, as the VM test's `pi-mock` does
 //! for its mock). pi must take its subscription path with the stand-in alone: `Authorization:
-//! Bearer sk-ant-oat01-controlroom-placeholder` (which nono's proxy replaces with the real token)
+//! Bearer sk-ant-oat01-controlroom-placeholder` (which the injection replaces with the real token)
 //! and Claude Code's `anthropic-beta`, never `x-api-key`. With named accounts, each account is a
 //! provider of its own (defined with pi's model definitions from the bundle's models helper),
 //! and pi sends each account's stand-in: an API key's, a subscription token's, and a ChatGPT
@@ -21,12 +21,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use controlroom_agentd::config::sandbox as sandbox_config;
+use controlroom_agentd::config::credentials as credentials_config;
 use controlroom_agentd::dirs::Dirs;
 use controlroom_agentd::models::merge;
-use controlroom_sandbox::agent_dir::{PLACEHOLDER, build_session_dirs};
-use controlroom_sandbox::credential::KeyStore;
-use controlroom_sandbox::{AbsPath, SessionId, SessionLayout};
+use controlroom_credentials::agent_dir::{PLACEHOLDER, build_session_dirs};
+use controlroom_credentials::credential::KeyStore;
+use controlroom_credentials::{AbsPath, SessionId, SessionLayout};
 use serde_json::json;
 
 const SESSION: &str = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
@@ -151,12 +151,12 @@ fn session_agent_dir(root: &AbsPath) -> AbsPath {
     keys.insert("anthropic", TOKEN);
     keys.save(&dirs.models().join("keys.json"))
         .expect("save keys");
-    let mut sandbox = sandbox_config::SandboxConfig::default()
+    let mut settings = credentials_config::CredentialsConfig::default()
         .resolve(None, &dirs.pi_agent_dir())
-        .expect("sandbox");
-    merge::apply(&dirs, &mut sandbox);
+        .expect("credential settings");
+    merge::apply(&dirs, &mut settings);
     let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &sandbox.agent_dir).expect("build session dirs");
+    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
     layout.agent()
 }
 
@@ -309,7 +309,7 @@ fn definitions(bundle: &Path, root: &AbsPath, providers: &[&str]) -> serde_json:
 /// Two accounts of Anthropic (the first with an API key, `work` with a pasted subscription
 /// token) and a signed-in ChatGPT account `work`, as a launch sets them up from Settings ›
 /// Models with pi's own model definitions: each account is a provider of its own for pi, which
-/// sends that account's stand-in (nono's proxy swaps in its credential on its route).
+/// sends that account's stand-in (the injection swaps in its credential on its route).
 #[test]
 #[ignore = "needs the controlroom-pi bundle (CR_TEST_PI_BUNDLE); run by the flake check agentd-pi-subscription-token"]
 fn pi_sends_each_accounts_stand_in() {
@@ -355,7 +355,7 @@ fn pi_sends_each_accounts_stand_in() {
         )
         .expect("definitions");
     let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": "acct-work"}});
-    let access = controlroom_sandbox::agent_dir::unsigned_jwt(claims.as_object().expect("obj"));
+    let access = controlroom_credentials::agent_dir::unsigned_jwt(claims.as_object().expect("obj"));
     let account_dir = store
         .create_account_dir("openai-codex-work")
         .expect("account dir");
@@ -366,12 +366,12 @@ fn pi_sends_each_accounts_stand_in() {
     )
     .expect("account auth");
 
-    let mut sandbox = sandbox_config::SandboxConfig::default()
+    let mut settings = credentials_config::CredentialsConfig::default()
         .resolve(None, &dirs.pi_agent_dir())
-        .expect("sandbox");
-    merge::apply(&dirs, &mut sandbox);
+        .expect("credential settings");
+    merge::apply(&dirs, &mut settings);
     let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &sandbox.agent_dir).expect("build session dirs");
+    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
     let agent = layout.agent();
 
     // Point each provider at a mock of its own (a stand-in for its route's upstream).

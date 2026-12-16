@@ -2,19 +2,18 @@
 //!
 //! ```text
 //! <state>/                                   the state dir ($STATE_DIRECTORY under systemd)
-//!     agent.sqlite                           sessions, queue, timeline, job cursors, ...
+//!     agent.sqlite                           sessions, queue, timeline, ...
 //!     agent/                                 pi's agent dir: auth.json (sign-ins),
 //!                                            models.json, settings.json, npm/
 //!     models/                                Settings › Models: providers.json, keys.json (0600)
 //!     run/agentd.lock                        the instance lock
 //!     run/<id>.sock                          supervisor sockets
 //!     run/<id>.agent.sock                    agent sockets (@controlroom/pi)
-//!     run/credentials.sock                   the token broker (nono's credential captures)
-//!     sessions/<id>/                         transcript, supervisor files, sandbox dirs
-//!     sessions/<id>/work/                    the agent's empty working directory
+//!     run/credentials.sock                   the token broker (`controlroom-agentd credential`)
+//!     sessions/<id>/                         transcript, supervisor files, the agent's dirs
+//!     sessions/<id>/work/                    the agent's working directory
 //!     sessions/<id>/agent.token              the running launch's agent token
-//!     nono/{state,config}/                   nono's own XDG dirs
-//! <config>/{agents.toml,sandbox.toml}        configuration ($CONFIGURATION_DIRECTORY)
+//! <config>/{agents.toml,credentials.toml}    configuration ($CONFIGURATION_DIRECTORY)
 //! <socket>                                   the agent daemon API ($RUNTIME_DIRECTORY/agentd.sock)
 //! ```
 //!
@@ -30,7 +29,7 @@
 
 use std::path::Path;
 
-use controlroom_sandbox::AbsPath;
+use controlroom_credentials::AbsPath;
 use serde::Deserialize;
 
 /// The installed locations file. `CONTROLROOM_AGENTD_DIRS` names another one (tests).
@@ -58,7 +57,7 @@ pub enum DirsError {
     Override(&'static str, std::io::Error),
     /// A path is not absolute UTF-8.
     #[error(transparent)]
-    Path(#[from] controlroom_sandbox::paths::PathError),
+    Path(#[from] controlroom_credentials::paths::PathError),
     /// The installed locations file can't be used.
     #[error("{path}: {problem}")]
     Installed {
@@ -263,9 +262,9 @@ impl Dirs {
         self.config.join("agents.toml")
     }
 
-    /// `<config>/sandbox.toml`.
-    pub fn sandbox_toml(&self) -> AbsPath {
-        self.config.join("sandbox.toml")
+    /// `<config>/credentials.toml`.
+    pub fn credentials_toml(&self) -> AbsPath {
+        self.config.join("credentials.toml")
     }
 
     /// `<state>/agent`: pi's agent dir (credentials, models, settings).
@@ -298,12 +297,12 @@ impl Dirs {
         self.run().join(&format!("{id}.sock"))
     }
 
-    /// `<state>/run/credentials.sock`: the token broker, which no sandbox may reach.
+    /// `<state>/run/credentials.sock`: the token broker.
     pub fn credentials_socket(&self) -> AbsPath {
         credentials_socket(&self.state)
     }
 
-    /// `<state>/run/<id>.agent.sock`: the session's agent socket, which its sandbox may reach.
+    /// `<state>/run/<id>.agent.sock`: the session's agent socket.
     pub fn agent_socket(&self, id: &str) -> AbsPath {
         self.run().join(&format!("{id}.agent.sock"))
     }
@@ -313,7 +312,7 @@ impl Dirs {
         self.state.join("sessions").join(id).join("agent.token")
     }
 
-    /// `<state>/sessions/<id>/work`: the agent's (empty) working directory.
+    /// `<state>/sessions/<id>/work`: the agent's working directory.
     pub fn workdir(&self, id: &str) -> AbsPath {
         self.state.join("sessions").join(id).join("work")
     }
