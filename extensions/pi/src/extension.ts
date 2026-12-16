@@ -2,19 +2,13 @@
 // and a status widget in pi's terminal UI. Without the controlroom environment it does nothing
 // at all, so loading it outside controlroom has no effect.
 //
-// pi runs on the controlroom server with `--no-builtin-tools`: the file and shell tools here
-// replace pi's built-ins under the same names and argument shapes (paths as `machine:path`),
-// so pi's renderers, the timeline's tool mapping and the model's habits carry over.
+// pi keeps its builtin file and shell tools; the tools here add what only the agent daemon can
+// do: questions to the user, the shared todo list and notices.
 
 import { AgentClient } from './client.ts';
 import { readEnv } from './env.ts';
-import { job } from './job.ts';
 import type { AgentState } from './protocol/AgentState.ts';
-import { DOCS, DOCS_SECTION, PROMPT, SECTION } from './prompt.ts';
-import { edit, read, write } from './remote/files.ts';
-import { type ContextFile, contextFiles, CWD, type PromptSkill, skills, WORKSPACES_SECTION, workspacesSection } from './remote/prompt.ts';
-import { find, grep, ls } from './remote/search.ts';
-import { bash, shellList, shellNew } from './remote/shell.ts';
+import { PROMPT, SECTION } from './prompt.ts';
 import type { Tool, ToolResult } from './tool.ts';
 import { askUser, notifyUser, todo } from './tools.ts';
 
@@ -22,7 +16,7 @@ import { askUser, notifyUser, todo } from './tools.ts';
 export interface PiApi {
   registerTool(tool: PiTool): void;
   on(event: 'session_start' | 'session_shutdown', handler: (event: Record<string, unknown>, ctx: PiContext) => void): () => void;
-  on(event: 'before_agent_start', handler: (event: BeforeAgentStart, ctx: PiContext) => Promise<void>): () => void;
+  on(event: 'before_agent_start', handler: (event: BeforeAgentStart, ctx: PiContext) => void): () => void;
 }
 
 /** The part of pi's extension context the extension uses. */
@@ -35,9 +29,6 @@ export interface PiContext {
 export interface BeforeAgentStart {
   systemPromptOptions?: {
     sections?: Record<string, string>;
-    cwd?: string;
-    contextFiles?: ContextFile[];
-    skills?: PromptSkill[];
   };
 }
 
@@ -47,32 +38,20 @@ export interface PiTool {
   label: string;
   description: string;
   promptSnippet: string;
-  promptGuidelines?: string[];
   parameters: object;
-  prepareArguments?: (args: unknown) => unknown;
-  execute(
-    toolCallId: string,
-    params: unknown,
-    signal?: AbortSignal,
-    onUpdate?: (partial: ToolResult<unknown>) => void,
-    ctx?: unknown,
-  ): Promise<ToolResult<unknown>>;
-  renderShell?: unknown;
+  execute(toolCallId: string, params: unknown): Promise<ToolResult<unknown>>;
   renderCall?: unknown;
   renderResult?: unknown;
 }
 
 /** Optional renderers per tool name, for pi's terminal UI. */
-export type Renderers = Record<string, { renderShell?: unknown; renderCall?: unknown; renderResult?: unknown }>;
+export type Renderers = Record<string, { renderCall?: unknown; renderResult?: unknown }>;
 
 /** The extension's client name in `hello`. */
 export const CLIENT_NAME = '@controlroom/pi';
 
 /** Every tool, in the order the model sees them. */
-export const TOOLS = [read, write, edit, bash, shellNew, shellList, grep, find, ls, job, askUser, todo, notifyUser] as const;
-
-/** `<workspaces>` while the daemon can't say what they are. */
-const NO_INFO = "The session's workspaces could not be loaded (the controlroom daemon did not answer). File and shell tools say so until it is back.";
+export const TOOLS = [askUser, todo, notifyUser] as const;
 
 /** Activates the extension; returns the client, or `null` outside controlroom. */
 export function activate(
@@ -90,10 +69,8 @@ export function activate(
       label: tool.label,
       description: tool.description,
       promptSnippet: tool.promptSnippet,
-      ...(tool.promptGuidelines ? { promptGuidelines: tool.promptGuidelines } : {}),
-      ...(tool.prepareArguments ? { prepareArguments: tool.prepareArguments } : {}),
       parameters: tool.parameters,
-      execute: (id, params, signal, onUpdate, ctx) => tool.execute({ client, id, signal, onUpdate, ctx }, params),
+      execute: (id, params) => tool.execute({ client, id }, params),
       ...renderers[tool.name],
     });
   }
@@ -108,20 +85,10 @@ export function activate(
     unsubscribe = null;
     client.close();
   });
-  pi.on('before_agent_start', async (event) => {
+  pi.on('before_agent_start', (event) => {
     const options = event.systemPromptOptions;
     if (!options) return;
-    const sections: Record<string, string> = { ...options.sections, [DOCS_SECTION]: DOCS, [SECTION]: PROMPT };
-    options.sections = sections;
-    options.cwd = CWD;
-    const info = await client.sessionInfo().catch(() => null);
-    if (!info) {
-      sections[WORKSPACES_SECTION] = NO_INFO;
-      return;
-    }
-    options.contextFiles = contextFiles(info);
-    options.skills = skills(info);
-    sections[WORKSPACES_SECTION] = workspacesSection(info);
+    options.sections = { ...options.sections, [SECTION]: PROMPT };
   });
   return client;
 }

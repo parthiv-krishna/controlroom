@@ -2,14 +2,12 @@
 //
 // - `start()` connects and says `hello` with the session's token; a dropped connection is
 //   retried with backoff, forever, until `close()`. The daemon may restart at any time.
-// - `call()` waits for the connection, up to the call's timeout (none for host calls, which
-//   the daemon keeps open while a host is unreachable). Calls in flight when the connection
-//   drops are sent again once it is back: mutating calls carry the tool call id as an
-//   idempotency key, so the daemon applies them once. An aborted call stops waiting; a late
-//   answer is ignored.
+// - `call()` waits for the connection, up to the call's timeout. Calls in flight when the
+//   connection drops are sent again once it is back: mutating calls carry the tool call id as an
+//   idempotency key, so the daemon applies them once.
 // - A wrong token or an incompatible protocol is final: every call fails with that error.
-// - The daemon pushes notifications (`state`, `session.info`, `host.output`, …); `on()`
-//   listeners get them, and the latest `state` and `session.info` are kept.
+// - The daemon pushes notifications (`state`); `on()` listeners get them, and the latest
+//   `state` is kept.
 
 import { createConnection, type Socket } from 'node:net';
 
@@ -17,7 +15,6 @@ import type { AgentMethod, AgentMethods, AgentNotificationName, AgentNotificatio
 import type { AgentState } from './protocol/AgentState.ts';
 import type { ErrorData } from './protocol/ErrorData.ts';
 import type { RpcError } from './protocol/RpcError.ts';
-import type { SessionInfo } from './protocol/SessionInfo.ts';
 import { AGENT_PROTOCOL_VERSION } from './protocol/versions.ts';
 
 /** A failed call, with the daemon's typed error when it sent one. */
@@ -42,20 +39,12 @@ export interface ClientOptions {
   token: string;
   /** Sent in `hello`, for the daemon's log. */
   clientName: string;
-  /** How long a call may wait for the connection and its answer by default. Default 30 s. */
+  /** How long a call may wait for the connection and its answer. Default 30 s. */
   callTimeoutMs?: number;
   /** First and longest reconnect delays. Default 200 ms and 5 s. */
   retryMs?: { first: number; max: number };
   /** Opens the socket (tests replace it). */
   connect?: (path: string) => Socket;
-}
-
-/** Per-call settings. */
-export interface CallOptions {
-  /** Overrides the default timeout; `null` waits as long as it takes. */
-  timeoutMs?: number | null;
-  /** Stops waiting (the call fails with kind `aborted`). */
-  signal?: AbortSignal;
 }
 
 interface Pending {
@@ -64,7 +53,7 @@ interface Pending {
   sent: boolean;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
-  /** Clears the timer and the abort listener. */
+  /** Clears the timer. */
   done: () => void;
 }
 
@@ -88,7 +77,6 @@ export class AgentClient {
   #retry: NodeJS.Timeout | null = null;
   #listeners = new Map<string, Set<(params: never) => void>>();
   #state: AgentState | null = null;
-  #info: SessionInfo | null = null;
 
   constructor(options: ClientOptions) {
     this.#options = {
@@ -101,11 +89,6 @@ export class AgentClient {
   /** The latest state the daemon pushed, if any. */
   get state(): AgentState | null {
     return this.#state;
-  }
-
-  /** The latest session info the daemon pushed, if any. */
-  get info(): SessionInfo | null {
-    return this.#info;
   }
 
   /** Whether the handshake succeeded on the current connection. */
@@ -140,21 +123,13 @@ export class AgentClient {
     return () => set.delete(entry);
   }
 
-  /** The session's info: the latest pushed, or fetched now. */
-  async sessionInfo(): Promise<SessionInfo> {
-    return this.#info ?? (await this.call('session.info', {}));
-  }
-
   /** Calls an agent API method. */
   call<M extends Exclude<AgentMethod, 'hello'>>(
     method: M,
     params: AgentMethods[M]['params'],
-    options: CallOptions = {},
   ): Promise<AgentMethods[M]['result']> {
     if (this.#final) return Promise.reject(this.#final);
     if (this.#closed) return Promise.reject(new ControlroomError('the controlroom connection is closed', 'closed'));
-    const { signal } = options;
-    if (signal?.aborted) return Promise.reject(aborted());
     return new Promise((resolve, reject) => {
       const id = this.#nextId++;
       const fail = (error: Error) => {
@@ -162,27 +137,18 @@ export class AgentClient {
         pending.done();
         reject(error);
       };
-      const timeoutMs = options.timeoutMs === undefined ? this.#options.callTimeoutMs : options.timeoutMs;
-      const timer =
-        timeoutMs === null
-          ? null
-          : setTimeout(() => {
-              const why = this.#ready ? 'did not answer' : 'is not reachable';
-              fail(new ControlroomError(`the controlroom daemon ${why} (${method})`, 'timeout'));
-            }, timeoutMs);
-      timer?.unref();
-      const onAbort = () => fail(aborted());
-      signal?.addEventListener('abort', onAbort, { once: true });
+      const timer = setTimeout(() => {
+        const why = this.#ready ? 'did not answer' : 'is not reachable';
+        fail(new ControlroomError(`the controlroom daemon ${why} (${method})`, 'timeout'));
+      }, this.#options.callTimeoutMs);
+      timer.unref();
       const pending: Pending = {
         method,
         params,
         sent: false,
         resolve: resolve as (v: unknown) => void,
         reject,
-        done: () => {
-          if (timer) clearTimeout(timer);
-          signal?.removeEventListener('abort', onAbort);
-        },
+        done: () => clearTimeout(timer),
       };
       this.#pending.set(id, pending);
       if (this.#ready) this.#send(id, pending);
@@ -243,7 +209,6 @@ export class AgentClient {
   #notification(method: string, params: unknown): void {
     if (params === undefined || params === null) return;
     if (method === 'state') this.#state = params as AgentState;
-    if (method === 'session.info') this.#info = params as SessionInfo;
     for (const listener of this.#listeners.get(method) ?? []) listener(params as never);
   }
 
@@ -292,10 +257,6 @@ export class AgentClient {
     }
     this.#pending.clear();
   }
-}
-
-function aborted(): ControlroomError {
-  return new ControlroomError('Operation aborted', 'aborted');
 }
 
 function toError(error: RpcError): ControlroomError {

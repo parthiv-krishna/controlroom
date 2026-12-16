@@ -49,11 +49,6 @@ export class MockModel {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}/v1`;
   }
 
-  /** Adds replies for later requests. */
-  script(...steps: Step[]): void {
-    this.#steps.push(...steps);
-  }
-
   /** Resolves once `n` requests arrived. */
   async requestCount(n: number): Promise<void> {
     while (this.requests.length < n) await new Promise<void>((resolve) => this.#waiters.push(resolve));

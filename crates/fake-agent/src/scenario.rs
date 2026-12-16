@@ -490,9 +490,9 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        assert_eq!(steps(r#"{"method": "todo.get"}"#), 1);
+        assert_eq!(steps(r#"{"method": "todo.list"}"#), 1);
         assert_eq!(
-            steps(r#"[{"method": "todo.get"}, {"method": "todo.set"}]"#),
+            steps(r#"[{"method": "todo.list"}, {"method": "todo.add"}]"#),
             2
         );
     }
