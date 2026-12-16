@@ -9,6 +9,10 @@ controlroom is a self-hosted web app for supervising pi coding-agent sessions on
   The `Driver` trait stays (PiDriver plus FakeDriver for tests).
 - **The UI reimplements the functionality of the design mockup** (`controlroom-artifacts/design/mockup-src`), not its code.
   The mockup and its fake backend contain shortcuts; write clean, idiomatic code.
+- **No use-case terminology.** How someone deploys controlroom is a usage detail, not a design input. Code, tests,
+  docs, UI copy and commit messages describe the product generically ("agents", "an HTTP API", "a log service"),
+  never a particular deployment's purpose or tools: no `homelab`, `loki`, `prometheus`, `grafana`, `logql` and the
+  like. Test doubles are named for their role (`mock_http_api`, `mock_forge`), not for a product they imitate.
 - **Ports from the prototype** (`../controlroom-old`) are reviewed, adapted and fixed, never copied wholesale.
   The prototype reviews (`controlroom-artifacts/reviews/*.final.md`) list the bugs that must not come back (spec §16).
 
