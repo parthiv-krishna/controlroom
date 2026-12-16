@@ -5,7 +5,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use controlroom_transcript::{ReadError, Reader, Record, StopCause};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use controlroom_transcript::{Body, ReadError, Reader, Record, StopCause};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -15,12 +17,13 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use super::scrollback::Scrollback;
 use super::stdin::LogOp;
 use super::{DEFAULT_GRACE, READER_DRAIN_TIMEOUT, Shared, until_shutdown};
 use crate::proto::{
-    DurableResult, ErrorBody, ErrorCode, Hello, HelloParams, Message, PROTOCOL_VERSION, ReadParams,
-    ReadResult, Request, Status, TerminateParams, TerminateResult, VERSION, WriteParams,
-    WriteResult,
+    Done, DurableResult, ErrorBody, ErrorCode, Hello, HelloParams, Message, PROTOCOL_VERSION,
+    ReadParams, ReadResult, Request, ResizeParams, Status, TerminateParams, TerminateResult,
+    VERSION, WriteBytesParams, WriteParams, WriteResult,
 };
 
 /// Longest request line accepted; a `write` line is further capped by the spec.
@@ -185,6 +188,16 @@ impl Conn {
                 self.write(request.id, params(request.params)?).await?;
                 Ok(None)
             }
+            "write_bytes" => {
+                self.write_bytes(request.id, params(request.params)?)?;
+                Ok(None)
+            }
+            "resize" => {
+                let params: ResizeParams = params(request.params)?;
+                super::pty::resize(&self.pty()?.master, params.cols, params.rows)
+                    .map_err(|e| ErrorBody::new(ErrorCode::Io, format!("resizing: {e}")))?;
+                Ok(Some(to_value(Done {})))
+            }
             "barrier" => {
                 let (reply, rx) = oneshot::channel();
                 self.enqueue(LogOp::Barrier { reply }).await?;
@@ -285,6 +298,19 @@ impl Conn {
         if let Some(old) = self.stream.take() {
             old.abort();
         }
+        if let Some(pty) = &self.shared.pty {
+            let scrollback = pty.scrollback.clone();
+            let last_seq = scrollback.last_seq();
+            self.send(message(&id, Ok(to_value(ReadResult { last_seq }))))
+                .await;
+            self.stream = Some(tokio::spawn(stream_scrollback(
+                scrollback,
+                params.from_seq,
+                id,
+                self.out.clone(),
+            )));
+            return Ok(());
+        }
         // Subscribe before opening, so no append is missed in between.
         let seq_rx = self.shared.log.subscribe();
         let path = self.shared.info.transcript.clone();
@@ -306,6 +332,12 @@ impl Conn {
     }
 
     async fn write(&mut self, id: Value, params: WriteParams) -> Result<(), ErrorBody> {
+        if self.shared.pty.is_some() {
+            return Err(ErrorBody::new(
+                ErrorCode::InvalidParams,
+                "a terminal takes write_bytes",
+            ));
+        }
         if params.line.contains('\n') {
             return Err(ErrorBody::new(
                 ErrorCode::InvalidParams,
@@ -333,6 +365,49 @@ impl Conn {
         .await?;
         self.reply_later(id, rx, |seq| WriteResult { seq });
         Ok(())
+    }
+
+    /// Queues raw input for a terminal (any connection may type); answers once it is written.
+    /// Never logged: what a user types may be a password.
+    fn write_bytes(&self, id: Value, params: WriteBytesParams) -> Result<(), ErrorBody> {
+        let bytes = STANDARD
+            .decode(params.data)
+            .map_err(|e| ErrorBody::new(ErrorCode::InvalidParams, format!("data: {e}")))?;
+        let input = self.pty()?.input.clone();
+        if self.shared.log.child_reaped() {
+            return Err(ErrorBody::new(ErrorCode::ChildExited, "child has exited"));
+        }
+        let (reply, rx) = oneshot::channel();
+        let out = self.out.clone();
+        // The writer thread may block on a full terminal; never on this connection's loop.
+        tokio::task::spawn_blocking(move || {
+            if let Err(std::sync::mpsc::SendError((_, reply))) = input.send((bytes, reply)) {
+                let _ = reply.send(Err(ErrorBody::new(
+                    ErrorCode::ChildExited,
+                    "the terminal is closed",
+                )));
+            }
+        });
+        tokio::spawn(async move {
+            let result = match rx.await {
+                Ok(Ok(())) => Ok(to_value(Done {})),
+                Ok(Err(error)) => Err(error),
+                Err(_) => Err(ErrorBody::new(
+                    ErrorCode::ChildExited,
+                    "the terminal is closed",
+                )),
+            };
+            let _ = out.send(message(&id, result)).await;
+        });
+        Ok(())
+    }
+
+    /// The terminal, or `invalid_params` for a child on pipes.
+    fn pty(&self) -> Result<&super::PtyHandle, ErrorBody> {
+        self.shared
+            .pty
+            .as_ref()
+            .ok_or_else(|| ErrorBody::new(ErrorCode::InvalidParams, "the child has no terminal"))
     }
 
     /// Queues an operation for the logger, in request order.
@@ -471,6 +546,36 @@ async fn stream_records(
         }
         if final_seq != 0 || seq_rx.changed().await.is_err() {
             return;
+        }
+    }
+}
+
+/// Streams a terminal's scrollback from `from_seq` (or its oldest record), then follows it until
+/// the exit record has been sent. A slow client falls behind (the bounded out queue
+/// backpressures) and skips what the scrollback dropped meanwhile: it sees a gap in the seqs.
+async fn stream_scrollback(
+    scrollback: Arc<Scrollback>,
+    from_seq: u64,
+    id: Value,
+    out: mpsc::Sender<String>,
+) {
+    let mut seq_rx = scrollback.subscribe();
+    let mut next = from_seq;
+    loop {
+        seq_rx.borrow_and_update();
+        let batch = scrollback.since(next, READ_BATCH);
+        if batch.is_empty() {
+            if seq_rx.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+        for record in batch {
+            next = record.seq + 1;
+            let exit = matches!(record.body, Body::Exit(_));
+            if out.send(record_message(&id, record)).await.is_err() || exit {
+                return;
+            }
         }
     }
 }

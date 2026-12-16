@@ -17,7 +17,8 @@
 //! - `dir` is `in` (written to the child's stdin), `out` (child stdout), `stderr`,
 //!   `exit` (see [`ExitInfo`]), `meta` (a supervisor started the child; see
 //!   [`Meta`], which carries [`FORMAT_VERSION`]). Unknown `dir`s decode as
-//!   [`Body::Unknown`] and round-trip unchanged.
+//!   [`Body::Unknown`] and round-trip unchanged. A terminal's output travels as `pty` records
+//!   ([`PtyChunk`]), which a terminal's supervisor keeps in memory, never in the file.
 //! - `raw` is the line without its `\n`. A line cut at the supervisor's line cap has
 //!   `truncated` (bytes dropped); one that wasn't valid UTF-8 has `lossy: true`.
 //!
@@ -34,12 +35,14 @@
 //! The crate knows nothing about agent protocols; drivers interpret `raw`.
 
 mod index;
+mod pty;
 mod reader;
 mod record;
 mod scan;
 mod writer;
 
 pub use index::index_path;
+pub use pty::{PTY_DIR, PtyChunk};
 pub use reader::{PartialTail, ReadAll, ReadError, Reader, read_all};
 pub use record::{
     Body, ExitInfo, FORMAT_VERSION, Line, Meta, ProcessKind, Record, StopCause, UnknownBody,

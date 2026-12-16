@@ -16,11 +16,11 @@ pub const MAX_LINE_BYTES: u64 = 16 << 20;
 /// What a supervisor runs and how. Serialized as JSON on the `supervise` command line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnSpec {
-    /// What kind of process this is.
+    /// What kind of process this is. A `pty` child runs on a terminal (see the crate docs).
     pub kind: ProcessKind,
     /// The program to execute, directly (`argv[0]` is looked up in `PATH`). Wrappers such
     /// as `$SHELL -lc 'exec <cmd>'` are passed this way. The child's stdin is a pipe the
-    /// supervisor keeps open.
+    /// supervisor keeps open (a terminal's child has the PTY instead).
     pub argv: Vec<String>,
     /// Absolute working directory of the child.
     pub cwd: PathBuf,
@@ -61,7 +61,7 @@ impl SpawnSpec {
     /// Checks the spec without touching the file system.
     pub fn validate(&self) -> Result<(), SpecError> {
         match self.kind {
-            ProcessKind::Agent => {}
+            ProcessKind::Agent | ProcessKind::Pty => {}
             kind @ ProcessKind::Unknown => {
                 return Err(SpecError::UnsupportedKind(kind));
             }

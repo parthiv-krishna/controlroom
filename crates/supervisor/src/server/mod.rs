@@ -1,28 +1,33 @@
 //! The supervisor runtime: child process, transcript, socket server, signals.
 //!
 //! Threads do the blocking I/O (two output pumps, the stdin logger and writer, the
-//! reaper); a current-thread tokio
+//! reaper; for a terminal one pump and the input writer); a current-thread tokio
 //! runtime serves the socket, timers and signals, and runs fsyncs and transcript
 //! reads on its blocking pool.
 
 mod child;
 mod conn;
 mod log;
+mod pty;
 mod pump;
+mod scrollback;
 mod stdin;
 
 use crate::diag::diag;
+use std::fs::File;
 use std::io::Write as _;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
 use controlroom_transcript::{
-    Body, ExitInfo, FORMAT_VERSION, Meta, StopCause, Writer, unix_ms_now,
+    Body, ExitInfo, FORMAT_VERSION, Meta, ProcessKind, StopCause, Writer, unix_ms_now,
 };
 use rustix::process::Signal;
 use tokio::net::UnixListener;
@@ -31,6 +36,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use self::child::Group;
 use self::log::{AppendError, Log};
+use self::scrollback::{SCROLLBACK_BYTES, Scrollback};
 use self::stdin::LogOp;
 use crate::paths::Paths;
 use crate::proto::{PROTOCOL_VERSION, ReadyLine, SupervisorInfo, VERSION};
@@ -104,17 +110,34 @@ pub(crate) struct Shared {
     pub shutdown: watch::Sender<bool>,
     /// Why the supervisor asked the child to stop (first request wins).
     stop_cause: Mutex<Option<StopCause>>,
+    /// The terminal of a `pty` child.
+    pub pty: Option<PtyHandle>,
+}
+
+/// The master side of a `pty` child's terminal, and its output.
+pub(crate) struct PtyHandle {
+    /// For resizing.
+    pub master: OwnedFd,
+    /// Raw input, written in order by the pty writer thread.
+    pub input: SyncSender<pty::Input>,
+    /// What the terminal printed lately.
+    pub scrollback: Arc<Scrollback>,
 }
 
 impl Shared {
-    /// Asks the child's group to stop (SIGTERM), and SIGKILLs it after `grace` if it still
-    /// runs.
+    /// Asks the child's group to stop (SIGTERM, or SIGHUP for a terminal, which is what an
+    /// interactive shell honors), and SIGKILLs it after `grace` if it still runs.
     pub(crate) fn terminate(self: &Arc<Self>, grace: Duration, cause: StopCause) {
         self.stop_cause
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get_or_insert(cause);
-        self.group.signal(Signal::TERM);
+        let signal = if self.pty.is_some() {
+            Signal::HUP
+        } else {
+            Signal::TERM
+        };
+        self.group.signal(signal);
         let shared = self.clone();
         tokio::spawn(async move {
             let mut exit = shared.exit.subscribe();
@@ -211,9 +234,13 @@ async fn start(config: Config) -> anyhow::Result<Running> {
         Some(path) => read_env_file(path)?,
         None => Vec::new(),
     };
-    let spawned = child::spawn(&argv, &spec.cwd, env)
-        .with_context(|| format!("spawning {argv:?} in {}", spec.cwd.display()))?;
-    let child_pid = spawned.child.id();
+    let spawned = if spec.kind == ProcessKind::Pty {
+        pty::spawn(&argv, &spec.cwd, env).map(Spawned::Pty)
+    } else {
+        child::spawn(&argv, &spec.cwd, env).map(Spawned::Pipes)
+    }
+    .with_context(|| format!("spawning {argv:?} in {}", spec.cwd.display()))?;
+    let child_pid = spawned.child().id();
     let group = Arc::new(Group::new(child_pid));
     guard.group = Some(group.clone());
 
@@ -259,12 +286,14 @@ async fn start(config: Config) -> anyhow::Result<Running> {
         final_seq: AtomicU64::new(0),
         shutdown: watch::Sender::new(false),
         stop_cause: Mutex::new(None),
+        pty: started.pty,
     });
 
     let pumps_done = started.pumps_done;
     let (stdin_tx, stdin_rx) = std::sync::mpsc::sync_channel(STDIN_QUEUE);
-    let pipe = started.stdin;
-    spawn_thread("stdin", move || stdin::stdin_writer(pipe, stdin_rx))?;
+    if let Some(pipe) = started.stdin {
+        spawn_thread("stdin", move || stdin::stdin_writer(pipe, stdin_rx))?;
+    }
     let logger_log = log.clone();
     spawn_thread("logger", move || {
         stdin::logger(logger_log, ops_rx, stdin_tx)
@@ -324,45 +353,85 @@ fn spawn_thread(name: &str, f: impl FnOnce() + Send + 'static) -> anyhow::Result
     Ok(())
 }
 
-/// The child's I/O, once its threads run.
-struct StartedIo {
-    /// Resolve when an output pump has logged everything.
-    pumps_done: Vec<oneshot::Receiver<()>>,
-    /// The stdin pipe, for the stdin writer.
-    stdin: std::process::ChildStdin,
+/// A spawned child with its stdio: pipes, or a terminal.
+enum Spawned {
+    Pipes(child::Spawned),
+    Pty(pty::PtySpawned),
 }
 
-/// Starts the output pumps.
+impl Spawned {
+    fn child(&self) -> &std::process::Child {
+        match self {
+            Spawned::Pipes(s) => &s.child,
+            Spawned::Pty(s) => &s.child,
+        }
+    }
+}
+
+/// The child's I/O, once its threads run.
+struct StartedIo {
+    /// Resolve when an output pump has logged (or kept) everything.
+    pumps_done: Vec<oneshot::Receiver<()>>,
+    /// The stdin pipe, for the stdin writer (pipes only).
+    stdin: Option<std::process::ChildStdin>,
+    /// The terminal (pty only).
+    pty: Option<PtyHandle>,
+}
+
+/// Starts the output pumps (and, for a terminal, the input writer).
 fn start_io(
-    spawned: child::Spawned,
+    spawned: Spawned,
     log: &Arc<Log>,
     cap: usize,
 ) -> anyhow::Result<(std::process::Child, StartedIo)> {
-    let pumps_done = vec![
-        spawn_pump("stdout", log, move |log| {
-            pump::pump(spawned.stdout, log, cap, Body::Out);
-        })?,
-        spawn_pump("stderr", log, move |log| {
-            pump::pump(spawned.stderr, log, cap, Body::Stderr);
-        })?,
-    ];
-    let started = StartedIo {
-        pumps_done,
-        stdin: spawned.stdin,
-    };
-    Ok((spawned.child, started))
+    match spawned {
+        Spawned::Pipes(s) => {
+            let (out_log, err_log) = (log.clone(), log.clone());
+            let pumps_done = vec![
+                spawn_pump("stdout", move || {
+                    pump::pump(s.stdout, out_log, cap, Body::Out)
+                })?,
+                spawn_pump("stderr", move || {
+                    pump::pump(s.stderr, err_log, cap, Body::Stderr)
+                })?,
+            ];
+            let started = StartedIo {
+                pumps_done,
+                stdin: Some(s.stdin),
+                pty: None,
+            };
+            Ok((s.child, started))
+        }
+        Spawned::Pty(s) => {
+            let reader = File::from(s.master.try_clone()?);
+            let writer = File::from(s.master.try_clone()?);
+            let (input, input_rx) = std::sync::mpsc::sync_channel(STDIN_QUEUE);
+            spawn_thread("pty-input", move || pty::writer(writer, &input_rx))?;
+            let scrollback = Arc::new(Scrollback::new(SCROLLBACK_BYTES));
+            let kept = scrollback.clone();
+            let pumps_done = vec![spawn_pump("pty", move || pty::pump(reader, &kept))?];
+            let started = StartedIo {
+                pumps_done,
+                stdin: None,
+                pty: Some(PtyHandle {
+                    master: s.master,
+                    input,
+                    scrollback,
+                }),
+            };
+            Ok((s.child, started))
+        }
+    }
 }
 
 /// Runs an output pump on its own thread; the receiver resolves when it is done.
 fn spawn_pump(
     name: &str,
-    log: &Arc<Log>,
-    pump: impl FnOnce(Arc<Log>) + Send + 'static,
+    pump: impl FnOnce() + Send + 'static,
 ) -> anyhow::Result<oneshot::Receiver<()>> {
     let (done_tx, done) = oneshot::channel();
-    let log = log.clone();
     spawn_thread(name, move || {
-        pump(log);
+        pump();
         let _ = done_tx.send(());
     })?;
     Ok(done)
@@ -420,6 +489,9 @@ impl Running {
         let shared = &self.shared;
         if let Some(record) = append_exit(&shared.log, exit).await {
             shared.final_seq.store(record, Ordering::SeqCst);
+        }
+        if let Some(pty) = &shared.pty {
+            pty.scrollback.close(exit);
         }
         let log = shared.log.clone();
         match tokio::task::spawn_blocking(move || log.sync()).await {

@@ -1,5 +1,5 @@
-//! The supervisor: one detached process per agent, a deliberately dumb pipe with a durable
-//! log.
+//! The supervisor: one detached process per agent or terminal, a deliberately dumb pipe with
+//! a durable log.
 //!
 //! A supervisor spawns its child in a new process group with piped stdio, logs every
 //! line in both directions to the child's transcript (`controlroom-transcript`), and
@@ -15,15 +15,16 @@
 //!
 //! # API (for the daemon)
 //!
-//! - [`SpawnSpec`]: `{kind: agent, argv, cwd, env_file?, max_line_bytes?, labels}`. A
-//!   wrapped launch is a plain argv such as `$SHELL -lc 'exec <cmd>'`. The child's stdin
-//!   is a pipe.
+//! - [`SpawnSpec`]: `{kind: agent|pty, argv, cwd, env_file?, max_line_bytes?, labels}`. A
+//!   wrapped launch is a plain argv such as `$SHELL -lc 'exec <cmd>'`. An agent's stdin
+//!   is a pipe; a terminal's child runs on a PTY (see below).
 //! - [`Paths`]: the process directory and the socket path (mind [`SUN_PATH_MAX`]).
 //! - [`launch`] starts a detached supervisor and returns its [`SupervisorInfo`];
 //!   [`read_info`] finds the one a running supervisor left in its directory.
 //! - [`Client`] talks to a supervisor: [`read`](Client::read),
 //!   [`write`](Client::write), [`barrier`](Client::barrier), [`sync`](Client::sync),
-//!   [`status`](Client::status), [`terminate`](Client::terminate).
+//!   [`status`](Client::status), [`terminate`](Client::terminate); a terminal's
+//!   [`write_bytes`](Client::write_bytes) and [`resize`](Client::resize).
 //! - [`cli`] is the `controlroom-agentd supervise` subcommand.
 //!
 //! # On-disk layout
@@ -94,6 +95,25 @@
 //!
 //! A login shell may print non-protocol bytes to stdout before the agent starts;
 //! they are logged like any other line and drivers must tolerate them.
+//!
+//! # Terminals (`kind: pty`, protocol 2)
+//!
+//! The child runs on a fresh PTY (120x40 until resized) as a session leader with the
+//! terminal as its controlling terminal, so an interactive shell has job control and
+//! ETX reaches the foreground group as SIGINT. What it prints is kept in memory, never
+//! on disk: the last 256 KiB, in numbered chunks (`pty` records,
+//! [`controlroom_transcript::PtyChunk`]). The transcript holds only the `meta` and `exit`
+//! records. Input is never logged (a password typed at a prompt must stay off the disk):
+//!
+//! - `read {from_seq}` streams the kept chunks from `from_seq` (from the oldest kept one
+//!   when it is older), then live ones, then the `exit` record. Their seqs count the
+//!   terminal's chunks; a reader that falls behind skips what was dropped meanwhile and
+//!   sees a gap;
+//! - `write_bytes {data}` (any connection; `data` is base64): writes the bytes to the
+//!   terminal, in arrival order, and answers once they are written;
+//! - `resize {cols, rows}` (any connection);
+//! - `write` is refused, and `terminate` sends SIGHUP instead of SIGTERM (what an
+//!   interactive shell honors), then SIGKILL after the grace.
 
 pub mod cli;
 mod client;

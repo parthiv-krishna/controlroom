@@ -92,6 +92,9 @@ pub enum StopCause {
 pub enum ProcessKind {
     /// A coding agent speaking a line protocol on stdio.
     Agent,
+    /// A terminal: a shell on a PTY. Its output is kept in the supervisor's memory and read as
+    /// [`crate::PtyChunk`] records; its transcript holds only the `meta` and `exit` records.
+    Pty,
     /// A kind this version doesn't know.
     #[default]
     #[serde(other)]
