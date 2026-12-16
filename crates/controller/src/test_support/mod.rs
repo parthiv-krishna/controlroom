@@ -117,8 +117,9 @@ pub fn write_manifest(path: &Path, agents: &[&FakeAgentd]) {
 }
 
 /// A `systemctl` for the controller's lifecycle calls: `show` reports each unit's state from a
-/// file (inactive when there is none); `start`, `stop` and `restart` record the call and set
-/// the state. What the unit runs (a [`FakeAgentd`]) is the test's to start or stop.
+/// file (inactive when there is none) and its invocation; `start`, `stop` and `restart` record
+/// the call and set the state (`start` and `restart` begin a new invocation). What the unit
+/// runs (a [`FakeAgentd`]) is the test's to start or stop.
 pub struct FakeSystemctl {
     dir: tempfile::TempDir,
 }
@@ -141,8 +142,8 @@ done
 [ "$verb" = show ] && echo show >> "$state/shows"
 for unit in $units; do
   case $verb in
-    show) printf 'Id=%s\nActiveState=%s\n\n' "$unit" "$(cat "$state/$unit" 2>/dev/null || echo inactive)" ;;
-    start|restart) echo "$verb $unit" >> "$state/calls"; echo active > "$state/$unit" ;;
+    show) printf 'Id=%s\nActiveState=%s\nInvocationID=%s\n\n' "$unit" "$(cat "$state/$unit" 2>/dev/null || echo inactive)" "$(cat "$state/$unit.invocation" 2>/dev/null)" ;;
+    start|restart) echo "$verb $unit" >> "$state/calls"; echo active > "$state/$unit"; wc -l < "$state/calls" > "$state/$unit.invocation" ;;
     stop) echo "$verb $unit" >> "$state/calls"; echo inactive > "$state/$unit" ;;
     *) echo "unknown verb $verb" >&2; exit 1 ;;
   esac

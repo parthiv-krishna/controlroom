@@ -10,7 +10,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use controlroom_controller::test_support::{FakeAccounts, FakeAgentd, wait_until};
+use controlroom_controller::test_support::{FakeAccounts, FakeAgentd, wait_until, write_manifest};
 use serde_json::json;
 use support::{config, ui};
 
@@ -194,9 +194,10 @@ fn configuration(model: &str) -> serde_json::Value {
     json!({"providers": [], "defaults": {"provider": null, "model": model, "thinking": null}})
 }
 
-/// Pushes of the agent's configuration go one at a time, from the question to the accounts
+/// Pushes of an agent's configuration go one at a time, from the question to the accounts
 /// service through the push: a push that got the configuration before a change can't land
-/// after the push of the change.
+/// after the push of the change. (Each agent has its own turn: see
+/// `one_agents_stalled_push_doesnt_hold_up_the_others`.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn configuration_pushes_land_in_order() {
     let agentd = FakeAgentd::start().await;
@@ -254,6 +255,45 @@ async fn configuration_pushes_land_in_order() {
         .map(|c| c["defaults"]["model"].clone())
         .collect();
     assert_eq!(models[1..], [json!("old"), json!("new")]);
+}
+
+/// An agent that never answers `models.configure` holds up only its own pushes: the others'
+/// land, on a change as on connect.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_agents_stalled_push_doesnt_hold_up_the_others() {
+    let alpha = FakeAgentd::named("agent-alpha").await;
+    let beta = FakeAgentd::named("agent-beta").await;
+    let accounts = FakeAccounts::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("agents.json");
+    write_manifest(&manifest, &[&alpha, &beta]);
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(manifest);
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let call_timeout = config.tuning.call_timeout;
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    alpha.wait_connected(1).await;
+    beta.wait_connected(1).await;
+
+    // Alpha's next push stalls; a change pushes to both.
+    let _stalled = alpha.hold("models.configure");
+    let asked = Instant::now();
+    laptop
+        .send(
+            "models.set_key",
+            json!({"provider": "anthropic", "key": KEY}),
+        )
+        .await;
+    wait_until("beta's push", || beta.calls("models.configure").len() == 2).await;
+    assert!(asked.elapsed() < call_timeout / 2, "{:?}", asked.elapsed());
+    assert_eq!(alpha.calls("models.configure").len(), 2, "alpha's stalls");
+
+    // Beta reconnects meanwhile: its push on connect doesn't wait for alpha's either.
+    let asked = Instant::now();
+    beta.drop_connection();
+    beta.wait_connected(2).await;
+    assert!(asked.elapsed() < call_timeout / 2, "{:?}", asked.elapsed());
 }
 
 /// A stalled agent doesn't hold up Settings › Models: without the agent's catalog in time, the

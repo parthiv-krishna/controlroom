@@ -19,7 +19,7 @@
 //!   typed refusals (incompatible protocol, another controller connected).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -112,6 +112,8 @@ struct Inner {
     /// `Some(reason)` once the connection is gone.
     closed: watch::Sender<Option<String>>,
     options: ClientOptions,
+    /// Messages discarded for being longer than [`ClientOptions::max_line_bytes`].
+    discarded: AtomicU64,
 }
 
 impl Inner {
@@ -214,6 +216,7 @@ impl DaemonClient {
             next_id: AtomicI64::new(1),
             closed,
             options,
+            discarded: AtomicU64::new(0),
         });
         let (stop_tx, stop_rx) = oneshot::channel();
         tokio::spawn(write_loop(inner.clone(), writer, out_rx, stop_rx));
@@ -313,6 +316,12 @@ impl DaemonClient {
             .unwrap_or(Err(CallError::Timeout(timeout)))
     }
 
+    /// How many messages were discarded for being longer than
+    /// [`ClientOptions::max_line_bytes`].
+    pub fn discarded_lines(&self) -> u64 {
+        self.inner.discarded.load(Ordering::Relaxed)
+    }
+
     /// Whether the connection is gone.
     pub fn is_closed(&self) -> bool {
         self.inner.closed.borrow().is_some()
@@ -378,6 +387,7 @@ async fn read_loop<R: AsyncRead + Unpin>(
         match read_line(&mut reader, &mut buf, max).await {
             Ok(Line::Complete) => {}
             Ok(Line::TooLong) => {
+                inner.discarded.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!("discarding a daemon message longer than {max} bytes");
                 continue;
             }

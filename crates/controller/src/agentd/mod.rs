@@ -13,7 +13,10 @@
 //! outside Settings › Models reaches the agent too), then subscribes to every session's summary
 //! (`sessions.subscribe` from the last applied revision) and resumes the agent's open UI
 //! session subscriptions. Response hooks apply each subscription's result before any of its
-//! notifications are routed. A `hello` refused for another protocol major marks the agent
+//! notifications are routed. A message longer than [`MAX_LINE_BYTES`] is discarded; a
+//! subscription result discarded so marks the agent failed ("its sessions feed is too large").
+//! The agent's sessions' summaries are saved every [`crate::Tuning::save_summaries_every`] and
+//! when the connection is lost. A `hello` refused for another protocol major marks the agent
 //! incompatible: the manager restarts it if a newer configuration is waiting. Disconnecting
 //! does nothing on the agent daemon's side: its sessions keep running.
 //!
@@ -26,7 +29,6 @@ mod handshake;
 pub(crate) mod intake;
 mod line;
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
@@ -46,6 +48,13 @@ use self::handshake::{HelloError, agentd_hello};
 use self::intake::Intake;
 use crate::hub::Hub;
 
+/// The longest message an agent's daemon may send (a sessions snapshot holds up to
+/// [`crate::Tuning::max_sessions_per_agent`] summaries, each bounded once taken in).
+const MAX_LINE_BYTES: usize = 16 << 20;
+
+/// Why an agent whose sessions snapshot is over [`MAX_LINE_BYTES`] is failed.
+const FEED_TOO_LARGE: &str = "its sessions feed is too large";
+
 /// Keeps the agent's connection up and its sessions feed flowing until the hub is gone or the
 /// manager aborts the task. `retry` cuts a backoff short.
 pub(crate) async fn run(hub: Weak<Hub>, agent: AgentId, socket: PathBuf, retry: Arc<Notify>) {
@@ -59,7 +68,23 @@ pub(crate) async fn run(hub: Weak<Hub>, agent: AgentId, socket: PathBuf, retry: 
     tokio::join!(
         link(&hub, &agent, &socket, &intake, &retry),
         intake::apply(hub.clone(), agent.clone(), &intake),
+        save_summaries(&hub, &agent),
     );
+}
+
+/// Saves the agent's changed summaries now and then, until the hub is gone.
+async fn save_summaries(hub: &Weak<Hub>, agent: &AgentId) {
+    loop {
+        let Some(every) = hub
+            .upgrade()
+            .map(|h| h.services.tuning.save_summaries_every)
+        else {
+            return;
+        };
+        tokio::time::sleep(every).await;
+        let Some(hub) = hub.upgrade() else { return };
+        hub.save_summaries(Some(agent));
+    }
 }
 
 async fn link(
@@ -101,8 +126,10 @@ async fn link(
                 };
                 drop(periodic);
                 tracing::info!(%agent, %reason, "agent daemon connection lost");
+                intake.disconnected();
                 let Some(strong) = hub.upgrade() else { return };
                 strong.agent_disconnected(agent, &client);
+                strong.save_summaries(Some(agent));
             }
             // A stopped agent fails every attempt: only the first of a series is worth a warning.
             Err(why) if attempt == 0 => tracing::warn!(%agent, %why, "agent daemon unavailable"),
@@ -135,6 +162,7 @@ async fn connect(
         writer,
         ClientOptions {
             call_timeout: hub.services.tuning.call_timeout,
+            max_line_bytes: MAX_LINE_BYTES,
             ..ClientOptions::default()
         },
         Box::new(move |n| on_notification(&weak, &notified, &feed, n)),
@@ -164,7 +192,11 @@ async fn connect(
     hub.agent_connected(agent, client.clone());
     if let Err(e) = subscribe(hub, agent, intake, &client).await {
         client.close();
+        intake.disconnected();
         hub.agent_disconnected(agent, &client);
+        if client.discarded_lines() > 0 {
+            hub.agent_feed_failed(agent, FEED_TOO_LARGE);
+        }
         return Err(e);
     }
     crate::rpc::resubscribe(hub, agent, &client).await;
@@ -186,13 +218,8 @@ async fn subscribe(
             };
             match serde_json::from_value::<SessionsSubscribeResult>(value.clone()) {
                 Ok(result) => {
-                    let known: BTreeSet<_> = hook_hub
-                        .lock()
-                        .sessions
-                        .of_agent(&hook_agent)
-                        .map(|s| s.id)
-                        .collect();
-                    hook_intake.subscribed(result, known);
+                    let owned = hook_hub.lock().sessions.owned_by(&hook_agent);
+                    hook_intake.subscribed(result, owned);
                 }
                 Err(e) => {
                     tracing::warn!(agent = %hook_agent, error = %e, "bad sessions.subscribe result")

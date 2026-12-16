@@ -29,7 +29,7 @@ use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 
 pub(crate) use systemd::Systemctl;
-pub(crate) use systemd::{UnitState, Verb};
+pub(crate) use systemd::{UnitState, UnitStatus, Verb};
 pub(crate) use upgrade::ConfigLinks;
 
 use crate::errors::invalid_params;
@@ -54,16 +54,23 @@ impl Drop for Links {
 }
 
 impl Links {
-    /// Ends the links of agents no longer declared and starts `relink`'s.
+    /// Ends the links of agents no longer declared and starts `relink`'s (ending the old one
+    /// with its connection).
     fn sync(&mut self, hub: &Arc<Hub>, relink: Vec<AgentId>) {
         let declared: Vec<AgentId> = hub.lock().agents.keys().cloned().collect();
+        let mut ended = Vec::new();
         self.0.retain(|name, link| {
             let keep = declared.contains(name) && !relink.contains(name);
             if !keep {
                 link.task.abort();
+                ended.push(name.clone());
             }
             keep
         });
+        // The link's connection goes with it: nothing may keep using it.
+        for name in &ended {
+            hub.link_ended(name);
+        }
         for name in relink {
             let Some(socket) = hub
                 .lock()
@@ -177,20 +184,22 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     let mut restarts = Vec::new();
     for (name, unit, dir) in agents {
         let links = ConfigLinks::read(&dir).await;
-        let state = units.get(&unit).copied().unwrap_or_default();
+        let status = units.get(&unit).cloned().unwrap_or_default();
         let mut st = hub.lock();
         let Some(entry) = st.agents.get_mut(&name) else {
             continue;
         };
-        if state == UnitState::Active && entry.unit != UnitState::Active {
+        if status.started_since(&entry.unit) {
             started.push(name.clone());
         }
-        if state == UnitState::Inactive {
-            // A stopped agent boots whatever is declared: nothing to restart for.
+        if status.state == UnitState::Inactive {
+            // A stopped agent boots whatever is declared: nothing to restart for, and its feed
+            // is taken afresh.
             entry.incompatible = None;
             entry.restarted_for = None;
+            entry.feed_error = None;
         }
-        entry.unit = state;
+        entry.unit = status;
         entry.links = links;
         let due = restart_due(&mut st, &name);
         st.refresh_agent(&name);
@@ -213,8 +222,9 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
 }
 
 /// Why `name` must restart now, if it must: its configuration changed and either nothing of it
-/// is busy (a safe point) or its agent daemon can't serve this controller. Records the
-/// configuration the restart is for, so it isn't asked for twice.
+/// is busy (a safe point, judged only on a feed in sync with its daemon: saved summaries or a
+/// snapshot still being applied may be old) or its agent daemon can't serve this controller.
+/// Records the configuration the restart is for, so it isn't asked for twice.
 fn restart_due(st: &mut crate::hub::HubState, name: &AgentId) -> Option<&'static str> {
     let entry = st.agents.get(name)?;
     if !entry.links.changed() || entry.restarted_for == entry.links.current {
@@ -222,7 +232,10 @@ fn restart_due(st: &mut crate::hub::HubState, name: &AgentId) -> Option<&'static
     }
     let why = if entry.incompatible.is_some() {
         "its agent daemon can't serve this controller and a new configuration is waiting"
-    } else if entry.client.is_some() && upgrade::safe_point(st.sessions.of_agent(name)) {
+    } else if entry.client.is_some()
+        && entry.feed_synced
+        && upgrade::safe_point(st.sessions.of_agent(name))
+    {
         "its configuration changed, and no session is busy"
     } else {
         return None;

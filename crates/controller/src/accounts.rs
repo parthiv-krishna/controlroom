@@ -6,16 +6,19 @@
 //! - **Configuration:** on every (re)connect to an agent, after every Settings › Models change
 //!   (to every agent) and every minute, the controller asks for the configuration of the
 //!   accounts the agent declares (`models.configuration`) and pushes it (`models.configure`);
-//!   the agent ignores one that changes nothing. Pushes go one at a time, across every agent and
-//!   every owner's hub, from the question through the push, so an older configuration can't
-//!   land after a newer one.
+//!   the agent ignores one that changes nothing. An agent's pushes go one at a time, across every
+//!   owner's hub, from the question through the push, so an older configuration can't land after
+//!   a newer one; each agent has its own turn, so one stalled agent holds up only its own.
 //! - **Catalog:** the models pi offers come from the agents' own pi (`models.catalog`), and so
 //!   does each account's usage: the controller puts them into the Settings › Models state the
 //!   accounts service answers with, merged over the agents. A stalled agent doesn't hold up
-//!   Settings › Models: its catalog gets [`crate::Tuning::catalog_timeout`].
+//!   Settings › Models: its catalog gets [`crate::Tuning::catalog_timeout`]. Catalogs are a
+//!   guest's answer: they are bounded ([`crate::limits::bound_catalog`]), the merged models too,
+//!   and only declared accounts' usage is read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use controlroom_protocol::NoParams;
@@ -35,8 +38,9 @@ pub(crate) struct Accounts {
     socket: PathBuf,
     call_timeout: Duration,
     client: tokio::sync::Mutex<Option<DaemonClient>>,
-    /// Held from `models.configuration` through `models.configure` (see the module docs).
-    push: tokio::sync::Mutex<()>,
+    /// Per agent, held from `models.configuration` through `models.configure` (see the module
+    /// docs).
+    pushes: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Accounts {
@@ -46,7 +50,7 @@ impl Accounts {
             socket,
             call_timeout,
             client: tokio::sync::Mutex::new(None),
-            push: tokio::sync::Mutex::new(()),
+            pushes: Mutex::default(),
         }
     }
 
@@ -68,6 +72,16 @@ impl Accounts {
                 },
             )
             .await
+    }
+
+    /// `agent`'s turn to push its configuration.
+    fn push_turn(&self, agent: &AgentId) -> Arc<tokio::sync::Mutex<()>> {
+        self.pushes
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(agent.clone())
+            .or_default()
+            .clone()
     }
 
     /// The connection, opened if there is none.
@@ -113,7 +127,8 @@ pub(crate) async fn push_configuration(
         .get(agent)
         .map(|a| a.manifest.accounts.clone())
         .ok_or_else(|| format!("no agent {agent} is declared"))?;
-    let _one_at_a_time = accounts.push.lock().await;
+    let turn = accounts.push_turn(agent);
+    let _one_at_a_time = turn.lock().await;
     let params = serde_json::to_value(ModelsConfigurationParams { accounts: declared })
         .map_err(|e| e.to_string())?;
     let value = accounts
@@ -141,13 +156,15 @@ pub(crate) async fn reconfigure_agent(hub: &Hub, agent: &AgentId) {
     }
 }
 
-/// Pushes every connected agent's configuration; failures are logged.
+/// Pushes every connected agent's configuration, side by side; failures are logged.
 pub(crate) async fn reconfigure(hub: &Hub) {
-    for (agent, agentd) in hub.connected_agents() {
-        if let Err(e) = push_configuration(hub, &agent, &agentd).await {
+    let agents = hub.connected_agents();
+    futures::future::join_all(agents.iter().map(|(agent, agentd)| async move {
+        if let Err(e) = push_configuration(hub, agent, agentd).await {
             tracing::warn!(%agent, "pushing the agent's model configuration: {e}");
         }
-    }
+    }))
+    .await;
 }
 
 /// Puts the agents' catalogs (their pi's models, each account's usage by their sessions) into
@@ -184,19 +201,23 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
             }
         };
         match catalog {
-            Ok(catalog) => {
+            Ok(mut catalog) => {
+                crate::limits::bound_catalog(&mut catalog);
                 for model in catalog.models {
-                    if !state
-                        .models
-                        .iter()
-                        .any(|m| m.provider == model.provider && m.id == model.id)
+                    if state.models.len() < crate::limits::MODELS
+                        && !state
+                            .models
+                            .iter()
+                            .any(|m| m.provider == model.provider && m.id == model.id)
                     {
                         state.models.push(model);
                     }
                 }
                 errors.extend(catalog.error.map(name));
                 for (account, used) in catalog.usage {
-                    add_usage(usage.entry(account).or_default(), &used);
+                    if state.providers.iter().any(|p| p.id == account) {
+                        add_usage(usage.entry(account).or_default(), &used);
+                    }
                 }
             }
             Err(e) => errors.push(name(e)),

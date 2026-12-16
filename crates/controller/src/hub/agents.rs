@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::manifest::ManifestAgent;
@@ -12,7 +13,7 @@ use controlroom_protocol::{ErrorData, RpcError};
 
 use super::HubState;
 use crate::agentd::client::DaemonClient;
-use crate::agents::{ConfigLinks, UnitState};
+use crate::agents::{ConfigLinks, UnitState, UnitStatus};
 
 /// One declared agent.
 pub(crate) struct AgentEntry {
@@ -20,8 +21,15 @@ pub(crate) struct AgentEntry {
     pub manifest: ManifestAgent,
     /// The connection to its agent daemon, while it is up.
     pub client: Option<DaemonClient>,
+    /// Whether its sessions feed caught up with its daemon on this connection: until then the
+    /// hub's copy of its sessions may be old (saved, or from before a reconnect).
+    pub feed_synced: bool,
+    /// Why its sessions feed can't be taken, until it syncs.
+    pub feed_error: Option<String>,
+    /// Serializes session subscription changes on its daemon.
+    pub subscription_lock: Arc<tokio::sync::Mutex<()>>,
     /// Its VM unit's state.
-    pub unit: UnitState,
+    pub unit: UnitStatus,
     /// Its VM's configuration links.
     pub links: ConfigLinks,
     /// Why its agent daemon can't serve this controller (another protocol major at `hello`).
@@ -37,7 +45,10 @@ impl AgentEntry {
         Self {
             manifest,
             client: None,
-            unit: UnitState::Unknown,
+            feed_synced: false,
+            feed_error: None,
+            subscription_lock: Arc::default(),
+            unit: UnitStatus::default(),
             links: ConfigLinks::default(),
             incompatible: None,
             restarted_for: None,
@@ -47,10 +58,12 @@ impl AgentEntry {
 
     /// The agent as the UI sees it.
     pub(crate) fn info(&self) -> Agent {
-        let (state, error) = if self.client.is_some() {
+        let (state, error) = if let Some(why) = &self.feed_error {
+            (AgentState::Failed, Some(why.clone()))
+        } else if self.client.is_some() {
             (AgentState::Running, None)
         } else {
-            match (self.unit, &self.incompatible) {
+            match (self.unit.state, &self.incompatible) {
                 (UnitState::Inactive, _) => (AgentState::Stopped, None),
                 (UnitState::Failed, _) => {
                     (AgentState::Failed, Some("its VM's unit failed".to_owned()))
@@ -68,19 +81,33 @@ impl AgentEntry {
     }
 
     /// The connection to its agent daemon, or why a call to the agent can't go through:
-    /// `agent_stopped` while it is stopped or failed, `timeout` while it starts.
+    /// `agent_stopped` while it is stopped, `agent_failed` (with the reason) while it is
+    /// failed, `timeout` while it starts.
     pub(crate) fn connection(&self) -> Result<DaemonClient, RpcError> {
-        if let Some(client) = &self.client {
+        let info = self.info();
+        if info.state == AgentState::Running
+            && let Some(client) = &self.client
+        {
             return Ok(client.clone());
         }
         let name = &self.manifest.name;
-        match self.info().state {
-            AgentState::Stopped | AgentState::Failed => Err(RpcError::new(
+        match info.state {
+            AgentState::Stopped => Err(RpcError::new(
                 ErrorData::AgentStopped {
                     agent: name.clone(),
                 },
                 format!("agent {name} is stopped"),
             )),
+            AgentState::Failed => {
+                let reason = info.error.unwrap_or_default();
+                Err(RpcError::new(
+                    ErrorData::AgentFailed {
+                        agent: name.clone(),
+                        reason: reason.clone(),
+                    },
+                    format!("agent {name} failed: {reason}"),
+                ))
+            }
             _ => Err(RpcError::new(
                 ErrorData::Timeout,
                 format!("agent {name} can't be reached"),
@@ -136,6 +163,7 @@ impl HubState {
                 None => {
                     tracing::info!(agent = %name, "agent declared");
                     self.agents.insert(name.clone(), AgentEntry::new(manifest));
+                    self.restore_agent_sessions(&name);
                     relink.push(name.clone());
                 }
             }

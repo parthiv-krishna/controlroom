@@ -8,7 +8,8 @@
 //! another owner's row. Task links and contact grants deliberately have no foreign key to
 //! sessions: they survive session purges and render as "missing session". Sessions are the agent
 //! daemons'; `session_agents` records which agent each session id belongs to (the first agent
-//! that reported it), and every row naming a session names its agent too.
+//! that reported it) and the session's last summary, and every row naming a session names its
+//! agent too.
 
 use rusqlite::Connection;
 
@@ -53,11 +54,13 @@ CREATE TABLE task_checklist (
 ) STRICT;
 CREATE INDEX task_checklist_task ON task_checklist (owner_id, task_id, position);
 
--- Which agent each session id belongs to: the first agent that reported it, while it exists.
+-- Which agent each session id belongs to: the first agent that reported it, while it exists;
+-- with the session's last summary (JSON), shown while its agent isn't running.
 CREATE TABLE session_agents (
     owner_id    TEXT NOT NULL REFERENCES owners(id),
     session_id  TEXT NOT NULL,
     agent_id    TEXT NOT NULL,
+    summary     TEXT,
     PRIMARY KEY (owner_id, session_id)
 ) STRICT;
 

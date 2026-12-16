@@ -77,6 +77,9 @@ pub struct Tuning {
     pub push_rate: Rate,
     /// Sessions one agent may have; the controller ignores more.
     pub max_sessions_per_agent: usize,
+    /// How often an agent's changed session summaries are saved (also when its connection is
+    /// lost and at shutdown), for listing them after a restart while it isn't running.
+    pub save_summaries_every: Duration,
 }
 
 impl Default for Tuning {
@@ -104,7 +107,8 @@ impl Default for Tuning {
                 burst: 10,
                 per_second: 1.0 / 60.0,
             },
-            max_sessions_per_agent: 10_000,
+            max_sessions_per_agent: 2000,
+            save_summaries_every: Duration::from_secs(5),
         }
     }
 }

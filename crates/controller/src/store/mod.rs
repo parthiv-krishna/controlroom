@@ -41,7 +41,7 @@ pub use devices::Devices;
 pub use prefs::Prefs;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
 pub use schedules::{NewSchedule, Schedules, Timing};
-pub use session_agents::{Claim, SessionAgents};
+pub use session_agents::{Claim, OwnedSession, SessionAgents};
 pub use tasks::{NewTask, Tasks};
 
 /// Errors from the client store.

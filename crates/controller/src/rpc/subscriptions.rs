@@ -72,7 +72,8 @@ pub(super) async fn subscribe(
     p: SessionSubscribeParams,
 ) -> Result<Reply, RpcError> {
     let hub = &conn.hub;
-    let _guard = hub.agentd_sub_lock.lock().await;
+    let lock = hub.subscription_lock(&hub.session_agent(p.id)?);
+    let _guard = lock.lock().await;
     let (agent, daemon) = hub.session_client(p.id)?;
     let ui_sub = SubscriptionId::generate();
     let key = TimelineKey {
@@ -150,7 +151,8 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
     let Some(key) = found else {
         return Err(not_found(Resource::Subscription, sub));
     };
-    let _guard = hub.agentd_sub_lock.lock().await;
+    let lock = hub.subscription_lock(&key.agent);
+    let _guard = lock.lock().await;
     let ended = {
         let mut st = hub.lock();
         let emptied = st.timelines.get_mut(&key).is_some_and(|f| f.remove(&sub));
@@ -169,7 +171,8 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
 /// After `agent`'s daemon reconnected: resumes every subscription to the agent's sessions from
 /// the lowest seq its subscribers have, so they get exactly what they missed.
 pub(crate) async fn resubscribe(hub: &Arc<Hub>, agent: &AgentId, daemon: &DaemonClient) {
-    let _guard = hub.agentd_sub_lock.lock().await;
+    let lock = hub.subscription_lock(agent);
+    let _guard = lock.lock().await;
     let wanted: Vec<_> = {
         let st = hub.lock();
         st.timelines

@@ -368,7 +368,8 @@ async fn an_agent_daemon_of_another_protocol_restarts_its_agent_at_once_for_a_ne
         RpcError::new(
             ErrorData::IncompatibleVersion {
                 protocol_version: ProtocolVersion { major: 2, minor: 0 },
-                version: "9.9.9".into(),
+                // A guest's string: cut to a bounded length.
+                version: format!("9.9.9{}", "-x".repeat(50_000)),
             },
             "another protocol",
         ),
@@ -390,6 +391,16 @@ async fn an_agent_daemon_of_another_protocol_restarts_its_agent_at_once_for_a_ne
         error.contains("9.9.9") && error.contains("2.0") && error.contains("1.0"),
         "{error}"
     );
+    assert!(error.len() < 200, "{} bytes", error.len());
+    // Calls say why, and offer nothing to start: its unit runs.
+    let refused = laptop
+        .err(
+            "session.create",
+            json!({"op_id": op(), "agent": ALPHA}),
+            "agent_failed",
+        )
+        .await;
+    assert_eq!(refused["data"]["reason"], error.as_str());
     two_looks(&systemctl).await;
     assert!(systemctl.calls().is_empty());
 
@@ -452,4 +463,246 @@ async fn one_agents_flood_is_coalesced_and_capped_while_the_others_carry_on() {
             .count()
             == 1
     );
+}
+
+/// Upgrades after a controller restart: the agent's saved summaries say every session is idle,
+/// but its newest session started working meanwhile. Nothing is restarted before the agent's
+/// own feed is in, and then nothing is restarted while that session works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restart_waits_until_the_agents_feed_is_in_sync() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let systemctl = FakeSystemctl::new();
+    systemctl.set("microvm@agent-alpha.service", "active");
+    links(&alpha, "/nix/store/one", "/nix/store/one");
+    let tuning = || Tuning {
+        feed_rate: Rate {
+            burst: 20,
+            per_second: 200.0,
+        },
+        ..tuning()
+    };
+    let ids: Vec<SessionId> = (0..300)
+        .map(|_| session(&alpha, SessionState::Idle))
+        .collect();
+    // The feed applies sessions in id order: the newest comes last.
+    let newest = *ids.iter().max().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    laptop
+        .wait("every session", |m| m.sessions.len() == ids.len())
+        .await;
+    controller.shutdown().await;
+    drop((laptop, controller));
+
+    // While the controller is down, the newest session starts working and a host switch
+    // declares a new configuration.
+    let mut working = alpha.session(newest).unwrap();
+    working.state = SessionState::Working;
+    alpha.upsert_session(working.clone());
+    links(&alpha, "/nix/store/two", "/nix/store/one");
+    let controller = start(dir.path(), &[&alpha], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    laptop
+        .wait("the working session, from the agent", |m| {
+            m.session(&newest.to_string())["state"] == "working"
+        })
+        .await;
+    two_looks(&systemctl).await;
+    assert!(systemctl.calls().is_empty(), "a session is busy");
+
+    // Once it is idle, the agent restarts.
+    working.state = SessionState::Idle;
+    alpha.upsert_session(working);
+    wait_until("the restart", || !systemctl.calls().is_empty()).await;
+    assert_eq!(systemctl.calls(), ["restart microvm@agent-alpha.service"]);
+}
+
+/// After a controller restart, a stopped agent's sessions are listed as they were last seen;
+/// once the agent runs again, its feed replaces them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_agents_sessions_are_listed_after_a_controller_restart() {
+    let (alpha, beta) = two_agents().await;
+    let systemctl = FakeSystemctl::new();
+    for agent in [ALPHA, BETA] {
+        systemctl.set(&format!("microvm@{agent}.service"), "active");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha, &beta], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    let a = session(&alpha, SessionState::Idle);
+    let (kept, deleted) = (
+        session(&beta, SessionState::Idle),
+        session(&beta, SessionState::Idle),
+    );
+    let mut named = beta.session(kept).unwrap();
+    named.name = Some("inbox".into());
+    beta.upsert_session(named);
+    laptop
+        .wait("every session", |m| {
+            m.sessions.len() == 3 && m.session(&kept.to_string())["name"] == "inbox"
+        })
+        .await;
+    laptop.ok("agent.stop", json!({"agent": BETA})).await;
+    beta.set_down(true);
+    wait_state(&mut laptop, BETA, "stopped").await;
+    controller.shutdown().await;
+    drop((laptop, controller));
+
+    let controller = start(dir.path(), &[&alpha, &beta], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, BETA, "stopped").await;
+    laptop
+        .wait("beta's sessions, as they were", |m| {
+            let shown = m.session(&kept.to_string());
+            shown["agent"] == BETA
+                && shown["name"] == "inbox"
+                && m.sessions.contains_key(&deleted.to_string())
+                && m.sessions.contains_key(&a.to_string())
+        })
+        .await;
+    laptop
+        .err(
+            "session.prompt",
+            json!({"op_id": op(), "id": kept, "content": text("hi")}),
+            "agent_stopped",
+        )
+        .await;
+
+    // Beta deleted a session before it stopped: its feed says so once it runs again.
+    beta.remove_session(deleted);
+    laptop.ok("agent.start", json!({"agent": BETA})).await;
+    beta.set_down(false);
+    laptop
+        .wait("beta's feed replaced them", |m| {
+            !m.sessions.contains_key(&deleted.to_string())
+                && m.sessions.contains_key(&kept.to_string())
+        })
+        .await;
+}
+
+/// A session the agent deleted while the controller was down (and whose summary the
+/// controller never saved) is released by the agent's next snapshot: no call reaches the agent
+/// for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sessions_deleted_while_the_controller_was_down_are_released() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    let (kept, deleted) = (
+        session(&alpha, SessionState::Idle),
+        session(&alpha, SessionState::Idle),
+    );
+    laptop
+        .wait("both sessions", |m| m.sessions.len() == 2)
+        .await;
+    // The controller dies: nothing is saved.
+    drop((laptop, controller));
+    alpha.set_down(true);
+    alpha.remove_session(deleted);
+    alpha.set_down(false);
+
+    let controller = start(dir.path(), &[&alpha], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    laptop
+        .wait("the session left", |m| {
+            m.sessions.contains_key(&kept.to_string())
+        })
+        .await;
+    laptop
+        .err(
+            "session.prompt",
+            json!({"op_id": op(), "id": deleted, "content": text("hi")}),
+            "unknown_session",
+        )
+        .await;
+    assert!(alpha.calls("session.prompt").is_empty());
+}
+
+/// A daemon that never answers `session.subscribe` holds up only its own agent's timelines.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_agents_hung_subscription_doesnt_hold_up_anothers() {
+    let (alpha, beta) = two_agents().await;
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = tuning();
+    let call_timeout = tuning.call_timeout;
+    let controller = start(dir.path(), &[&alpha, &beta], None, tuning);
+    let mut laptop = ui(&controller, "laptop").await;
+    let mut phone = ui(&controller, "phone").await;
+    let a = session(&alpha, SessionState::Idle);
+    let b = session(&beta, SessionState::Idle);
+    laptop
+        .wait("both sessions", |m| m.sessions.len() == 2)
+        .await;
+
+    let _hung = beta.hold("session.subscribe");
+    laptop
+        .send(
+            "session.subscribe",
+            json!({"id": b, "since_seq": 0, "timeline": true}),
+        )
+        .await;
+    wait_until("beta's subscribe", || {
+        beta.calls("session.subscribe").len() == 1
+    })
+    .await;
+    let asked = std::time::Instant::now();
+    phone
+        .ok(
+            "session.subscribe",
+            json!({"id": a, "since_seq": 0, "timeline": true}),
+        )
+        .await;
+    assert!(asked.elapsed() < call_timeout / 2, "{:?}", asked.elapsed());
+}
+
+/// When an agent's socket moves, its old connection goes with the old link: the agent isn't
+/// shown running on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relinking_an_agent_drops_its_old_connection() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let moved = FakeAgentd::named(ALPHA).await;
+    moved.set_down(true);
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+
+    write_manifest(&dir.path().join("agents.json"), &[&moved]);
+    wait_state(&mut laptop, ALPHA, "starting").await;
+    moved.set_down(false);
+    moved.wait_connected(1).await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+}
+
+/// A sessions snapshot over the link's line limit can't be taken: the agent is failed, saying
+/// why, and calls say so too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_whose_sessions_feed_is_too_large_is_failed() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let mut huge = session_summary(SessionId::generate());
+    huge.preview = "x".repeat(17 << 20);
+    alpha.upsert_session(huge);
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = Tuning {
+        call_timeout: Duration::from_millis(500),
+        ..tuning()
+    };
+    let controller = start(dir.path(), &[&alpha], None, tuning);
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "failed").await;
+    assert_eq!(
+        laptop.mirror.agents[ALPHA]["error"],
+        "its sessions feed is too large"
+    );
+    let refused = laptop
+        .err(
+            "session.create",
+            json!({"op_id": op(), "agent": ALPHA}),
+            "agent_failed",
+        )
+        .await;
+    assert_eq!(refused["data"]["reason"], "its sessions feed is too large");
+    assert!(alpha.calls("session.create").is_empty());
 }

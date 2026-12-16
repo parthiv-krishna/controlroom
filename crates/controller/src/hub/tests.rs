@@ -16,6 +16,7 @@ use super::{Hub, SessionChange};
 use crate::attention::tests::summary;
 use crate::auth::AuthPolicy;
 use crate::config::{Services, Tuning};
+use crate::limits::BoundedSummary;
 use crate::store::{OwnerId, Store};
 
 /// A declared agent `name` (no VM: nothing runs it).
@@ -26,7 +27,7 @@ pub(crate) fn agent(name: &str) -> ManifestAgent {
         vm_state_dir: format!("/nonexistent/{name}"),
         vsock_socket: format!("/nonexistent/{name}/vsock.sock"),
         egress_user: format!("cr-egress-{name}"),
-        accounts: vec![],
+        accounts: vec!["codex".into(), "work".into()],
     }
 }
 
@@ -63,7 +64,8 @@ pub(crate) fn report(hub: &Hub, name: &str, session: &SessionSummary) {
             st.set_agents(declared);
         }
     }
-    let change = SessionChange::Upsert(Box::new(session.clone()));
+    let bounded = BoundedSummary::new(session.clone()).expect("within the bounds");
+    let change = SessionChange::Upsert(Box::new(bounded));
     hub.apply_sessions(&agent, vec![(session.id, change)]);
 }
 

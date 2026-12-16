@@ -9,8 +9,9 @@
 //! health covers only sign-in refreshes, and the egress log would have to be tailed across
 //! rotations.) A guest can only make its own sessions show a problem.
 //!
-//! The problem of (agent, account) is the latest one a session of the agent reported for the
-//! account; it ends when a session of the agent on that account completes a run.
+//! The problem of (agent, account) is the latest one a session of the agent reported for one of
+//! the accounts the agent declares (others are the session's own only, so a guest can't grow
+//! the map); it ends when a session of the agent on that account completes a run.
 
 use std::collections::HashMap;
 
@@ -43,15 +44,19 @@ pub(crate) struct CredentialProblems {
 }
 
 impl CredentialProblems {
-    /// Learns from a session's new summary (`previous` is the last one, if any). Returns the
-    /// account whose problem started, changed or ended.
+    /// Learns from a session's new summary (`previous` is the last one, if any) of `agent`,
+    /// which declares `accounts`. Returns the account whose problem started, changed or ended.
     pub(crate) fn observe(
         &mut self,
         agent: &AgentId,
+        accounts: &[String],
         previous: Option<&SessionSummary>,
         current: &SessionSummary,
     ) -> Option<String> {
         if let Some(problem) = &current.credential_problem {
+            if !accounts.contains(&problem.provider) {
+                return None;
+            }
             let key = (agent.clone(), problem.provider.clone());
             let newer = self
                 .problems
@@ -135,11 +140,19 @@ mod tests {
     #[test]
     fn a_problem_shows_on_the_agents_sessions_on_its_account_until_a_run_completes() {
         let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
+        let accounts = ["codex".to_owned(), "work".to_owned()];
         let mut p = CredentialProblems::default();
         let mut failing = on("codex/m1");
         failing.credential_problem = Some(problem("codex", 10));
-        assert_eq!(p.observe(&alpha, None, &failing).as_deref(), Some("codex"));
-        assert_eq!(p.observe(&alpha, None, &failing), None, "nothing new");
+        assert_eq!(
+            p.observe(&alpha, &accounts, None, &failing).as_deref(),
+            Some("codex")
+        );
+        assert_eq!(
+            p.observe(&alpha, &accounts, None, &failing),
+            None,
+            "nothing new"
+        );
 
         let other = on("codex/m2");
         let elsewhere = on("work/m1");
@@ -152,21 +165,41 @@ mod tests {
         done.last_turn_end_seq = Seq(5);
         done.last_outcome = Some(RunOutcome::Completed);
         assert_eq!(
-            p.observe(&beta, Some(&other), &done),
+            p.observe(&beta, &accounts, Some(&other), &done),
             None,
             "another agent's"
         );
         assert_eq!(p.shown(&alpha, &other), Some(problem("codex", 10)));
         assert_eq!(
-            p.observe(&alpha, Some(&other), &done).as_deref(),
+            p.observe(&alpha, &accounts, Some(&other), &done).as_deref(),
             Some("codex")
         );
         assert_eq!(p.shown(&alpha, &other), None);
         // A first sight of a session that completed before says nothing.
-        p.observe(&alpha, None, &failing);
-        assert_eq!(p.observe(&alpha, None, &done), None);
+        p.observe(&alpha, &accounts, None, &failing);
+        assert_eq!(p.observe(&alpha, &accounts, None, &done), None);
         assert!(p.shown(&alpha, &other).is_some());
         p.forget(&alpha);
         assert_eq!(p.shown(&alpha, &other), None);
+    }
+
+    #[test]
+    fn only_the_agents_declared_accounts_are_tracked() {
+        let alpha = AgentId::new("agent-alpha");
+        let mut p = CredentialProblems::default();
+        for n in 0..100 {
+            let mut failing = on(&format!("made-up-{n}/m1"));
+            failing.credential_problem = Some(problem(&format!("made-up-{n}"), 10));
+            assert_eq!(
+                p.observe(&alpha, &["codex".to_owned()], None, &failing),
+                None
+            );
+            assert_eq!(
+                p.shown(&alpha, &failing),
+                failing.credential_problem,
+                "its own problem still shows"
+            );
+        }
+        assert!(p.problems.is_empty());
     }
 }

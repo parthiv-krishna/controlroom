@@ -292,7 +292,42 @@ fn a_session_id_is_its_first_agents_while_it_exists() {
     assert_eq!(ids.claim(s, &beta).unwrap(), Claim::Taken(alpha.clone()));
     // Only its agent releases it.
     ids.release(s, &beta).unwrap();
-    assert_eq!(ids.list().unwrap(), [(s, alpha.clone())]);
+    let owned = |summary| OwnedSession {
+        session: s,
+        agent: alpha.clone(),
+        summary,
+    };
+    assert_eq!(ids.list().unwrap(), [owned(None)]);
     ids.release(s, &alpha).unwrap();
     assert_eq!(ids.claim(s, &beta).unwrap(), Claim::Granted);
+}
+
+#[test]
+fn a_sessions_last_summary_is_saved_with_its_id_and_goes_with_it() {
+    let (store, owner) = store();
+    let repo = store.owner(&owner);
+    let ids = repo.session_agents();
+    let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
+    let mut summary = crate::attention::tests::summary();
+    summary.id = SessionId::generate();
+    let s = summary.id;
+    ids.claim(s, &alpha).unwrap();
+    // Only its agent's summary is saved, and only while the agent owns it.
+    let mut forged = summary.clone();
+    forged.preview = "beta's".into();
+    ids.save_summaries(&[(beta.clone(), forged)]).unwrap();
+    assert_eq!(ids.list().unwrap()[0].summary, None);
+    ids.save_summaries(&[(alpha.clone(), summary.clone())])
+        .unwrap();
+    assert_eq!(
+        ids.list().unwrap(),
+        [OwnedSession {
+            session: s,
+            agent: alpha.clone(),
+            summary: Some(summary.clone()),
+        }]
+    );
+    ids.release(s, &alpha).unwrap();
+    ids.save_summaries(&[(alpha.clone(), summary)]).unwrap();
+    assert!(ids.list().unwrap().is_empty(), "no row comes back");
 }

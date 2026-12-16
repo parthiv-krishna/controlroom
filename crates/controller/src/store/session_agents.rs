@@ -3,10 +3,15 @@
 //! id owns it while the session exists: the same id from another agent is refused (spec §3.1).
 //! The row goes when its agent deletes the session; rows naming a session elsewhere (task
 //! links, contact grants, schedules) name its agent themselves.
+//!
+//! The row keeps the session's last summary (bounded, as the controller showed it), so a
+//! restarted controller lists the sessions of an agent that isn't running; the agent's next
+//! sessions feed replaces them. It goes with the row.
 
 use controlroom_protocol::ids::{AgentId, SessionId};
+use controlroom_protocol::session::SessionSummary;
 
-use super::{OwnerId, Store, StoreResult, parsed_col};
+use super::{OwnerId, Store, StoreResult, parsed_col, to_json};
 
 /// What claiming a session id for an agent found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +20,17 @@ pub enum Claim {
     Granted,
     /// Another agent owns the id.
     Taken(AgentId),
+}
+
+/// A session id an agent owns, with the session's last summary saved.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnedSession {
+    /// The session.
+    pub session: SessionId,
+    /// Its agent.
+    pub agent: AgentId,
+    /// Its last summary, if one was saved (and still reads).
+    pub summary: Option<SessionSummary>,
 }
 
 /// Owner-scoped session ownership.
@@ -58,16 +74,54 @@ impl<'a> SessionAgents<'a> {
         Ok(())
     }
 
-    /// Every session id with its agent.
-    pub fn list(&self) -> StoreResult<Vec<(SessionId, AgentId)>> {
+    /// Saves the summaries of sessions their agents own; a session no longer owned is skipped.
+    pub fn save_summaries(&self, summaries: &[(AgentId, SessionSummary)]) -> StoreResult<()> {
+        self.store.transaction(|tx| {
+            let mut stmt = tx.prepare(
+                "UPDATE session_agents SET summary = ?4
+                 WHERE owner_id = ?1 AND session_id = ?2 AND agent_id = ?3",
+            )?;
+            for (agent, summary) in summaries {
+                stmt.execute((
+                    self.owner.as_str(),
+                    summary.id.to_string(),
+                    agent.as_str(),
+                    to_json(summary)?,
+                ))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Every session id with its agent and last summary.
+    pub fn list(&self) -> StoreResult<Vec<OwnedSession>> {
         let conn = self.store.lock();
-        let mut stmt =
-            conn.prepare("SELECT session_id, agent_id FROM session_agents WHERE owner_id = ?1")?;
+        let mut stmt = conn.prepare(
+            "SELECT session_id, agent_id, summary FROM session_agents WHERE owner_id = ?1",
+        )?;
         let rows = stmt
             .query_map([self.owner.as_str()], |r| {
-                Ok((parsed_col(r, 0)?, AgentId::new(r.get::<_, String>(1)?)))
+                Ok((
+                    parsed_col::<SessionId>(r, 0)?,
+                    AgentId::new(r.get::<_, String>(1)?),
+                    r.get::<_, Option<String>>(2)?,
+                ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
+        Ok(rows
+            .into_iter()
+            .map(|(session, agent, summary)| OwnedSession {
+                summary: summary.and_then(|json| {
+                    serde_json::from_str::<SessionSummary>(&json)
+                        .inspect_err(|e| {
+                            tracing::warn!(%agent, %session, error = %e, "a saved summary doesn't read")
+                        })
+                        .ok()
+                        .filter(|s| s.id == session)
+                }),
+                session,
+                agent,
+            })
+            .collect())
     }
 }

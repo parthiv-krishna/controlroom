@@ -5,13 +5,18 @@
 //!   for that agent in the store (`session_agents`); the same id from another agent is refused
 //!   and logged with both agents. An agent has at most
 //!   [`crate::Tuning::max_sessions_per_agent`] sessions.
-//! - **Bounds:** summaries are cut to [`crate::limits`]' bounds before anything sees them.
+//! - **Bounds:** only summaries cut to [`crate::limits`]' bounds reach the cache
+//!   ([`BoundedSummary`]).
 //! - **Credential problems** of (agent, account) show on the agent's sessions on the account
 //!   ([`super::credentials`]).
+//! - **Saved summaries:** each session's last summary is saved with its id
+//!   ([`Self::take_unsaved`], `crate::Hub::save_summaries`), so after a controller restart the
+//!   sessions of an agent that isn't running are listed as they were. They show once the agent
+//!   is declared.
 //!
 //! The cache survives a lost link to an agent and is replaced by its next snapshot.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::session::SessionSummary;
@@ -19,7 +24,8 @@ use controlroom_protocol::ui::{StateEvent, UiSessionSummary};
 
 use super::credentials::CredentialProblems;
 use super::{BusEvent, HubState};
-use crate::store::{Claim, OwnerRepo};
+use crate::limits::BoundedSummary;
+use crate::store::{Claim, OwnedSession, OwnerRepo};
 
 /// One session in the cache.
 #[derive(Debug, Clone)]
@@ -28,6 +34,9 @@ pub(crate) struct SessionEntry {
     pub agent: AgentId,
     /// Its agent daemon's summary, bounded.
     pub summary: SessionSummary,
+    /// The summary is the saved one, not yet seen on the agent's feed: the feed's next one is a
+    /// first observation (for attention and pushes).
+    pub restored: bool,
 }
 
 /// The hub's view of every agent's sessions.
@@ -36,6 +45,10 @@ pub(crate) struct Sessions {
     entries: BTreeMap<SessionId, SessionEntry>,
     /// The agent of every session id claimed (the store's `session_agents`).
     owners: HashMap<SessionId, AgentId>,
+    /// The saved summaries of agents that aren't declared (yet), by agent.
+    saved: HashMap<AgentId, Vec<SessionSummary>>,
+    /// Sessions whose summary changed since it was last saved.
+    unsaved: BTreeSet<SessionId>,
     credentials: CredentialProblems,
 }
 
@@ -43,18 +56,26 @@ pub(crate) struct Sessions {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SessionChange {
     /// A session appeared or changed.
-    Upsert(Box<SessionSummary>),
+    Upsert(Box<BoundedSummary>),
     /// A session was deleted.
     Remove,
 }
 
 impl Sessions {
-    /// A cache knowing the session ids claimed before.
-    pub(crate) fn new(owners: Vec<(SessionId, AgentId)>) -> Self {
-        Self {
-            owners: owners.into_iter().collect(),
-            ..Self::default()
+    /// A cache knowing the session ids claimed before, with their saved summaries.
+    pub(crate) fn new(owned: Vec<OwnedSession>) -> Self {
+        let mut sessions = Self::default();
+        for o in owned {
+            if let Some(summary) = o.summary {
+                sessions
+                    .saved
+                    .entry(o.agent.clone())
+                    .or_default()
+                    .push(summary);
+            }
+            sessions.owners.insert(o.session, o.agent);
         }
+        sessions
     }
 
     /// A session.
@@ -63,9 +84,18 @@ impl Sessions {
     }
 
     /// The agent a session id belongs to (also after the session left the cache, e.g. its
-    /// agent is stopped).
+    /// agent is no longer declared).
     pub(crate) fn agent_of(&self, id: SessionId) -> Option<&AgentId> {
         self.owners.get(&id)
+    }
+
+    /// The session ids `agent` owns.
+    pub(crate) fn owned_by(&self, agent: &AgentId) -> BTreeSet<SessionId> {
+        self.owners
+            .iter()
+            .filter(|(_, owner)| *owner == agent)
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// The sessions of `agent`.
@@ -95,6 +125,26 @@ impl Sessions {
         sessions.sort_by_key(|s| (s.summary.created_at, s.summary.id));
         sessions
     }
+
+    /// The summaries changed since they were last saved, of `agent` (or of every agent), now
+    /// taken as saved.
+    pub(crate) fn take_unsaved(
+        &mut self,
+        agent: Option<&AgentId>,
+    ) -> Vec<(AgentId, SessionSummary)> {
+        let mut taken = Vec::new();
+        self.unsaved.retain(|id| {
+            let Some(entry) = self.entries.get(id) else {
+                return false;
+            };
+            if agent.is_some_and(|a| *a != entry.agent) {
+                return true;
+            }
+            taken.push((entry.agent.clone(), entry.summary.clone()));
+            false
+        });
+        taken
+    }
 }
 
 impl HubState {
@@ -111,8 +161,8 @@ impl HubState {
         }
         for (id, change) in changes {
             match change {
-                SessionChange::Upsert(summary) if summary.id == id => {
-                    self.session_upserted(repo, max_sessions, agent, *summary)
+                SessionChange::Upsert(summary) if summary.get().id == id => {
+                    self.session_upserted(repo, max_sessions, agent, summary.into_inner())
                 }
                 SessionChange::Upsert(_) => {}
                 SessionChange::Remove => self.session_removed(repo, agent, id),
@@ -139,7 +189,7 @@ impl HubState {
             }
             None => {}
         }
-        if self.sessions.of_agent(agent).count() >= max_sessions {
+        if self.sessions.owned_by(agent).len() >= max_sessions {
             tracing::warn!(%agent, session = %id, "refused a session: the agent has {max_sessions}");
             return false;
         }
@@ -168,28 +218,35 @@ impl HubState {
         repo: &OwnerRepo<'_>,
         max_sessions: usize,
         agent: &AgentId,
-        mut summary: SessionSummary,
+        summary: SessionSummary,
     ) {
         let id = summary.id;
         if !self.claim(repo, max_sessions, agent, id) {
             return;
         }
-        if crate::limits::bound_summary(&mut summary) {
-            tracing::debug!(%agent, session = %id, "cut a session summary to the bounds");
-        }
         let entry = SessionEntry {
             agent: agent.clone(),
             summary,
+            restored: false,
         };
         let previous = self.sessions.entries.insert(id, entry.clone());
-        let previous = previous.map(|e| e.summary);
+        if previous.as_ref().is_none_or(|e| e.summary != entry.summary) {
+            self.sessions.unsaved.insert(id);
+        }
+        // A restored summary was never observed: this one is the first.
+        let previous = previous.filter(|e| !e.restored).map(|e| e.summary);
         if previous.as_ref() == Some(&entry.summary) {
             return;
         }
-        let account = self
-            .sessions
-            .credentials
-            .observe(agent, previous.as_ref(), &entry.summary);
+        let accounts = self
+            .agents
+            .get(agent)
+            .map(|a| a.manifest.accounts.as_slice())
+            .unwrap_or_default();
+        let account =
+            self.sessions
+                .credentials
+                .observe(agent, accounts, previous.as_ref(), &entry.summary);
         let _ = self.bus.send(BusEvent::Session {
             agent: agent.clone(),
             previous: previous.map(Box::new),
@@ -227,6 +284,7 @@ impl HubState {
             return;
         }
         self.sessions.owners.remove(&id);
+        self.sessions.unsaved.remove(&id);
         if let Err(e) = repo.session_agents().release(id, agent) {
             tracing::warn!(%agent, session = %id, error = %e, "releasing a session id");
         }
@@ -237,8 +295,31 @@ impl HubState {
         self.emit(StateEvent::SessionRemoved { session_id: id });
     }
 
+    /// Lists a newly declared agent's saved sessions (as they were when last seen; its feed
+    /// replaces them).
+    pub(crate) fn restore_agent_sessions(&mut self, agent: &AgentId) {
+        for summary in self.sessions.saved.remove(agent).unwrap_or_default() {
+            if self.sessions.owners.get(&summary.id) != Some(agent)
+                || self.sessions.entries.contains_key(&summary.id)
+            {
+                continue;
+            }
+            let entry = SessionEntry {
+                agent: agent.clone(),
+                summary,
+                restored: true,
+            };
+            let shown = self.sessions.shown(&entry);
+            self.sessions.entries.insert(entry.summary.id, entry);
+            self.emit(StateEvent::SessionUpserted {
+                session: Box::new(shown),
+            });
+        }
+    }
+
     /// Takes an agent that is no longer declared out of the feed. Its session ids stay its own,
-    /// and nothing else about them changes (schedules, pushes): it may be declared again.
+    /// with their summaries, and nothing else about them changes (schedules, pushes): it may be
+    /// declared again.
     pub(crate) fn drop_agent_sessions(&mut self, agent: &AgentId) {
         let gone: Vec<SessionId> = self
             .sessions
@@ -248,7 +329,13 @@ impl HubState {
             .map(|(id, _)| *id)
             .collect();
         for id in gone {
-            self.sessions.entries.remove(&id);
+            if let Some(entry) = self.sessions.entries.remove(&id) {
+                self.sessions
+                    .saved
+                    .entry(agent.clone())
+                    .or_default()
+                    .push(entry.summary);
+            }
             self.emit(StateEvent::SessionRemoved { session_id: id });
         }
         self.sessions.credentials.forget(agent);

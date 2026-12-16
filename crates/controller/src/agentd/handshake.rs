@@ -10,6 +10,7 @@ use controlroom_protocol::{
 use serde_json::Value;
 
 use super::client::{CallError, DaemonClient};
+use crate::limits;
 
 /// Why the handshake failed.
 #[derive(Debug, Clone, thiserror::Error)]
@@ -37,14 +38,16 @@ pub enum HelloError {
     Call(CallError),
 }
 
-/// Says the agent daemon API `hello` as controller `controller_id`.
+/// Says the agent daemon API `hello` as controller `controller_id`. The daemon's version (a
+/// guest's string, shown in the agent's error and logged) is cut to [`limits::VERSION`].
 pub async fn agentd_hello(
     client: &DaemonClient,
     client_name: &str,
     controller_id: ControllerId,
 ) -> Result<HelloResult, HelloError> {
-    let result: HelloResult =
+    let mut result: HelloResult =
         typed(hello_value(client, AGENTD_PROTOCOL_VERSION, client_name, controller_id).await?)?;
+    limits::cut(&mut result.daemon_version, limits::VERSION);
     check_version(
         AGENTD_PROTOCOL_VERSION,
         &result.daemon_version,
@@ -74,12 +77,15 @@ async fn hello_value(
         Err(CallError::Rpc(e)) => match e.data {
             Some(ErrorData::IncompatibleVersion {
                 protocol_version,
-                version: daemon_version,
-            }) => Err(HelloError::Incompatible {
-                daemon_version,
-                protocol_version,
-                expected: version,
-            }),
+                version: mut daemon_version,
+            }) => {
+                limits::cut(&mut daemon_version, limits::VERSION);
+                Err(HelloError::Incompatible {
+                    daemon_version,
+                    protocol_version,
+                    expected: version,
+                })
+            }
             Some(ErrorData::ControllerConflict {
                 controller_id,
                 connected_since,
