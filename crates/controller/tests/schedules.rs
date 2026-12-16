@@ -217,6 +217,7 @@ async fn downtime_skips_or_runs_once() {
 
     let first = start(&store, &clock, &agentd);
     let mut a = ui(&first, "laptop").await;
+    wait_state(&mut a, session, "idle").await;
     let skip = every_minute(&mut a, session, "skipper", json!({})).await;
     let once = every_minute(&mut a, session, "catcher", json!({"missed": "run_once"})).await;
     drop(a);
@@ -261,6 +262,7 @@ async fn an_unreachable_agent_daemon_is_retried_until_the_next_due_time() {
     let c = start(&dir.path().join("c.sqlite"), &clock, &agentd);
     let mut a = ui(&c, "laptop").await;
     agentd.wait_connected(1).await;
+    wait_state(&mut a, session, "idle").await;
     let id = every_minute(&mut a, session, "inbox", json!({})).await;
 
     // Away at +1 min, back before +2 min: delivered late.
