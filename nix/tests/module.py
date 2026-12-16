@@ -49,22 +49,15 @@ idp.wait_for_unit("mock-idp.service")
 idp.wait_for_open_port(8000)
 server.wait_for_unit("multi-user.target")
 
-with subtest("without its master key the service doesn't start"):
+with subtest("without its credentials the service doesn't start"):
     for name, value in SECRETS.items():
         write_secret(name, f"echo {shlex.quote(value)}")
-    write_secret("vapid-key", "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256")
     # systemd can't load the missing credential, so the server never runs; it keeps retrying.
     server.wait_until_succeeds("journalctl -u controlroom | grep -q 'step CREDENTIALS'")
     server.fail("systemctl is-active controlroom")
 
-with subtest("a malformed master key is refused"):
-    write_secret("master-key", "echo not-a-key")
-    server.succeed("systemctl restart controlroom || true")
-    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'refusing to start: master key file .* invalid format'")
-    server.fail("systemctl is-active controlroom")
-
-with subtest("it starts with a master key"):
-    write_secret("master-key", "openssl rand -base64 32")
+with subtest("it starts with its credentials"):
+    write_secret("vapid-key", "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256")
     server.succeed("systemctl restart controlroom")
     server.wait_for_unit("controlroom.service")
     server.wait_for_open_port(8080)
@@ -94,7 +87,7 @@ with subtest("the rendered configuration holds no secrets"):
     for value in SECRETS.values():
         assert value not in text, f"{value} leaked into {config}"
     assert 'client_id_file = "oidc-client-id"' in text, text
-    assert server.succeed(f"stat -c %a {KEYS}/master-key").strip() == "600"
+    assert server.succeed(f"stat -c %a {KEYS}/client-secret").strip() == "600"
 
 with subtest("request hardening"):
     assert status(server.succeed(f"curl -s -o /dev/null -D - -H 'Host: evil.example.com' {BASE}/")) == 421
@@ -151,17 +144,16 @@ with subtest("the agent daemon runs as its own user and serves the web server"):
     assert re.search(r"(?m)^NoNewPrivs:\s+1$", proc), "no new privileges"
     for setting in ("KillMode=process", "MemoryDenyWriteExecute=no", "ProtectSystem=strict", "ProtectHome=yes"):
         server.succeed(f"systemctl show controlroom-agent | grep -qx {setting}")
-    # The daemon's CLI, the bundle and nono are on the agent user's login PATH; its doctor
-    # (as an admin would run it, without flags) finds the daemon's directories through
-    # /etc/controlroom-agent/agentd.toml, nono and Landlock.
-    print(server.succeed("su -l controlroom-agent -c 'command -v controlroom-agentd controlroom-pi controlroom-pi-models nono'"))
+    # The daemon's CLI and the bundle are on the agent user's login PATH; its doctor (as an
+    # admin would run it, without flags) finds the daemon's directories through
+    # /etc/controlroom-agent/agentd.toml.
+    print(server.succeed("su -l controlroom-agent -c 'command -v controlroom-agentd controlroom-pi controlroom-pi-models'"))
     doctor = server.succeed("su -l controlroom-agent -c 'controlroom-agentd doctor'")
     report = json.loads(doctor)
-    assert report["nono"]["status"] == "ok" and report["landlock_abi"], doctor
     assert [a["status"] for a in report["agents"]] == ["ok"], doctor
     assert report["agents_config"] == "/etc/controlroom-agent/agents.toml", doctor
     print(server.succeed("systemd-analyze security --no-pager controlroom-agent.service | tail -n 1"))
-    server.succeed("test -d /var/lib/controlroom-agent -a -d /var/tmp/controlroom-agent")
+    server.succeed("test -d /var/lib/controlroom-agent")
     # A restart of the agent daemon: the web server reconnects.
     server.succeed("systemctl restart controlroom-agent")
     server.wait_until_succeeds("journalctl -u controlroom | grep -q 'agent daemon connection lost'")

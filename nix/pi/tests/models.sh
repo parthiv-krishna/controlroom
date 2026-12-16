@@ -109,7 +109,7 @@ signed_in && fail "still signed in"
 if helper logout --provider mock-sub 2>/dev/null; then fail "signed out twice"; fi
 
 # Browser: open the sign-in page, paste the URL the browser ends on (pi's loopback callback on
-# this machine, which the helper delivers).
+# the server, which the helper delivers).
 start_login
 expect choose
 send '{"input": "browser"}'

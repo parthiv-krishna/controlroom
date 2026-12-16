@@ -17,8 +17,8 @@
 // protocol's LoginStep: choose, open_url, device_code, input, progress, done, failed) and reads
 // `{"input": TEXT}` and `{"cancel": true}` lines. An input answers pi's pending prompt (an
 // option, an answer, or the pasted code or redirect URL for its manual-code prompt); with no
-// prompt pending, a pasted loopback redirect URL is delivered to pi's callback listener on this
-// machine (where the browser can't reach it). Errors never contain token material.
+// prompt pending, a pasted loopback redirect URL is delivered to pi's callback listener on the
+// server (where the browser can't reach it). Errors never contain token material.
 // Exit status: 0 done, 1 failed or cancelled, 2 usage.
 
 import { randomUUID } from "node:crypto";
@@ -142,7 +142,7 @@ function ask(prompt) {
   });
 }
 
-/** A loopback URL (pi's callback listener on this machine). */
+/** A loopback URL (pi's callback listener on the server). */
 function loopback(text) {
   try {
     const url = new URL(text.trim());

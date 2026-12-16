@@ -5,8 +5,8 @@
 #
 # Secrets never enter the Nix store: they are absolute paths to files (e.g. sops-nix or agenix
 # outputs, readable by root only), handed to the service with `LoadCredential=`, which systemd
-# reads as root. The generated configuration names them by credential: master-key,
-# oidc-client-id, oidc-client-secret and vapid-key.
+# reads as root. The generated configuration names them by credential: oidc-client-id,
+# oidc-client-secret and vapid-key.
 #
 # The server listens on loopback; the reverse proxy (TLS, the public name) and the identity
 # provider's client registration belong to the deployer's own configuration.
@@ -23,7 +23,6 @@ let
   settingsFormat = pkgs.formats.toml { };
 
   credentials = {
-    master-key = cfg.masterKeyFile;
     oidc-client-id = if cfg.auth.mode == "oidc" then oidc.clientIdFile else null;
     oidc-client-secret = if cfg.auth.mode == "oidc" then oidc.clientSecretFile else null;
     vapid-key = cfg.push.vapidPrivateKeyFile;
@@ -43,11 +42,11 @@ in
   imports = [ ./agent-module.nix ];
 
   options.services.controlroom = {
-    enable = lib.mkEnableOption "controlroom, the web server supervising pi coding agents over SSH";
+    enable = lib.mkEnableOption "controlroom, the web server supervising pi coding agents";
 
     package = mkOption {
       type = types.package;
-      description = "The controlroom-web package (it bundles the UI and the static daemons).";
+      description = "The controlroom-web package (it bundles the UI).";
     };
 
     listenAddress = mkOption {
@@ -73,17 +72,6 @@ in
         The origin browsers use: a bare https origin (the app is served at `/`). It defines
         the OIDC redirect URI (`<publicUrl>/auth/callback`), the Host allowlist and the
         expected Origin; forwarded headers are never trusted. Required with OIDC.
-      '';
-    };
-
-    masterKeyFile = mkOption {
-      type = types.nullOr types.path;
-      default = null;
-      example = "/run/secrets/controlroom/master_key";
-      description = ''
-        The master key that seals the SSH keys in the database (required): 32 random bytes,
-        raw, hex or base64, e.g. `openssl rand -base64 32`. Keep it outside the Nix store; it
-        is loaded with `LoadCredential=`. Losing it means re-adding every machine's key.
       '';
     };
 
@@ -181,10 +169,6 @@ in
       in
       [
         {
-          assertion = cfg.masterKeyFile != null;
-          message = "services.controlroom.masterKeyFile is required: the master key seals the SSH keys in the database and is never generated (e.g. `openssl rand -base64 32`, kept outside the Nix store).";
-        }
-        {
           assertion = isOidc -> cfg.publicUrl != null && lib.hasPrefix "https://" cfg.publicUrl;
           message = "services.controlroom.publicUrl must be set to an https origin with OIDC (it defines the redirect URI and the allowed Host and Origin).";
         }
@@ -210,7 +194,6 @@ in
       {
         inherit listen;
         # Relative secret paths name credentials (LoadCredential below).
-        master_key_file = "master-key";
         auth.mode = cfg.auth.mode;
       }
       (lib.mkIf cfg.agent.enable { agentd_socket = cfg.agent.socket; })
@@ -263,8 +246,8 @@ in
         # The agent daemon's socket (group controlroom-agent, mode 0660).
         SupplementaryGroups = lib.optional cfg.agent.enable "controlroom-agent";
 
-        # Hardening. The server only serves HTTP, talks SSH to the machines and HTTPS to the
-        # identity provider and push services; it starts no processes.
+        # Hardening. The server only serves HTTP, talks to the agent daemon's socket and HTTPS to
+        # the identity provider and push services; it starts no processes.
         CapabilityBoundingSet = "";
         AmbientCapabilities = "";
         NoNewPrivileges = true;

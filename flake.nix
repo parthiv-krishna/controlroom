@@ -1,5 +1,5 @@
 {
-  description = "controlroom: supervise pi coding-agent sessions across machines";
+  description = "controlroom: supervise pi coding-agent sessions";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -34,14 +34,12 @@
           )
         );
       webFor = pkgs: import ./nix/web.nix { inherit pkgs; };
-      nonoFor = pkgs: import ./nix/nono.nix { inherit pkgs; };
       piFor = pkgs: import ./nix/pi.nix { inherit pkgs; };
       extensionFor = pkgs: import ./nix/extension.nix { inherit pkgs; };
       # services.controlroom.agent's packages.
       agentFor = pkgs: {
         package = (rustFor pkgs).controlroomAgentd;
         piBundle = (piFor pkgs).bundle;
-        nono = nonoFor pkgs;
       };
       e2eFor =
         pkgs:
@@ -57,7 +55,6 @@
         import ./nix/rust.nix {
           inherit pkgs crane;
           webDist = (webFor pkgs).dist;
-          nono = nonoFor pkgs;
         };
     in
     {
@@ -75,7 +72,6 @@
             agent = {
               package = lib.mkDefault packages.controlroom-agentd;
               piBundle = lib.mkDefault packages.controlroom-pi;
-              nono = lib.mkDefault packages.nono;
             };
           };
         };
@@ -92,14 +88,6 @@
           web-dist = web.dist;
           controlroom-web = rust.controlroomWeb;
           controlroom-agentd = rust.controlroomAgentd;
-          # Static musl daemon binaries, deployed to execution machines over SSH.
-          controlroomd-x86_64-linux = rust.controlroomdStatic.x86_64;
-          controlroomd-aarch64-linux = rust.controlroomdStatic.aarch64;
-          # The pinned nono, static, bundled with them for the hosts.
-          nono-x86_64-linux = rust.nonoStatic.x86_64;
-          nono-aarch64-linux = rust.nonoStatic.aarch64;
-          # The sandbox, pinned to the version the profiles are validated against.
-          nono = nonoFor pkgs;
           # pi pinned for controlroom: launcher, @controlroom/pi, OAuth helper.
           controlroom-pi = (piFor pkgs).bundle;
           # The Playwright runner of the VM test and the VM test run ($out has its logs).
@@ -124,11 +112,6 @@
             fmt
             test
             ;
-          controlroomd-static-x86_64 = rust.controlroomdStatic.x86_64;
-          controlroomd-static-aarch64 = rust.controlroomdStatic.aarch64;
-          # Static and stripped; the x86_64 one asserts `nono --version`.
-          nono-static-x86_64 = rust.nonoStatic.x86_64;
-          nono-static-aarch64 = rust.nonoStatic.aarch64;
           controlroom-web = rust.controlroomWeb;
           protocol-ts-drift = rust.protocolTsDrift;
           web-check = web.check;
@@ -136,12 +119,6 @@
           extension-pi = (extensionFor pkgs).check;
           # pi sends a pasted Anthropic subscription token's stand-in as a subscription's.
           agentd-pi-subscription-token = rust.piSubscriptionToken (piFor pkgs).bundle;
-          # A profile's model allow-list: pi lists, accepts and calls only the allowed providers.
-          agentd-pi-model-policy = rust.piModelPolicy (piFor pkgs).bundle;
-          # Two profiles across the real stack, with real pi on mock models.
-          e2e-profiles = rust.e2eProfiles (piFor pkgs).bundle;
-          # Builds the pinned nono; its install check asserts `nono --version`.
-          nono = nonoFor pkgs;
           # services.controlroom's assertions and generated settings.
           module-eval = import ./nix/tests/module-eval.nix {
             inherit pkgs;
@@ -151,10 +128,9 @@
         // (piFor pkgs).checks
         # The browser end-to-end test in NixOS VMs (needs KVM): x86_64 only.
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # The browser end-to-end test: web server and agent daemon on the server VM, two
-          # execution hosts with only controlroomd and the nono it uploads with it.
+          # The browser end-to-end test: web server, agent daemon and the mock model on one VM.
           vm-e2e = (e2eFor pkgs).check;
-          # services.controlroom in a VM: secrets, OIDC rendering, sandbox, exposure.
+          # services.controlroom in a VM: secrets, OIDC rendering, systemd hardening, exposure.
           vm-module = import ./nix/tests/module.nix {
             inherit pkgs;
             module = ./nix/module.nix;

@@ -6,14 +6,14 @@
 #   (`StateDirectory`: the sessions, transcripts and pi's agent dir with `auth.json`).
 # - `KillMode=process`: the detached supervisors (one per running pi) outlive restarts and
 #   upgrades of the daemon; the next daemon reconnects to them.
-# - No `MemoryDenyWriteExecute` (pi is Node, which needs W^X pages); nono confines each pi
-#   with Landlock, so the unit keeps the hardening that doesn't get in nono's way.
-# - The `controlroom-pi` bundle and nono on the agent user's PATH (its per-user profile, which
-#   the login shell agents start in puts on PATH).
+# - No `MemoryDenyWriteExecute` (pi is Node, which needs W^X pages). **Temporary:** pi runs
+#   unconfined as the agent user, in each session's directory, until agents run in VMs.
+# - The `controlroom-pi` bundle on the agent user's PATH (its per-user profile, which the login
+#   shell agents start in puts on PATH).
 # - Model credentials as systemd credentials (`LoadCredential=`, e.g. sops-nix outputs): pi's
 #   `models.json` names them as `"apiKey": "!cat $CREDENTIALS_DIRECTORY/<name>"`, which only
-#   `controlroom-agentd credential` (nono's credential helper, outside the sandbox) resolves.
-# - Its configuration (agents.toml, sandbox.toml) in /etc/controlroom-agent, with agentd.toml naming
+#   `controlroom-agentd credential` resolves; sessions see stand-ins.
+# - Its configuration (agents.toml, credentials.toml) in /etc/controlroom-agent, with agentd.toml naming
 #   the daemon's directories, so the CLI run as the agent user (`sudo -u controlroom-agent -i
 #   controlroom-agentd login|doctor|ctl`) works on the daemon's files without flags.
 # - Model providers can also be managed in the UI (Settings › Models): they live in
@@ -35,13 +35,10 @@ let
 
   user = "controlroom-agent";
   stateDir = "/var/lib/controlroom-agent";
-  # nono binds unix sockets in its TMPDIR, so the path must stay short (≤ 28 bytes); not a
-  # PrivateTmp or RuntimeDirectory, which systemd removes while detached sessions still use it.
-  nonoTmp = "/var/tmp/controlroom-agent";
 
   configFiles = {
     agents = tomlFormat.generate "agents.toml" cfg.agents;
-    sandbox = tomlFormat.generate "sandbox.toml" cfg.sandbox;
+    credentials = tomlFormat.generate "credentials.toml" cfg.credentialsConfig;
   };
   # The daemon's directories, for its CLI (crates/agentd/src/dirs.rs).
   dirsFile = tomlFormat.generate "agentd.toml" {
@@ -60,8 +57,8 @@ in
       type = types.bool;
       default = true;
       description = ''
-        Run controlroom-agentd, the agent daemon, on this machine (with services.controlroom).
-        Sessions need it: pi runs here, its tools run on the machines' workspaces.
+        Run controlroom-agentd, the agent daemon, on this server (with services.controlroom).
+        Sessions need it: pi runs here.
       '';
     };
 
@@ -73,11 +70,6 @@ in
     piBundle = mkOption {
       type = types.package;
       description = "The controlroom-pi bundle (pinned pi, @controlroom/pi, its launcher and the OAuth helper).";
-    };
-
-    nono = mkOption {
-      type = types.package;
-      description = "The nono sandbox, pinned to the version controlroom validates (the flake's `nono`).";
     };
 
     extraPackages = mkOption {
@@ -98,7 +90,7 @@ in
       '';
     };
 
-    sandbox = mkOption {
+    credentialsConfig = mkOption {
       type = types.submodule { freeformType = tomlFormat.type; };
       default = { };
       example = {
@@ -111,9 +103,9 @@ in
         ];
       };
       description = ''
-        `sandbox.toml` (see `crates/agentd/src/config/sandbox.rs`): above all the model
-        `routes`, one credential route per provider. `nono`, `oauth_helper` and `nono_tmp`
-        default to this module's packages and directories.
+        `credentials.toml` (see `crates/agentd/src/config/credentials.rs`): the model
+        credential `routes`, one per provider, and the helpers. `oauth_helper` and
+        `models_helper` default to the bundle's.
       '';
     };
 
@@ -175,11 +167,9 @@ in
   config = lib.mkIf (config.services.controlroom.enable && cfg.enable) {
     services.controlroom.agent = {
       agents.agents.pi.command = lib.mkDefault "controlroom-pi";
-      sandbox = {
-        nono = lib.mkDefault (lib.getExe cfg.nono);
+      credentialsConfig = {
         oauth_helper = lib.mkDefault "${cfg.piBundle}/bin/controlroom-pi-oauth";
         models_helper = lib.mkDefault "${cfg.piBundle}/bin/controlroom-pi-models";
-        nono_tmp = lib.mkDefault nonoTmp;
       };
     };
 
@@ -193,24 +183,16 @@ in
       packages = [
         cfg.package
         cfg.piBundle
-        cfg.nono
       ]
       ++ cfg.extraPackages;
     };
     users.groups.${user} = { };
 
-    # /etc/controlroom-agent ($CONFIGURATION_DIRECTORY). Not a store path: pi's sandbox reads
-    # /nix/store, and the daemon's configuration must stay out of its reach.
+    # /etc/controlroom-agent ($CONFIGURATION_DIRECTORY).
     environment.etc = {
       "controlroom-agent/agents.toml".source = configFiles.agents;
-      "controlroom-agent/sandbox.toml".source = configFiles.sandbox;
+      "controlroom-agent/credentials.toml".source = configFiles.credentials;
       "controlroom-agent/agentd.toml".source = dirsFile;
-    };
-
-    systemd.tmpfiles.settings.controlroom-agent.${nonoTmp}.d = {
-      inherit user;
-      group = user;
-      mode = "0700";
     };
 
     systemd.services.controlroom-agent = {
@@ -219,10 +201,7 @@ in
       after = [ "network.target" ];
       # Restarting is harmless: running sessions outlive it.
       restartTriggers = lib.attrValues configFiles ++ [ dirsFile ];
-      path = [
-        cfg.piBundle
-        cfg.nono
-      ];
+      path = [ cfg.piBundle ];
       # pi's agent dir, with the declared files (copies: pi rewrites settings.json).
       preStart = ''
         install -d -m 0700 ${stateDir}/agent
@@ -248,10 +227,9 @@ in
         RuntimeDirectoryMode = "0750";
         UMask = "0077";
         LoadCredential = lib.mapAttrsToList (name: file: "${name}:${toString file}") cfg.credentials;
-        ReadWritePaths = [ nonoTmp ];
 
-        # Hardening that leaves nono (Landlock, seccomp, its proxy) and Node working: no
-        # MemoryDenyWriteExecute, no system call filter or namespace restrictions of our own.
+        # Hardening that leaves Node working: no MemoryDenyWriteExecute, no system call filter or
+        # namespace restrictions of our own.
         NoNewPrivileges = true;
         CapabilityBoundingSet = "";
         AmbientCapabilities = "";

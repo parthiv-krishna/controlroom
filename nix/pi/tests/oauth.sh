@@ -49,7 +49,7 @@ credential access-soon refresh-soon "$((($(date +%s) + 120) * 1000))" >"$agent/a
 [ "$(helper --provider mock-sub --valid-for-secs 600)" = access-2 ] || fail "expiring token served"
 [ "$(tail -n 1 "$log")" = "refresh_token refresh-soon" ] || fail "requests: $(cat "$log")"
 
-# Concurrent helpers (as several sessions' nono proxies) refresh once: pi's auth.json lock.
+# Concurrent helpers (as several sessions' brokers) refresh once: pi's auth.json lock.
 credential access-x refresh-x 1000 >"$agent/auth.json"
 : >"$log"
 pids=()

@@ -24,7 +24,6 @@ let
             agent = {
               package = pkgs.emptyDirectory;
               piBundle = pkgs.emptyDirectory;
-              nono = pkgs.emptyDirectory;
             };
           };
         }
@@ -57,7 +56,6 @@ let
   oidc = {
     controlroom = {
       publicUrl = "https://controlroom.example.com";
-      masterKeyFile = "/run/secrets/master-key";
       auth.oidc = {
         issuer = "https://id.example.com";
         clientIdFile = "/run/secrets/client-id";
@@ -77,13 +75,11 @@ let
     );
     devTokenOnLoopback = failures {
       controlroom = {
-        masterKeyFile = "/run/secrets/master-key";
         auth.mode = "dev-token";
       };
     };
     devTokenRendered = rendered {
       controlroom = {
-        masterKeyFile = "/run/secrets/master-key";
         auth.mode = "dev-token";
         port = 9000;
         settings.session_ttl_days = 7;
@@ -91,7 +87,6 @@ let
     };
     devTokenEverywhere = failures {
       controlroom = {
-        masterKeyFile = "/run/secrets/master-key";
         auth.mode = "dev-token";
         listenAddress = "0.0.0.0";
       };
@@ -100,7 +95,6 @@ let
 
   expected = {
     nothingConfigured = [
-      "services.controlroom.masterKeyFile is required: the master key seals the SSH keys in the database and is never generated (e.g. `openssl rand -base64 32`, kept outside the Nix store)."
       "services.controlroom.publicUrl must be set to an https origin with OIDC (it defines the redirect URI and the allowed Host and Origin)."
       "services.controlroom.auth.oidc needs issuer and clientSecretFile."
       "services.controlroom.auth.oidc needs exactly one of clientId and clientIdFile."
@@ -112,7 +106,6 @@ let
         listen = "127.0.0.1:8080";
         agentd_socket = "/run/controlroom-agent/agentd.sock";
         public_url = "https://controlroom.example.com";
-        master_key_file = "master-key";
         auth = {
           mode = "oidc";
           oidc = {
@@ -126,7 +119,6 @@ let
         push.vapid_key_file = "vapid-key";
       };
       LoadCredential = [
-        "master-key:/run/secrets/master-key"
         "oidc-client-id:/run/secrets/client-id"
         "oidc-client-secret:/run/secrets/client-secret"
         "vapid-key:/run/secrets/vapid"
@@ -140,11 +132,10 @@ let
       settings = {
         listen = "127.0.0.1:9000";
         agentd_socket = "/run/controlroom-agent/agentd.sock";
-        master_key_file = "master-key";
         auth.mode = "dev-token";
         session_ttl_days = 7;
       };
-      LoadCredential = [ "master-key:/run/secrets/master-key" ];
+      LoadCredential = [ ];
     };
     devTokenEverywhere = [
       "services.controlroom.auth.mode = \"dev-token\" is only allowed on a loopback listenAddress."

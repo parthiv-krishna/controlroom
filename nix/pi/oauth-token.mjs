@@ -3,7 +3,7 @@
 //   controlroom-pi-oauth --agent-dir DIR --provider ID [--valid-for-secs N] [--timeout-secs N]
 //
 // The agent daemon's token broker runs this host-side, ahead of expiry (and `controlroom-agentd
-// credential` does when the agent daemon can't be reached); sandboxed pi only ever sees a
+// credential` does when the agent daemon can't be reached); a session's pi only ever sees a
 // synthetic token. The token is refreshed by pi itself: `Models.getAuth` with a minimum validity
 // runs pi-ai's `refreshStoredOAuthCredential`, which refreshes under the auth.json file lock and
 // persists the rotated tokens before releasing it. This process therefore coordinates with the

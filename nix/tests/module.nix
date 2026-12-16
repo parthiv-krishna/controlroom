@@ -1,19 +1,19 @@
 # The NixOS module (../module.nix) in a VM: `server` runs services.controlroom in OIDC mode
 # behind an https public URL, with the secrets as root-only files; `idp` serves a static OIDC
 # discovery document. The script (./module.py) checks that the service refuses to start without
-# a usable master key, that the OIDC configuration renders into a working sign-in redirect
+# its credentials, that the OIDC configuration renders into a working sign-in redirect
 # (client id from a credential, the callback URI, PKCE, the groups scope), the request
 # hardening, the systemd sandbox of the running process, and the `systemd-analyze security`
 # exposure; and that the agent daemon (services.controlroom.agent) runs as its own user under
-# its own hardening and shares its socket with the web server only.
-# SSH to execution hosts, sessions and Web Push under the same module run in ./e2e.nix.
+# its own hardening and shares its socket with the web server only. Sessions and Web Push under
+# the same module run in ./e2e.nix.
 #
 #   nix build -L .#checks.x86_64-linux.vm-module
 {
   pkgs,
   module,
   package,
-  # services.controlroom.agent's packages: {package, piBundle, nono}.
+  # services.controlroom.agent's packages: {package, piBundle}.
   agent,
 }:
 let
@@ -75,8 +75,7 @@ pkgs.testers.runNixOSTest {
         enable = true;
         inherit package;
         publicUrl = "https://controlroom.example.com";
-        # The script creates these, the master key last.
-        masterKeyFile = "/run/keys/controlroom/master-key";
+        # The script creates these, the VAPID key last.
         auth.oidc = {
           inherit issuer;
           clientIdFile = "/run/keys/controlroom/client-id";
@@ -85,7 +84,7 @@ pkgs.testers.runNixOSTest {
         };
         push.vapidPrivateKeyFile = "/run/keys/controlroom/vapid-key";
         agent = {
-          inherit (agent) package piBundle nono;
+          inherit (agent) package piBundle;
         };
       };
     };
