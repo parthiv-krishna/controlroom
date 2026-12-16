@@ -374,8 +374,9 @@ def credential() -> None:
 
 
 def agents() -> None:
-    """Two agents: a session on each, which the other agent's VM knows nothing of. Stopping
-    agent-beta leaves agent-alpha working; started again, it answers. A changed configuration of
+    """Two agents: a session on each, which the other agent's VM knows nothing of. A CONNECT the
+    egress refused shows on the Agent page. Stopping agent-beta leaves agent-alpha working;
+    started again, it answers. A changed configuration of
     agent-beta (a host switch) waits while its session runs a command, then the controller
     restarts the agent on it, once nothing is busy."""
     mock(
@@ -397,6 +398,13 @@ def agents() -> None:
         rc, _ = guest(f"sudo test -e /var/lib/controlroom/sessions/{other}", agent)
         assert rc != 0, f"{agent} has {other}"
     spec.release("isolation")
+
+    spec.step("egress")
+    # A CONNECT to a host off agent-alpha's allowlist: its egress refuses and logs it, and the
+    # Agent page reads it from the log.
+    guest("curl -s -o /dev/null -x http://127.0.0.1:3128 https://example.net/", ALPHA)
+    server.wait_until_succeeds(f"grep '\"host\":\"example.net\"' {EGRESS_LOG} | grep -q '\"decision\":\"denied\"'")
+    spec.release("egress")
 
     spec.step("stopped")
     state = server.succeed(f"systemctl show -p ActiveState --value microvm@{BETA}").strip()

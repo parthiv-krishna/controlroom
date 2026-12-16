@@ -1,24 +1,27 @@
 import { expect, test, type Page } from '@playwright/test';
-import { closeSettings, header, lastReply, login, newSession, openSession, openSessionId, send, step, toolCalls } from './helpers';
+import { header, lastReply, login, newSession, openSession, openSessionId, send, step, toolCalls } from './helpers';
 
-// Two agents, each a microVM: a session on each, answered by its own agent's pi; neither agent
-// knows the other's session (the test script looks inside both VMs). Stopping agent-beta leaves
-// agent-alpha working, and a call to agent-beta says it is stopped and offers Start; started
-// again, it answers. A changed configuration of agent-beta (the script switches the host) waits
-// while its session runs a command, and restarts the agent once nothing is busy.
+// Two agents, each a microVM: the session list is grouped by agent, a session on each is answered
+// by its own agent's pi; neither agent knows the other's session (the test script looks inside both
+// VMs). A CONNECT the egress refused (the script makes one in agent-alpha's VM) is on the Agent
+// page's egress log. Stopping agent-beta leaves agent-alpha working, and a call to agent-beta says
+// it is stopped and offers Start; started again, it answers. A changed configuration of agent-beta
+// (the script switches the host) waits while its session runs a command, and restarts the agent
+// once nothing is busy.
 
-/** Settings › General's row of `agent`. */
-async function agentRow(page: Page, agent: string) {
-  await page.getByRole('button', { name: 'Settings' }).first().click();
-  const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('tab', { name: 'General' }).click();
-  return settings.locator(`[data-agent="${agent}"]`);
+/** The session list's section of `agent`. */
+const section = (page: Page, agent: string) => page.locator(`[data-agent-section="${agent}"]`);
+
+/** Opens the popover of `agent`'s group header. */
+async function agentMenu(page: Page, agent: string) {
+  await section(page, agent).getByRole('button', { name: new RegExp(`^Agent ${agent}: `) }).click();
+  return page.getByRole('dialog', { name: `Agent ${agent}` });
 }
 
 test('two agents: their own sessions, one stopped and started, a changed configuration applied at a safe point', async ({ page }) => {
   await login(page, 'Laptop');
-  const away = page.locator('[data-agent-link]');
-  await expect(away).toHaveCount(0);
+  await expect(page.locator('[data-agent-section]')).toHaveCount(2);
+  await expect(page.locator('[data-agent-link]')).toHaveCount(0);
 
   await newSession(page, { name: 'on-alpha', prompt: 'Hello alpha', agent: 'agent-alpha' });
   await expect(lastReply(page)).toHaveText('Alpha here.');
@@ -28,14 +31,23 @@ test('two agents: their own sessions, one stopped and started, a changed configu
   await expect(lastReply(page)).toHaveText('Beta here.');
   await expect(header(page).getByLabel('Agent agent-beta')).toBeVisible();
   const beta = openSessionId(page);
+  await expect(section(page, 'agent-beta').locator(`[data-session="${beta}"]`)).toBeVisible();
   await step('isolation', { alpha, beta });
 
-  // Stopped, agent-beta says so where it is used; agent-alpha keeps working.
-  const row = await agentRow(page, 'agent-beta');
-  await row.getByRole('button', { name: 'Stop agent-beta' }).click();
-  await expect(row.locator('.state')).toHaveText('Stopped', { timeout: 120_000 });
-  await closeSettings(page);
-  await expect(away).toContainText('agent-beta is stopped');
+  // The egress refused a CONNECT from agent-alpha's VM: its Agent page lists it.
+  await step('egress');
+  await (await agentMenu(page, 'agent-alpha')).getByRole('button', { name: 'Open the page of agent-alpha' }).click();
+  const agentPage = page.locator('[data-agent-page="agent-alpha"]');
+  await agentPage.getByLabel('Denied only').check();
+  await agentPage.getByRole('button', { name: 'Refresh the egress log' }).click();
+  const denied = agentPage.getByRole('table', { name: 'Egress log' }).locator('[data-egress-entry="denied"]', { hasText: 'example.net' });
+  await expect(denied.first()).toContainText('CONNECT');
+  await agentPage.getByRole('button', { name: 'Close the agent page' }).click();
+
+  // Stopped, agent-beta says so in its group's header; agent-alpha keeps working.
+  await openSession(page, 'on-beta');
+  await (await agentMenu(page, 'agent-beta')).getByRole('button', { name: 'Stop agent-beta' }).click();
+  await expect(section(page, 'agent-beta').locator('[data-agent-state]')).toHaveText('Stopped', { timeout: 120_000 });
   // The prompt isn't sent (it stays in the composer), and the toast offers Start.
   await page.getByLabel('Message').fill('Still there?');
   await page.getByLabel('Message').press('Enter');
@@ -48,9 +60,9 @@ test('two agents: their own sessions, one stopped and started, a changed configu
   await expect(lastReply(page)).toHaveText('Alpha is still here.');
   await step('stopped');
 
-  // Started again from the line that says it is stopped, agent-beta answers.
-  await away.getByRole('button', { name: 'Start agent-beta' }).click();
-  await expect(away).toHaveCount(0, { timeout: 120_000 });
+  // Started again from its group's header, agent-beta answers.
+  await (await agentMenu(page, 'agent-beta')).getByRole('button', { name: 'Start agent-beta' }).click();
+  await expect(section(page, 'agent-beta').locator('[data-agent-state]')).toHaveCount(0, { timeout: 120_000 });
   await openSession(page, 'on-beta');
   await send(page, 'Back?');
   await expect(lastReply(page)).toHaveText('Beta is back.');
@@ -60,18 +72,16 @@ test('two agents: their own sessions, one stopped and started, a changed configu
   const wait = toolCalls(page, '# wait');
   await expect(wait).toHaveClass(/s-running/);
   await step('configured');
-  const waiting = await agentRow(page, 'agent-beta');
-  await expect(waiting.getByText('Update waiting')).toBeVisible();
-  await closeSettings(page);
+  await expect((await agentMenu(page, 'agent-beta')).getByText('Update waiting')).toBeVisible();
+  await page.keyboard.press('Escape');
   await step('busy');
   // Once the command is done and nothing is busy, the agent restarts on its new configuration.
   await expect(wait).toHaveClass(/s-completed/, { timeout: 120_000 });
   await expect(lastReply(page)).toHaveText('Done waiting.');
   await step('restarted');
-  const restarted = await agentRow(page, 'agent-beta');
-  await expect(restarted.getByText('Update waiting')).toHaveCount(0);
-  await expect(restarted.locator('.state')).toHaveText('Running', { timeout: 120_000 });
-  await closeSettings(page);
+  await expect(section(page, 'agent-beta').getByRole('button', { name: 'Agent agent-beta: Running' })).toBeVisible({ timeout: 120_000 });
+  await expect((await agentMenu(page, 'agent-beta')).getByText('Update waiting')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await send(page, 'After the restart?');
   await expect(lastReply(page)).toHaveText('Beta after the restart.');
 });
