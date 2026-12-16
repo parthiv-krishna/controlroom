@@ -145,6 +145,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quoting() {
+        assert_eq!(shell_quote("pi"), "pi");
+        assert_eq!(shell_quote("--mode=rpc"), "--mode=rpc");
+        assert_eq!(shell_quote("a b"), "'a b'");
+        assert_eq!(shell_quote(""), "''");
+        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+        assert_eq!(shell_quote("$HOME"), "'$HOME'");
+        assert_eq!(shell_quote("/a b/s.jsonl"), "'/a b/s.jsonl'");
+    }
+
+    #[test]
     fn command_lines() {
         assert_eq!(command_program("  pi --mode rpc"), Some("pi"));
         assert_eq!(command_program(" "), None);
