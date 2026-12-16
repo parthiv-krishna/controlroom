@@ -4,10 +4,9 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "End-to-end tests of the remote-tools model (test-only)"
+description = "End-to-end tests of the controller with the real agent daemon (test-only)"
 
 [dependencies]
-controlroom-client-core.workspace = true
 controlroom-controller = { workspace = true, features = ["test-support"] }
 controlroom-protocol.workspace = true
 # Killing test processes without unsafe.
@@ -15,12 +14,6 @@ rustix = { version = "1.1", features = ["process"] }
 serde_json.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-
-[dev-dependencies]
-controlroom-fixture-tool = { path = "../fixture-tool" }
-controlroom-credentials.workspace = true
-controlroom-transcript.workspace = true
-sha2 = "0.11"
 
 [lints]
 workspace = true

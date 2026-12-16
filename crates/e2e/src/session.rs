@@ -74,7 +74,7 @@ impl Timeline {
         self.tool(id).is_some_and(|t| t["status"] == "failed")
     }
 
-    /// The runs started by an injection of `origin` (e.g. `job`, `tool_late`).
+    /// The runs started by an injection of `origin` (e.g. `answer`).
     pub fn injected_runs(&self, origin: &str) -> Vec<&Value> {
         self.of_kind("run")
             .into_iter()
@@ -117,14 +117,9 @@ fn message_text(message: &Value) -> String {
 }
 
 impl World {
-    /// Creates a session (sandbox off: the gate has no nono) on `workspaces`
-    /// (`(machine id, path)`, the first is primary), with `extra` create params; returns its
-    /// id once it is idle.
-    pub async fn create_session(&mut self, workspaces: &[(&str, &str)], extra: Value) -> String {
-        let id = self
-            .ui
-            .ok("session.create", self.create_params(workspaces, extra))
-            .await["session"]["id"]
+    /// Creates a session with `extra` create params; returns its id once it is idle.
+    pub async fn create_session(&mut self, extra: Value) -> String {
+        let id = self.ui.ok("session.create", create_params(extra)).await["session"]["id"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -133,19 +128,6 @@ impl World {
         })
         .await;
         id
-    }
-
-    /// The `session.create` params for [`World::create_session`].
-    pub fn create_params(&self, workspaces: &[(&str, &str)], extra: Value) -> Value {
-        let workspaces: Vec<Value> = workspaces
-            .iter()
-            .map(|(machine, path)| json!({"machine_id": machine, "path": path}))
-            .collect();
-        let mut params = json!({"op_id": op(), "workspaces": workspaces, "sandbox_level": "off"});
-        for (k, v) in extra.as_object().into_iter().flatten() {
-            params[k] = v.clone();
-        }
-        params
     }
 
     /// The session's summary in the state feed (`null` if absent).
@@ -164,23 +146,6 @@ impl World {
             .wait(&format!("session {what}"), |m| pred(&m.session(id)))
             .await;
         self.session(id)
-    }
-
-    /// Waits until the session shows its workspace on `machine` as connected or not: the agent
-    /// daemon has seen the machine's link change.
-    pub async fn wait_availability(&mut self, id: &str, machine: &str, connected: bool) {
-        let what = if connected {
-            "reachable"
-        } else {
-            "unreachable"
-        };
-        self.wait_session(id, &format!("sees {machine} {what}"), |s| {
-            s["workspaces"].as_array().into_iter().flatten().any(|w| {
-                w["machine_id"] == machine
-                    && (w["availability"]["connectivity"]["state"] == "connected") == connected
-            })
-        })
-        .await;
     }
 
     /// Sends a prompt and waits until the run it starts (and anything it triggers) ended and
@@ -281,4 +246,13 @@ impl World {
             )
             .await;
     }
+}
+
+/// The `session.create` params for [`World::create_session`]: a fresh op id and `extra`.
+pub fn create_params(extra: Value) -> Value {
+    let mut params = json!({"op_id": op()});
+    for (k, v) in extra.as_object().into_iter().flatten() {
+        params[k] = v.clone();
+    }
+    params
 }

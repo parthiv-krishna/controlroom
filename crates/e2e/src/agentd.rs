@@ -11,33 +11,20 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 
-use controlroom_controller::test_support::{fake_agent, wait_until, workspace_binary};
+use controlroom_controller::test_support::{built_binary, fake_agent, wait_until};
 use serde_json::Value;
 
 use crate::procs;
 
 /// A stand-in `$SHELL` for the agent's launch: runs `-lc <command>` with a plain `/bin/sh`, so
-/// host profile scripts can't print into transcripts.
+/// login scripts can't print into transcripts.
 const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
-
-/// A stand-in nono (`sandbox.toml` `nono`): pi always runs under nono on the server, and these
-/// tests have none, so it runs the command after `--` unconfined. Of the profile's environment
-/// it sets the session's agent dir (`<session>/agent`, next to `<session>/profile.json`), where
-/// the agent finds its `auth.json`. Its arguments are checked by `launch`'s unit tests.
-const STAND_IN_NONO: &str = "#!/bin/sh
-while [ $# -gt 0 ] && [ \"$1\" != -- ]; do
-  [ \"$1\" = --profile ] && export PI_CODING_AGENT_DIR=\"${2%/*}/agent\"
-  shift
-done
-shift
-exec \"$@\"
-";
 
 /// The built `controlroom-agentd` (`$CONTROLROOM_AGENTD_BIN` overrides it).
 pub fn binary() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
-        workspace_binary(
+        built_binary(
             "controlroom-agentd",
             "controlroom-agentd",
             "CONTROLROOM_AGENTD_BIN",
@@ -62,13 +49,6 @@ impl Agentd {
         );
         std::fs::create_dir_all(dir.path().join("gates")).unwrap();
         std::fs::create_dir_all(dir.path().join("config")).unwrap();
-        let nono = dir.path().join("nono");
-        controlroom_controller::test_support::write_executable(&nono, STAND_IN_NONO.as_bytes());
-        std::fs::write(
-            dir.path().join("config/sandbox.toml"),
-            format!("nono = {:?}\n", nono.display().to_string()),
-        )
-        .unwrap();
         let mut agentd = Self { dir, child: None };
         agentd.scenario(&serde_json::json!({}));
         agentd
@@ -84,7 +64,7 @@ impl Agentd {
         self.path().join("state")
     }
 
-    /// The configuration directory (`agents.toml`, `sandbox.toml`).
+    /// The configuration directory (`agents.toml`, `credentials.toml`).
     pub fn config(&self) -> PathBuf {
         self.path().join("config")
     }
@@ -126,7 +106,7 @@ impl Agentd {
     /// Starts `controlroom-agentd serve` and waits for its socket.
     pub async fn start(&mut self) {
         assert!(self.child.is_none(), "the agent daemon is already running");
-        // The fake agent's directory goes first on `PATH`, as agents must be for nono.
+        // The fake agent's directory goes first on `PATH`.
         let agent_dir = fake_agent().parent().unwrap();
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = std::env::join_paths(

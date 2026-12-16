@@ -1,6 +1,6 @@
-//! A credential added after the agent started: the agent keeps its launch's credential routes,
-//! so its model requests fail at the connection level ("Connection error.", as when nono's proxy
-//! has no route for the provider) and the summary says the model is unreachable. The key added
+//! A credential added after the agent started: the agent keeps its launch's agent dir, so its
+//! model requests fail at the connection level ("Connection error.", as when no route carries a
+//! credential for the provider) and the summary says the model is unreachable. The key added
 //! in Settings › Models makes the running agent stale, so the agent daemon replaces it by itself
 //! before its next run (no `session.restart`): the request gets through, and the problem ends.
 
@@ -15,10 +15,7 @@ async fn a_key_added_after_the_launch_reaches_a_replaced_agent() {
         "max_retries": 0,
         "needs_credentials": true,
     }));
-    let devbox = world.devbox.id.clone();
-    let id = world
-        .create_session(&[(&devbox, "~/work")], json!({}))
-        .await;
+    let id = world.create_session(json!({})).await;
 
     // No key yet: the request fails at the connection level. A fresh agent failing isn't
     // restarted; the summary carries the problem.
