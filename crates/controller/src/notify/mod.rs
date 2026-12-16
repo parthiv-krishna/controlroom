@@ -18,7 +18,8 @@
 //! - **What pushes:** approvals and problems, the agent's warning and error notices (or errors
 //!   only), and, if opted in, questions and finished runs (`prefs`).
 //! - **Payloads** ([`PushPayload`]) carry metadata only: the session id and name, the
-//!   attention kind, and a deep link. Never code, prompts, tool output or notice text.
+//!   session's agent (with two or more agents), the attention kind, and a deep link. Never code,
+//!   prompts, tool output or notice text.
 //! - Subscriptions the push service reports gone (404/410) are deleted.
 //! - **SSRF guard:** endpoints must be public `https` host names, are checked again at send
 //!   time, must resolve to public addresses, and redirects aren't followed (`endpoint`).

@@ -6,7 +6,12 @@
 //! [`MAX_LIMIT`] lines (and the lines of its last millisecond), a line longer than
 //! [`MAX_LINE`] bytes is skipped, strings are cut to [`MAX_STRING`] characters, at most
 //! [`MAX_FILES`] files and [`MAX_SCAN`] bytes are read per page, and a line that isn't one of
-//! the egress's (not JSON, no timestamp, a field of another type) is skipped.
+//! the egress's (not JSON, no timestamp, a field of another type) is skipped. The log's
+//! directory belongs to the egress, so a file that isn't a regular one (a link, a FIFO) is
+//! skipped without being followed or blocked on.
+//!
+//! Every page reads from the newest line, so lines further back than [`MAX_SCAN`] bytes can't be
+//! reached: the page that reaches that far is the last one (the egress keeps less by default).
 //!
 //! **Paging.** `before` is a timestamp: a page holds the newest lines older than it, and its
 //! `next_before` is the timestamp of its oldest line. So that the next page neither repeats
@@ -24,6 +29,8 @@ use controlroom_protocol::UnixMillis;
 use controlroom_protocol::ui::{
     EgressDecision, EgressKind, EgressLogEntry, EgressLogFilter, EgressLogPage,
 };
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
 use serde::Deserialize;
 
 /// The most lines a page asks for.
@@ -34,7 +41,8 @@ const MAX_LINE: usize = 16 * 1024;
 const MAX_STRING: usize = 1000;
 /// The most files read: the log and its rotated files.
 const MAX_FILES: u32 = 10;
-/// The most bytes read for one page (the egress keeps 4 files of 10 MiB by default).
+/// The most bytes read for one page, from the newest line (the egress keeps 4 files of 10 MiB by
+/// default); lines further back are past the last page.
 const MAX_SCAN: u64 = 64 * 1024 * 1024;
 /// How far apart in time lines written out of order may be.
 const SLACK_MS: i64 = 10_000;
@@ -103,12 +111,16 @@ pub(crate) fn read(path: &Path, query: Query) -> io::Result<EgressLogPage> {
     let mut budget = MAX_SCAN;
     let mut seen = Vec::new();
     'files: for n in 0..MAX_FILES {
-        let file = match File::open(numbered(path, n)) {
-            Ok(file) => file,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
-            Err(e) => return Err(e),
+        let name = numbered(path, n);
+        // A rotation renames the files one by one: one of them may be missing for a moment.
+        let Some(file) = open(&name)? else {
+            continue;
         };
         let meta = file.metadata()?;
+        if !meta.is_file() {
+            tracing::warn!(file = %name.display(), "an egress log file isn't a regular file");
+            continue;
+        }
         // A file rotated while this page is read shows up again under the next name.
         if seen.contains(&(meta.dev(), meta.ino())) {
             continue;
@@ -154,6 +166,21 @@ pub(crate) fn read(path: &Path, query: Query) -> io::Result<EgressLogPage> {
         entries: found,
         next_before,
     })
+}
+
+/// Opens a log file to read, neither following a link (skipped, as is a missing file) nor
+/// waiting for a FIFO's writer.
+fn open(path: &Path) -> io::Result<Option<File>> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    match rustix::fs::open(path, flags, Mode::empty()) {
+        Ok(fd) => Ok(Some(File::from(fd))),
+        Err(Errno::NOENT) => Ok(None),
+        Err(Errno::LOOP) => {
+            tracing::warn!(file = %path.display(), "an egress log file is a link");
+            Ok(None)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// The log (`n` = 0) or its `n`th rotated file.
@@ -477,6 +504,53 @@ mod tests {
             hosts(&page(&log, None, 200, EgressLogFilter::All)),
             ["h2", "h1"]
         );
+    }
+
+    #[test]
+    fn a_file_missing_mid_rotation_doesnt_end_the_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("egress.jsonl");
+        // `.1` was renamed to `.2`, the log not yet to `.1`.
+        write(
+            &numbered(&log, 2),
+            &[line(1, false, "h1"), line(2, false, "h2")],
+        );
+        write(&log, &[line(3, false, "h3")]);
+        assert_eq!(
+            pages(&log, 2, EgressLogFilter::All),
+            [vec!["h3", "h2"], vec!["h1"]]
+        );
+        // The log was renamed to `.1`, the new log isn't created yet.
+        std::fs::rename(&log, numbered(&log, 1)).unwrap();
+        assert_eq!(
+            hosts(&page(&log, None, 200, EgressLogFilter::All)),
+            ["h3", "h2", "h1"]
+        );
+    }
+
+    #[test]
+    fn links_and_fifos_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("egress.jsonl");
+        let elsewhere = dir.path().join("elsewhere");
+        write(&elsewhere, &[line(3, false, "linked")]);
+        std::os::unix::fs::symlink(&elsewhere, &log).unwrap();
+        let fifo = numbered(&log, 1);
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        write(&numbered(&log, 2), &[line(1, false, "kept")]);
+        // Nothing writes to the FIFO: a read that opened it blocking would never return.
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(page(&log, None, 200, EgressLogFilter::All));
+        });
+        let read = rx
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the read doesn't wait for the FIFO's writer");
+        assert_eq!(hosts(&read), ["kept"]);
     }
 
     #[test]
