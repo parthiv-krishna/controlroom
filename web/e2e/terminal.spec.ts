@@ -43,7 +43,14 @@ test.describe('desktop', () => {
 
     // Another one from "+": named apart. Closing its tab closes it on the agent.
     await dock(page).getByRole('button', { name: 'New terminal' }).click();
-    await expect(dock(page).getByRole('tab', { name: `${name}-2`, exact: true })).toHaveAttribute('aria-selected', 'true');
+    const second = dock(page).getByRole('tab', { name: `${name}-2`, exact: true });
+    await expect(second).toHaveAttribute('aria-selected', 'true');
+    // A long name is cut in the middle: the end that tells the tabs apart stays in view.
+    expect(await second.locator('.head').evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+    const tail = second.locator('.tail');
+    await expect(tail).toHaveText(/-2$/);
+    const [tabBox, tailBox] = [(await second.boundingBox())!, (await tail.boundingBox())!];
+    expect(tailBox.x + tailBox.width).toBeLessThanOrEqual(tabBox.x + tabBox.width);
     await dock(page).getByRole('button', { name: `Close terminal ${name}-2`, exact: true }).click();
     await expect.poll(async () => (await calls(page, 'terminal.close')).length).toBe(1);
     await expect(dock(page).getByRole('tab')).toHaveCount(1);

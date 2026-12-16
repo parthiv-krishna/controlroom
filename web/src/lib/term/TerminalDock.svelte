@@ -37,6 +37,15 @@
   });
   let xterm: XTerm | undefined = $state();
 
+  /** Characters kept at the end of a long tab name: its middle is cut, so the end that tells
+   *  terminals apart (a "-2" suffix) stays visible. */
+  const NAME_TAIL = 8;
+  function nameParts(name: string): [string, string] {
+    const chars = [...name];
+    if (chars.length <= NAME_TAIL * 2) return [name, ''];
+    return [chars.slice(0, -NAME_TAIL).join(''), chars.slice(-NAME_TAIL).join('')];
+  }
+
   function pick(tab: TerminalTab) {
     terminals.update(agent, { expanded: true, selected: tab.terminal.id });
     focusN++;
@@ -108,8 +117,9 @@
       <div class="strip" role="tablist" aria-label="Terminals of {agent}">
         {#each tabs as tab (tab.terminal.id)}
           {@const on = st.expanded && cur?.terminal.id === tab.terminal.id}
+          {@const [head, tail] = nameParts(tab.terminal.name)}
           <span class="tabw" class:on class:ended={!!tab.ended}>
-            <button class="tab" role="tab" aria-selected={on} title={tab.ended ? sentence(tab.ended) : tab.terminal.cwd} onclick={() => pick(tab)}>{tab.terminal.name}</button>
+            <button class="tab" role="tab" aria-label={tab.terminal.name} aria-selected={on} title={tab.ended ? sentence(tab.ended) : tab.terminal.cwd} onclick={() => pick(tab)}><span class="head">{head}</span><span class="tail">{tail}</span></button>
             <button class="x" aria-label="Close terminal {tab.terminal.name}" title="Close" disabled={!online && !tab.ended} onclick={() => terminals.close(agent, tab.terminal.id)}>×</button>
           </span>
         {/each}
@@ -144,8 +154,11 @@
   .tabw { display: inline-flex; align-items: center; border-radius: 6px; border: 1px solid transparent; flex: none; }
   .tabw:hover { background: var(--bg3); }
   .tabw.on { border-color: var(--line); background: var(--bg3); }
-  .tabw.ended .tab { color: var(--muted); text-decoration: line-through; }
-  .tab { padding: 2px 4px 2px 10px; border: none; background: none; color: var(--fg); font: 12.5px var(--mono); cursor: pointer; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .tabw.ended .tab { color: var(--muted); }
+  .tabw.ended .tab > span { text-decoration: line-through; }
+  .tab { padding: 2px 4px 2px 10px; border: none; background: none; color: var(--fg); font: 12.5px var(--mono); cursor: pointer; display: inline-flex; align-items: center; white-space: pre; max-width: 220px; }
+  .head { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tail { flex: none; }
   .x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 2px 7px 2px 3px; }
   .x:hover:not(:disabled) { color: var(--fg); }
   .plus { font-size: 15px; line-height: 1; padding: 2px 8px; flex: none; }

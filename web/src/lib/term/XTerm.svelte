@@ -4,12 +4,14 @@
   // - Every key goes to the shell. Ctrl-\ then h/j/k/l moves the pane focus instead (keys.ts);
   //   Ctrl-\ twice types one.
   // - The phone's sticky Ctrl turns the next typed character into its control character.
+  // - Links in the output open only if http(s), in a new tab (hyperlinks.ts).
   import { onMount } from 'svelte';
   import type { Terminal as XtermTerminal } from '@xterm/xterm';
   import { useApp } from '../app/app.svelte';
   import { moveFocus } from '../keys/navigator';
   import { ctrlChar, isPrefix, paneKey } from './keys';
   import type { LinkStatus, TerminalLink, TerminalTarget } from './link';
+  import { linkHandler } from './hyperlinks';
 
   let {
     target,
@@ -87,6 +89,7 @@
         fontFamily: '"JetBrains Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace',
         fontSize: 13,
         scrollback: 5000,
+        linkHandler,
       });
       const fit = new FitAddon();
       t.loadAddon(fit);
