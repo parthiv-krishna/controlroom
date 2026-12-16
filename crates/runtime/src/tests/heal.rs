@@ -319,10 +319,15 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
                 .collect(),
         },
     };
-    let script = script().options(vec![
-        select("model", "anthropic/m", &["anthropic/m", "local/x/y"]),
-        select("thinking", "off", &["off", "high"]),
-    ]);
+    // The model is its value only, as pi's driver reports it; the thinking level is a select.
+    let model = SessionOption {
+        id: "model".into(),
+        label: "Model".into(),
+        control: OptionControl::Model {
+            value: "anthropic/m".into(),
+        },
+    };
+    let script = script().options(vec![model, select("thinking", "off", &["off", "high"])]);
     let mut h = Harness::new(script).await;
     let id = h.create().await;
     h.wait(id, "the options", |s| !s.options.is_empty()).await;
@@ -338,7 +343,8 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
     }
     h.wait(id, "the choices", |s| {
         s.options.iter().all(|o| {
-            matches!(&o.control, OptionControl::Select { value, .. } if value == "local/x/y" || value == "high")
+            matches!(&o.control, OptionControl::Model { value } if value == "local/x/y")
+                || matches!(&o.control, OptionControl::Select { value, .. } if value == "high")
         })
     })
     .await;
