@@ -27,8 +27,6 @@ export const ICONS = {
   pencil: [stroke('M10.8 2.6l2.6 2.6-7.7 7.7-3.2.6.6-3.2z')],
   gear: [stroke(circle(8, 8, 2.1), 1.4), stroke('M13 9a5 5 0 0 0 0-2l1.3-1-1.3-2.3-1.6.6a5.1 5.1 0 0 0-1.7-1L9.3 1.6H6.7l-.3 1.7a5.1 5.1 0 0 0-1.7 1l-1.6-.6L1.7 6 3 7a5 5 0 0 0 0 2l-1.3 1L3 12.3l1.6-.6a5.1 5.1 0 0 0 1.7 1l.3 1.7h2.6l.3-1.7a5.1 5.1 0 0 0 1.7-1l1.6.6 1.3-2.3z', 1.2)],
   filter: [stroke('M2 3h12l-4.5 5.5V13l-3 1.5V8.5z', 1.6)],
-  read: [stroke(circle(8, 8, 6.2)), stroke('M5.3 8.2l1.9 1.9 3.6-3.9', 1.6)],
-  unread: [stroke(circle(8, 8, 6.2)), fill(circle(8, 8, 2.4))],
   expand: [stroke('M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9')],
   collapse: [stroke('M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5 14 2M6.5 9.5 2 14')],
   close: [stroke('M4 4l8 8M12 4l-8 8', 1.6)],
