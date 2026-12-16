@@ -25,7 +25,7 @@ use controlroom_protocol::ids::{
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::ui::notifications::{SessionEvents, StateEvents};
 use controlroom_protocol::ui::{
-    Device, Schedule, StateChange, StateEvent, StateEventsParams, StateSnapshot, Task,
+    AgentLink, Device, Schedule, StateChange, StateEvent, StateEventsParams, StateSnapshot, Task,
 };
 use controlroom_protocol::{ErrorData, RpcError};
 use tokio::sync::broadcast;
@@ -50,6 +50,8 @@ pub(crate) struct HubState {
     pub global: GlobalSessions,
     /// The connection to the agent daemon, while it is up.
     pub agentd: Option<DaemonClient>,
+    /// The agent sessions run on, and whether its daemon is reached.
+    pub agent: AgentLink,
     pub clients: HashMap<ClientId, ClientEntry>,
     pub timelines: HashMap<TimelineKey, Fanout>,
     bus: broadcast::Sender<BusEvent>,
@@ -81,6 +83,10 @@ impl Hub {
                 feed: feed::StateFeed::new(feed::RETAINED_CHANGES),
                 global: GlobalSessions::default(),
                 agentd: None,
+                agent: AgentLink {
+                    name: services.agent.as_ref().map(|a| a.name.clone()),
+                    reachable: false,
+                },
                 clients: HashMap::new(),
                 timelines: HashMap::new(),
                 bus,
@@ -96,10 +102,10 @@ impl Hub {
         }
         hub.scheduler.start(&hub);
         let mut tasks = Vec::new();
-        if let Some(socket) = services.agentd_socket.clone() {
+        if let Some(agent) = services.agent.clone() {
             tasks.push(tokio::spawn(crate::agentd::run(
                 Arc::downgrade(&hub),
-                socket,
+                agent,
             )));
         }
         *hub.tasks.lock().unwrap_or_else(|p| p.into_inner()) = tasks;
@@ -169,6 +175,7 @@ impl Hub {
     pub(crate) fn agentd_connected(&self, client: DaemonClient) {
         let mut st = self.lock();
         st.agentd = Some(client);
+        st.set_reachable(true);
         let _ = st.bus.send(BusEvent::Agentd { connected: true });
     }
 
@@ -187,6 +194,7 @@ impl Hub {
         for fanout in st.timelines.values_mut() {
             fanout.disconnected();
         }
+        st.set_reachable(false);
         let _ = st.bus.send(BusEvent::Agentd { connected: false });
     }
 
@@ -330,6 +338,7 @@ impl Hub {
             contact_grants: repo.contact_grants().list().map_err(store_error)?,
             schedules: repo.schedules().list().map_err(store_error)?,
             devices: repo.devices().list().map_err(store_error)?,
+            agent: st.agent.clone(),
         })
     }
 
@@ -361,6 +370,15 @@ pub(crate) fn agentd_unavailable() -> RpcError {
 }
 
 impl HubState {
+    /// Records whether the agent's daemon is reached, emitting the change.
+    fn set_reachable(&mut self, reachable: bool) {
+        if self.agent.reachable != reachable {
+            self.agent.reachable = reachable;
+            let agent = self.agent.clone();
+            self.emit(StateEvent::AgentChanged { agent });
+        }
+    }
+
     /// Records a change of the state feed and fans it out to its subscriptions.
     pub(crate) fn emit(&mut self, event: StateEvent) {
         let change: StateChange = self.feed.push(event);

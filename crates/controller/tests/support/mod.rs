@@ -41,7 +41,8 @@ pub fn config(store_path: &Path, push: Option<PushConfig>) -> ControllerConfig {
             allowed_groups: vec![],
         },
         push,
-        agentd_socket: None,
+        agents_manifest: None,
+        accounts_socket: None,
         tuning: tuning(),
     }
 }
@@ -54,11 +55,11 @@ pub fn controller(push: Option<PushConfig>) -> Setup {
     Setup { controller, dir }
 }
 
-/// A controller on a fresh store, linked to the agent daemon at `agentd`.
-pub fn controller_with_agentd(agentd: &Path) -> Setup {
+/// A controller on a fresh store, linked to the agent daemon whose manifest is `manifest`.
+pub fn controller_with_agentd(manifest: &Path) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let mut config = config(&dir.path().join("controller.sqlite"), None);
-    config.agentd_socket = Some(agentd.to_owned());
+    config.agents_manifest = Some(manifest.to_owned());
     let controller = Controller::start(config).unwrap();
     Setup { controller, dir }
 }

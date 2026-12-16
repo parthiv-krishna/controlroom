@@ -11,6 +11,8 @@ test-support = ["dep:tempfile"]
 
 [dependencies]
 controlroom-protocol.workspace = true
+# The agent daemon over its VM's hybrid vsock socket.
+controlroom-vsock = { path = "../vsock" }
 # Schedules: five-field cron with DST handling, in IANA time zones (the host's tz database,
 # falling back to a bundled one where the host has none, e.g. a minimal container).
 croner = { version = "4.0", default-features = false, features = ["jiff"] }

@@ -17,8 +17,11 @@ pub struct Config {
     pub public_url: Option<String>,
     /// Where the client store and the dev token live (default: `$STATE_DIRECTORY`).
     pub state_dir: Option<PathBuf>,
-    /// The agent daemon's socket (default `/run/controlroom-agent/agentd.sock`).
-    pub agentd_socket: Option<PathBuf>,
+    /// The agent manifest (default `/etc/controlroom/agents.json`).
+    pub agents_manifest: Option<PathBuf>,
+    /// The accounts service's models API socket (default
+    /// `/run/controlroom-accounts/models.sock`).
+    pub accounts_socket: Option<PathBuf>,
     /// How long a login lasts without use, in days (default 30, sliding).
     pub session_ttl_days: Option<u32>,
     /// Authentication.
@@ -109,9 +112,12 @@ pub struct Cli {
     /// The auth mode.
     #[arg(long, value_enum, env = "CONTROLROOM_WEB_AUTH_MODE")]
     pub auth_mode: Option<AuthModeArg>,
-    /// The agent daemon's socket.
-    #[arg(long, env = "CONTROLROOM_WEB_AGENTD_SOCKET")]
-    pub agentd_socket: Option<PathBuf>,
+    /// The agent manifest.
+    #[arg(long, env = "CONTROLROOM_WEB_AGENTS_MANIFEST")]
+    pub agents_manifest: Option<PathBuf>,
+    /// The accounts service's models API socket.
+    #[arg(long, env = "CONTROLROOM_WEB_ACCOUNTS_SOCKET")]
+    pub accounts_socket: Option<PathBuf>,
 }
 
 impl Config {
@@ -130,7 +136,8 @@ impl Config {
         set(&mut self.listen, &cli.listen);
         set(&mut self.public_url, &cli.public_url);
         set(&mut self.state_dir, &cli.state_dir);
-        set(&mut self.agentd_socket, &cli.agentd_socket);
+        set(&mut self.agents_manifest, &cli.agents_manifest);
+        set(&mut self.accounts_socket, &cli.accounts_socket);
         if cli.auth_mode.is_some() {
             self.auth.mode = cli.auth_mode;
         }

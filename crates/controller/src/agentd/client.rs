@@ -1,5 +1,5 @@
-//! The agent daemon API client: line-delimited JSON-RPC 2.0 over any byte stream (the agent
-//! daemon's unix socket).
+//! A line-delimited JSON-RPC 2.0 client over any byte stream: the agent daemon API (over the
+//! agent's hybrid vsock socket) and the accounts service's models API (its unix socket).
 //!
 //! - Calls are multiplexed: [`DaemonClient::call_raw`] may run concurrently
 //!   from many tasks.
@@ -311,6 +311,11 @@ impl DaemonClient {
         tokio::time::timeout(timeout, exchange)
             .await
             .unwrap_or(Err(CallError::Timeout(timeout)))
+    }
+
+    /// Whether the connection is gone.
+    pub fn is_closed(&self) -> bool {
+        self.inner.closed.borrow().is_some()
     }
 
     /// Whether `other` is a clone of this client (the same connection).

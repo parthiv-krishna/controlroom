@@ -1,15 +1,17 @@
-//! Settings › Models through the controller: every `models.*` method passes through to the agent
-//! daemon with the calling device filled in, changes are logged with that device, and an API key
-//! reaches the agent daemon once without appearing in a response, an event or the log.
+//! Settings › Models through the controller: every `models.*` method passes through to the
+//! accounts service with the calling device filled in, changes are logged with that device, an
+//! API key reaches the accounts service once without appearing in a response, an event or the
+//! log, the agent's model configuration is pushed on connect and after each change, and the
+//! models shown are the agent's own pi's.
 
 mod support;
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
-use controlroom_controller::test_support::FakeAgentd;
+use controlroom_controller::test_support::{FakeAccounts, FakeAgentd};
 use serde_json::json;
-use support::{controller_with_agentd, ui};
+use support::{config, ui};
 
 const KEY: &str = "sk-test-very-secret-4f2a";
 
@@ -28,7 +30,7 @@ impl Write for Log {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
+async fn models_go_to_the_accounts_service_and_reach_the_agent() {
     let log = Log::default();
     let writer = log.clone();
     tracing_subscriber::fmt()
@@ -38,9 +40,33 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
         .init();
 
     let agentd = FakeAgentd::start().await;
-    let setup = controller_with_agentd(agentd.socket());
-    let mut laptop = ui(&setup.controller, "laptop").await;
+    let accounts = FakeAccounts::start().await;
+    agentd.answer_with(
+        "models.catalog",
+        json!({"models": [{"provider": "anthropic", "id": "m", "name": "M", "reasoning": true}],
+               "error": null,
+               "usage": {"anthropic": {
+                   "day": {"tokens": {"input": 1, "output": 2, "cache_read": 0, "cache_write": 0}, "cost": 0.5},
+                   "week": {"tokens": {"input": 1, "output": 2, "cache_read": 0, "cache_write": 0}, "cost": 0.5},
+                   "total": {"tokens": {"input": 1, "output": 2, "cache_read": 0, "cache_write": 0}, "cost": 0.5}}}}),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(agentd.manifest());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
     agentd.wait_connected(1).await;
+
+    // On connect, the agent gets the configuration of the accounts it declares.
+    let asked = accounts.calls("models.configuration");
+    assert_eq!(asked, [json!({"accounts": ["mock"]})]);
+    let pushed = agentd.calls("models.configure");
+    assert_eq!(pushed.len(), 1);
+    assert_eq!(
+        pushed[0]["providers"][0]["base_url"],
+        "http://mock.models.internal/v1"
+    );
 
     let result = laptop
         .ok(
@@ -48,11 +74,16 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
             json!({"provider": "anthropic", "key": KEY, "by": {"device_id": "evil", "label": "x"}}),
         )
         .await;
-    let sent = agentd.calls("models.set_key");
+    let sent = accounts.calls("models.set_key");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["key"], KEY);
     assert_eq!(sent[0]["by"]["device_id"], "laptop");
     assert!(!result.to_string().contains(KEY));
+    assert!(agentd.calls("models.set_key").is_empty());
+    // The change reached the agent, and the state shows the agent's models and usage.
+    assert_eq!(agentd.calls("models.configure").len(), 2);
+    assert_eq!(result["models"][0]["id"], "m");
+    assert_eq!(result["providers"][0]["usage"]["day"]["cost"], 0.5);
 
     for (method, params) in [
         ("models.list", json!({})),
@@ -92,7 +123,7 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
         ("models.accounts", json!({})),
     ] {
         laptop.ok(method, params).await;
-        let sent = agentd.calls(method);
+        let sent = accounts.calls(method);
         assert_eq!(sent.len(), 1, "{method}");
         let filled = sent[0].get("by").map(|by| by["device_id"].clone());
         let expected = (!matches!(
@@ -102,7 +133,10 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
         .then(|| json!("laptop"));
         assert_eq!(filled, expected, "{method}");
     }
-    // Malformed params never reach the agent daemon.
+    // Every change, and the finished sign-in, reached the agent; reads and tests didn't.
+    assert_eq!(agentd.calls("models.configure").len(), 2 + 7);
+
+    // Malformed params never reach the accounts service.
     laptop
         .err(
             "models.set_key",
@@ -110,7 +144,7 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
             "invalid_params",
         )
         .await;
-    assert_eq!(agentd.calls("models.set_key").len(), 1);
+    assert_eq!(accounts.calls("models.set_key").len(), 1);
 
     let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert!(text.contains("Settings › Models change"), "{text}");
@@ -123,4 +157,30 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
             .all(|n| !n.to_string().contains(KEY)),
         "an event carried the key"
     );
+}
+
+/// While the agent can't be reached, Settings › Models still answers, without the agent's
+/// models; the state feed says the agent isn't reached.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settings_answer_while_the_agent_is_away() {
+    let agentd = FakeAgentd::start().await;
+    let accounts = FakeAccounts::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(agentd.manifest());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    agentd.wait_connected(1).await;
+    laptop
+        .wait("the agent is reached", |m| m.agent["reachable"] == true)
+        .await;
+    assert_eq!(laptop.mirror.agent["name"], "agent-alpha");
+    agentd.set_down(true);
+    laptop
+        .wait("the agent is away", |m| m.agent["reachable"] == false)
+        .await;
+    let state = laptop.ok("models.list", json!({})).await;
+    assert_eq!(state["models"], json!([]));
+    assert_eq!(state["models_error"], "Can't reach the agent");
 }

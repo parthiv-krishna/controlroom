@@ -26,7 +26,7 @@ const MIN: i64 = 60_000;
 fn start(store: &Path, clock: &Clock, agentd: &FakeAgentd) -> Controller {
     let mut config = config(store, None);
     config.tuning.clock = clock.clone();
-    config.agentd_socket = Some(agentd.socket().to_owned());
+    config.agents_manifest = Some(agentd.manifest());
     Controller::start(config).unwrap()
 }
 

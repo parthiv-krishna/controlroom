@@ -36,7 +36,7 @@ async fn restarts_pass_through_and_are_logged() {
         .init();
 
     let agentd = FakeAgentd::start().await;
-    let setup = controller_with_agentd(agentd.socket());
+    let setup = controller_with_agentd(&agentd.manifest());
     let mut laptop = ui(&setup.controller, "laptop").await;
     agentd.wait_connected(1).await;
     let id = SessionId::generate();

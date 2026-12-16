@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use controlroom_protocol::ids::ControllerId;
+use controlroom_protocol::manifest::ManifestAgent;
 
 use crate::auth::AuthPolicy;
 use crate::notify::PushConfig;
@@ -20,9 +21,12 @@ pub struct ControllerConfig {
     pub auth: AuthPolicy,
     /// Web Push; `None` disables it.
     pub push: Option<PushConfig>,
-    /// The agent daemon's local socket (`/run/controlroom-agent/agentd.sock` in a deployment);
-    /// `None` runs without one (no sessions).
-    pub agentd_socket: Option<PathBuf>,
+    /// The agent manifest (`/etc/controlroom/agents.json` in a deployment): sessions run on its
+    /// agent. `None` runs without one (no sessions).
+    pub agents_manifest: Option<PathBuf>,
+    /// The accounts service's models API socket (Settings › Models, and what the agent's pi
+    /// gets); `None` runs without one.
+    pub accounts_socket: Option<PathBuf>,
     /// Timeouts, backoff and limits.
     pub tuning: Tuning,
 }
@@ -46,6 +50,10 @@ pub struct Tuning {
     pub auth_session_ttl: Duration,
     /// The scheduler's clock (the system clock by default; tests use a manual one).
     pub clock: Clock,
+    /// How often the agent's model configuration is pushed again while it is connected (it is
+    /// pushed on connect and after Settings › Models changes too; the agent ignores one that
+    /// changes nothing).
+    pub configure_every: Duration,
     /// How long the scheduler waits before delivering a due schedule again after the agent
     /// daemon couldn't be reached (it also retries as soon as it connects).
     pub schedule_retry: Duration,
@@ -65,6 +73,7 @@ impl Default for Tuning {
             auth_session_ttl: Duration::from_secs(30 * 24 * 60 * 60),
             clock: Clock::system(),
             schedule_retry: Duration::from_secs(30),
+            configure_every: Duration::from_secs(60),
         }
     }
 }
@@ -94,7 +103,10 @@ pub(crate) struct Services {
     pub controller_id: ControllerId,
     pub auth: AuthPolicy,
     pub push: Option<PushConfig>,
-    pub agentd_socket: Option<PathBuf>,
+    /// The agent sessions run on (the manifest's; one until the agent manager).
+    pub agent: Option<ManifestAgent>,
+    /// The accounts service, when configured.
+    pub accounts: Option<crate::accounts::Accounts>,
     pub tuning: Tuning,
 }
 

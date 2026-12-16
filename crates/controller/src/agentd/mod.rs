@@ -1,7 +1,10 @@
-//! The agent daemon link: one connection to `controlroom-agentd`'s local socket, kept up with
-//! backoff.
+//! The agent daemon link: one connection to the agent's `controlroom-agentd`, over the agent
+//! VM's hybrid vsock socket (port [`AGENTD_PORT`]), kept up with backoff. The agent may be
+//! stopped or starting: it is retried until it answers, and the UI shows whether it is reached.
 //!
-//! After each `hello` (as this controller) it subscribes to every session's summary
+//! After each `hello` (as this controller) it pushes the agent's model configuration
+//! ([`crate::accounts`]; again every [`crate::Tuning::configure_every`], so a sign-in made
+//! outside Settings › Models reaches the agent too), then subscribes to every session's summary
 //! (`sessions.subscribe` from the last applied revision) and resumes every open UI session
 //! subscription. Response hooks apply each subscription's result before any of its
 //! notifications are routed. Disconnecting does nothing on the agent daemon's side: its
@@ -14,39 +17,50 @@ pub(crate) mod client;
 mod handshake;
 mod line;
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::{Arc, Weak};
 
 use controlroom_protocol::agentd::methods::SessionsSubscribe;
 use controlroom_protocol::agentd::{
     AgentdNotification, SessionsSubscribeParams, SessionsSubscribeResult,
 };
+use controlroom_protocol::manifest::ManifestAgent;
 use controlroom_protocol::{RpcNotification, RpcOutcome, RpcResponse};
+use controlroom_vsock::{AGENTD_PORT, hybrid};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::net::UnixStream;
 
 use self::client::{CallOptions, ClientOptions, DaemonClient, ResponseHook};
 use self::handshake::agentd_hello;
 use crate::hub::Hub;
 
 /// Keeps the connection up until the hub is gone (the hub aborts the task on shutdown).
-pub(crate) async fn run(hub: Weak<Hub>, socket: PathBuf) {
+pub(crate) async fn run(hub: Weak<Hub>, agent: ManifestAgent) {
+    let socket = Path::new(&agent.vsock_socket);
     let mut attempt: u32 = 0;
     loop {
         let Some(strong) = hub.upgrade() else { return };
         let backoff = strong.services.tuning.backoff;
-        match connect(&strong, &socket).await {
+        let every = strong.services.tuning.configure_every;
+        match connect(&strong, socket).await {
             Ok(client) => {
                 attempt = 0;
                 drop(strong);
-                let reason = client.closed().await;
+                let reason = loop {
+                    tokio::select! {
+                        reason = client.closed() => break reason,
+                        () = tokio::time::sleep(every) => {
+                            let Some(strong) = hub.upgrade() else { return };
+                            crate::accounts::reconfigure(&strong).await;
+                        }
+                    }
+                };
                 tracing::info!(%reason, "agent daemon connection lost");
                 let Some(strong) = hub.upgrade() else { return };
                 strong.agentd_disconnected(&client);
             }
             Err(why) => {
-                tracing::warn!(socket = %socket.display(), %why, "agent daemon unavailable")
+                tracing::warn!(agent = %agent.name, %why, "agent daemon unavailable")
             }
         }
         tokio::time::sleep(backoff.delay(attempt)).await;
@@ -55,8 +69,8 @@ pub(crate) async fn run(hub: Weak<Hub>, socket: PathBuf) {
 }
 
 /// Connects, says hello and runs the post-connect steps.
-async fn connect(hub: &Arc<Hub>, socket: &std::path::Path) -> Result<DaemonClient, String> {
-    let stream = UnixStream::connect(socket)
+async fn connect(hub: &Arc<Hub>, socket: &Path) -> Result<DaemonClient, String> {
+    let stream = hybrid::connect(socket, AGENTD_PORT)
         .await
         .map_err(|e| format!("connecting: {e}"))?;
     let (reader, writer) = stream.into_split();
@@ -85,6 +99,11 @@ async fn connect(hub: &Arc<Hub>, socket: &std::path::Path) -> Result<DaemonClien
         e.to_string()
     })?;
     tracing::info!(version = %hello.daemon_version, "connected to the agent daemon");
+    // Before anything can launch an agent through this connection: an agent launched before
+    // the configuration lands would be replaced right away.
+    if let Err(e) = crate::accounts::push_configuration(hub, &client).await {
+        tracing::warn!("pushing the agent's model configuration: {e}");
+    }
     hub.agentd_connected(client.clone());
     if let Err(e) = subscribe(hub, &client).await {
         client.close();

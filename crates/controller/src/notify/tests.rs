@@ -175,7 +175,8 @@ fn start_hub(store: &Store, push: &Arc<Recorder>) -> Arc<Hub> {
             vapid_public_key: "BTest".into(),
             sender: push.clone(),
         }),
-        agentd_socket: None,
+        agent: None,
+        accounts: None,
         tuning: Tuning::default(),
     });
     Hub::start(services, OwnerId::local()).unwrap()

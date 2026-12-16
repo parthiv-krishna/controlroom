@@ -209,7 +209,8 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
         server_version: VERSION.to_owned(),
         auth: policy,
         push,
-        agentd_socket: Some(settings.agentd_socket.clone()),
+        agents_manifest: Some(settings.agents_manifest.clone()),
+        accounts_socket: Some(settings.accounts_socket.clone()),
         tuning: Tuning {
             auth_session_ttl: settings.session_ttl,
             ..Tuning::default()

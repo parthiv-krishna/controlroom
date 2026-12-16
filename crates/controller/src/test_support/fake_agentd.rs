@@ -1,9 +1,10 @@
-//! An in-process fake agent daemon on a unix socket: it answers the controller's `hello`,
-//! serves a sessions feed the test edits and records every pass-through call. The test can
+//! An in-process fake agent daemon behind a fake hybrid vsock socket (it answers cloud-hypervisor's
+//! `CONNECT <port>` handshake, then the controller's `hello`), with a manifest naming it: it serves
+//! a sessions feed the test edits and records every pass-through call. The test can
 //! make any method fail instead ([`FakeAgentd::refuse`]).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use controlroom_protocol::agentd::notifications::SessionsEvents;
@@ -16,7 +17,8 @@ use controlroom_protocol::ids::{DaemonId, SessionId, SubscriptionId};
 use controlroom_protocol::session::{SessionState, SessionSummary};
 use controlroom_protocol::{AGENTD_PROTOCOL_VERSION, ErrorData, Rev, RpcError, UnixMillis};
 use serde_json::{Value, json};
-use tokio::net::UnixListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{UnixListener, UnixStream};
 
 use super::wait_until;
 use super::wire::{Peer, serve};
@@ -72,8 +74,8 @@ impl FakeAgentd {
         let accept = tokio::spawn({
             let state = state.clone();
             async move {
-                while let Ok((stream, _)) = listener.accept().await {
-                    if state.lock().unwrap().down {
+                while let Ok((mut stream, _)) = listener.accept().await {
+                    if state.lock().unwrap().down || !handshake(&mut stream).await {
                         continue;
                     }
                     let st = state.clone();
@@ -96,9 +98,16 @@ impl FakeAgentd {
         }
     }
 
-    /// The socket path, for `ControllerConfig::agentd_socket`.
-    pub fn socket(&self) -> &Path {
-        &self.path
+    /// A manifest naming this fake as the agent `agent-alpha` (its vsock socket) with the
+    /// account `mock`, for `ControllerConfig::agents_manifest`.
+    pub fn manifest(&self) -> PathBuf {
+        let manifest = self.path.with_file_name("agents.json");
+        let agents = json!({"version": 1, "agents": [{
+            "name": "agent-alpha", "vsock_socket": self.path,
+            "egress_user": "cr-egress-agent-alpha", "accounts": ["mock"]
+        }]});
+        std::fs::write(&manifest, agents.to_string()).unwrap();
+        manifest
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -333,6 +342,11 @@ fn handle(
             }))
         }
         "session.prompt" => prompt(&mut st, params),
+        "models.catalog" => Ok(st
+            .results
+            .get(method)
+            .cloned()
+            .unwrap_or_else(|| json!({"models": [], "error": null, "usage": {}}))),
         "doctor.report" | "agents.list" => Err(RpcError::new(ErrorData::Unsupported, "fake")),
         _ => Ok(st.results.get(method).cloned().unwrap_or_else(|| json!({}))),
     }
@@ -369,4 +383,20 @@ fn prompt(st: &mut State, params: Value) -> Result<Value, RpcError> {
     };
     st.prompts.push((op, params, result.clone()));
     Ok(result)
+}
+
+/// cloud-hypervisor's side of the hybrid vsock handshake: `CONNECT 1024\n`, answered
+/// `OK <port>\n`; `false` for another port or a broken handshake.
+async fn handshake(stream: &mut UnixStream) -> bool {
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        match stream.read_u8().await {
+            Ok(byte) if line.len() < 64 => line.push(byte),
+            _ => return false,
+        }
+    }
+    if line != format!("CONNECT {}\n", controlroom_vsock::AGENTD_PORT).as_bytes() {
+        return false;
+    }
+    stream.write_all(b"OK 1073741824\n").await.is_ok()
 }

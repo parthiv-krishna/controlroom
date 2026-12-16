@@ -46,8 +46,11 @@ pub use listen::Listen;
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 /// The default sliding login lifetime.
 pub const DEFAULT_SESSION_TTL_DAYS: u32 = 30;
-/// The agent daemon's socket when none is configured (protocol §5).
-pub const DEFAULT_AGENTD_SOCKET: &str = "/run/controlroom-agent/agentd.sock";
+/// Where the agent manifest is unless configured (spec §14.2).
+pub const DEFAULT_AGENTS_MANIFEST: &str = "/etc/controlroom/agents.json";
+
+/// Where the accounts service's models API socket is unless configured.
+pub const DEFAULT_ACCOUNTS_SOCKET: &str = "/run/controlroom-accounts/models.sock";
 
 /// The process environment that configuration depends on (systemd conventions).
 #[derive(Debug, Clone, Default)]
@@ -100,8 +103,10 @@ pub struct Settings {
     pub public_url: Option<Url>,
     /// The state directory.
     pub state_dir: PathBuf,
-    /// The agent daemon's socket.
-    pub agentd_socket: PathBuf,
+    /// The agent manifest.
+    pub agents_manifest: PathBuf,
+    /// The accounts service's models API socket.
+    pub accounts_socket: PathBuf,
     /// How long a login lasts without use.
     pub session_ttl: Duration,
     /// Authentication.
@@ -269,9 +274,12 @@ impl Config {
             listen,
             public_url,
             state_dir,
-            agentd_socket: self
-                .agentd_socket
-                .unwrap_or_else(|| PathBuf::from(DEFAULT_AGENTD_SOCKET)),
+            agents_manifest: self
+                .agents_manifest
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_AGENTS_MANIFEST)),
+            accounts_socket: self
+                .accounts_socket
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_ACCOUNTS_SOCKET)),
             session_ttl: Duration::from_secs(u64::from(ttl_days) * 24 * 60 * 60),
             auth,
             push,
@@ -475,16 +483,18 @@ mod tests {
     }
 
     #[test]
-    fn the_agentd_socket_defaults_and_can_be_set() {
+    fn the_agents_manifest_and_accounts_socket_default_and_can_be_set() {
         let s = resolve(OIDC).unwrap();
-        assert_eq!(s.agentd_socket, PathBuf::from(DEFAULT_AGENTD_SOCKET));
-        let file = format!("agentd_socket = \"/run/agentd/a.sock\"\n{OIDC}");
+        assert_eq!(s.agents_manifest, PathBuf::from(DEFAULT_AGENTS_MANIFEST));
+        assert_eq!(s.accounts_socket, PathBuf::from(DEFAULT_ACCOUNTS_SOCKET));
+        let file = format!("agents_manifest = \"/srv/agents.json\"\n{OIDC}");
         assert_eq!(
-            resolve(&file).unwrap().agentd_socket,
-            PathBuf::from("/run/agentd/a.sock")
+            resolve(&file).unwrap().agents_manifest,
+            PathBuf::from("/srv/agents.json")
         );
         let cli = Cli {
-            agentd_socket: Some("/tmp/agentd.sock".into()),
+            agents_manifest: Some("/tmp/agents.json".into()),
+            accounts_socket: Some("/tmp/models.sock".into()),
             ..Cli::default()
         };
         let s = Config::from_toml(&file)
@@ -492,7 +502,8 @@ mod tests {
             .with_cli(&cli)
             .resolve(&Env::default())
             .unwrap();
-        assert_eq!(s.agentd_socket, PathBuf::from("/tmp/agentd.sock"));
+        assert_eq!(s.agents_manifest, PathBuf::from("/tmp/agents.json"));
+        assert_eq!(s.accounts_socket, PathBuf::from("/tmp/models.sock"));
     }
 
     #[test]

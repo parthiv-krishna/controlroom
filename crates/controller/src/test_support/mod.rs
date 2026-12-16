@@ -2,7 +2,9 @@
 //! fake agent, and a UI client driver, for this crate's, the web shell's and the end-to-end
 //! tests.
 //!
-//! - [`FakeAgentd`] is an in-process agent daemon on a unix socket.
+//! - [`FakeAgentd`] is an in-process agent daemon behind a fake hybrid vsock socket, with a
+//!   manifest naming it.
+//! - [`FakeAccounts`] is an in-process accounts service on a unix socket.
 //! - [`UiDriver`] speaks the UI API over a [`UiClient`] and mirrors the state feed.
 //!
 //! **Finding the binaries.** Integration tests run from `target/<build>/deps/`, so
@@ -15,9 +17,11 @@
 
 #![allow(clippy::unwrap_used, clippy::missing_panics_doc)]
 
+mod fake_accounts;
 mod fake_agentd;
 mod wire;
 
+pub use fake_accounts::FakeAccounts;
 pub use fake_agentd::{FakeAgentd, session_summary};
 
 use std::collections::HashMap;
@@ -124,6 +128,8 @@ pub struct Mirror {
     pub schedules: HashMap<String, Value>,
     /// Contact grants.
     pub contact_grants: HashMap<String, Value>,
+    /// The agent link.
+    pub agent: Value,
 }
 
 impl Mirror {
@@ -151,6 +157,7 @@ impl Mirror {
         self.devices = index(&snapshot["devices"]);
         self.schedules = index(&snapshot["schedules"]);
         self.contact_grants = index(&snapshot["contact_grants"]);
+        self.agent = snapshot["agent"].clone();
     }
 
     fn apply(&mut self, change: &Value) {
@@ -193,6 +200,7 @@ impl Mirror {
             "contact_grant_removed" => {
                 self.contact_grants.remove(&id(&change["contact_grant_id"]));
             }
+            "agent_changed" => self.agent = change["agent"].clone(),
             _ => {}
         }
     }

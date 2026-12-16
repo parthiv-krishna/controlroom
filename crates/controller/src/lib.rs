@@ -49,6 +49,7 @@
 //! - `schedules`: the scheduler that wakes sessions on cron or interval specs ([`Clock`] in
 //!   [`Tuning`] is its time source).
 
+mod accounts;
 mod agentd;
 mod attention;
 mod auth;

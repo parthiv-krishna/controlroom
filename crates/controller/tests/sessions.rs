@@ -17,7 +17,7 @@ fn s(id: SessionId) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_feed_shows_the_agent_daemons_sessions() {
     let agentd = FakeAgentd::start().await;
-    let setup = controller_with_agentd(agentd.socket());
+    let setup = controller_with_agentd(&agentd.manifest());
     let mut next = ui(&setup.controller, "laptop").await;
     let mut phone = ui(&setup.controller, "phone").await;
     agentd.wait_connected(1).await;
@@ -76,7 +76,7 @@ async fn the_feed_shows_the_agent_daemons_sessions() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sessions_are_created_and_driven_through_the_agent_daemon() {
     let agentd = FakeAgentd::start().await;
-    let setup = controller_with_agentd(agentd.socket());
+    let setup = controller_with_agentd(&agentd.manifest());
     let mut next = ui(&setup.controller, "laptop").await;
     agentd.wait_connected(1).await;
     let task = next.ok("tasks.create", json!({"title": "ship"})).await;
