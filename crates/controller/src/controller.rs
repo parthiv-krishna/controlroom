@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use controlroom_protocol::ids::DeviceId;
+use controlroom_protocol::ids::{AgentId, DeviceId, TerminalId};
 use controlroom_protocol::ui::AuthMode;
 use controlroom_protocol::{RpcError, UnixMillis};
 
@@ -18,6 +18,7 @@ use crate::hub::{CloseReason, Hub};
 use crate::notify::parse_subscription;
 use crate::rpc::{self, UiClient};
 use crate::store::{NewAuthSession, OwnerId, Store, StoreError};
+use crate::terminals::{self, Opener, TerminalStream};
 
 /// Why the controller couldn't start.
 #[derive(Debug, thiserror::Error)]
@@ -224,6 +225,42 @@ impl Controller {
     pub fn open_trusted_client(&self, principal: Principal) -> Result<UiClient, RpcError> {
         let hub = self.hub(&principal.owner)?;
         Ok(rpc::open(hub, principal, None))
+    }
+
+    /// Opens a stream to terminal `id` of `agent` for an authenticated login session:
+    /// `not_found` unless the agent is declared and owns the terminal. The login session and
+    /// allow-list are re-checked before every attach and every minute; revoking the session
+    /// closes it.
+    pub async fn open_terminal(
+        &self,
+        auth: &Authenticated,
+        agent: AgentId,
+        id: TerminalId,
+    ) -> Result<TerminalStream, RpcError> {
+        let hub = self.hub(&auth.principal.owner)?;
+        let opener = Opener {
+            principal: auth.principal.clone(),
+            token_hash: Some(auth.token_hash.clone()),
+            device: auth.device_id.clone(),
+        };
+        terminals::open(hub, opener, agent, id).await
+    }
+
+    /// Opens a terminal stream for a principal without a login session (an embedding that
+    /// authenticates otherwise, and tests). The allow-list is still re-checked.
+    pub async fn open_trusted_terminal(
+        &self,
+        principal: Principal,
+        agent: AgentId,
+        id: TerminalId,
+    ) -> Result<TerminalStream, RpcError> {
+        let hub = self.hub(&principal.owner)?;
+        let opener = Opener {
+            principal,
+            token_hash: None,
+            device: None,
+        };
+        terminals::open(hub, opener, agent, id).await
     }
 
     /// Attaches a browser's `PushSubscription.toJSON()` to a registered device (the same as

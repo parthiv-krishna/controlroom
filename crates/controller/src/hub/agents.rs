@@ -148,6 +148,7 @@ impl HubState {
                 client.close();
             }
             self.drop_agent_sessions(&name);
+            self.terminal_owners.agent_gone(&name);
             self.emit(StateEvent::AgentRemoved { name });
         }
         let mut relink = Vec::new();

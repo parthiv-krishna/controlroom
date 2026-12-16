@@ -4,14 +4,15 @@
 //! - **sizes**: a session summary is cut to fixed bounds before the controller keeps it
 //!   ([`BoundedSummary`]): every string it carries, its collections, and its serialized size;
 //!   an agent has at most [`crate::Tuning::max_sessions_per_agent`] sessions; the agent's catalog
-//!   of models ([`bound_catalog`]) and its daemon's version ([`VERSION`]) are bounded too;
+//!   of models ([`bound_catalog`]), its terminals ([`bound_terminals`]) and its daemon's version
+//!   ([`VERSION`]) are bounded too;
 //! - **rates**: each agent's sessions feed and Web Push go through a token bucket of their own
 //!   ([`Bucket`], [`crate::Tuning::feed_rate`], [`crate::Tuning::push_rate`]), so one agent can't
 //!   flood the phone or keep the hub busy, and the others stay unaffected.
 
 use std::time::Duration;
 
-use controlroom_protocol::agentd::ModelsCatalog;
+use controlroom_protocol::agentd::{ModelsCatalog, TERMINAL_NAME_MAX, Terminal};
 use controlroom_protocol::session::{
     OpenNotice, OptionControl, Request, RequestBody, Response, SessionOption, SessionSummary,
 };
@@ -45,6 +46,8 @@ pub(crate) const SUMMARY_BYTES: usize = 64 * 1024;
 pub(crate) const VERSION: usize = 64;
 /// Models in an agent's catalog, and in Settings › Models merged over the agents.
 pub(crate) const MODELS: usize = 500;
+/// Terminals in an agent's list.
+pub(crate) const TERMINALS: usize = 64;
 
 /// Cuts `s` to at most `max` characters.
 pub(crate) fn cut(s: &mut String, max: usize) {
@@ -240,6 +243,21 @@ pub(crate) fn bound_catalog(catalog: &mut ModelsCatalog) {
         cut(&mut model.name, SHORT);
     }
     cut_opt(&mut catalog.error, LONG);
+}
+
+/// Cuts an agent's terminal list to the bounds: at most [`TERMINALS`] terminals, their names to
+/// the protocol's maximum and their directories like other paths.
+pub(crate) fn bound_terminals(terminals: &mut Vec<Terminal>) {
+    terminals.truncate(TERMINALS);
+    for terminal in terminals {
+        bound_terminal(terminal);
+    }
+}
+
+/// Cuts one of an agent's terminals to the bounds.
+pub(crate) fn bound_terminal(terminal: &mut Terminal) {
+    cut(&mut terminal.name, TERMINAL_NAME_MAX);
+    cut(&mut terminal.cwd.0, LONG);
 }
 
 /// A rate: `burst` at once, refilled at `per_second`.

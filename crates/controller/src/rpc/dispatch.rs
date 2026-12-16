@@ -4,7 +4,8 @@
 //! Session commands pass through to the daemon of the session's agent ([`passthrough`]);
 //! `session.create` does more (the agent, attribution, task links); `doctor.report` goes to the
 //! named agent's daemon with a longer timeout; `agent.*` start, stop and restart agents
-//! (`crate::agents`) and read an agent's egress log (`crate::egress_log`).
+//! (`crate::agents`) and read an agent's egress log (`crate::egress_log`); `terminal.*` go to the
+//! named agent's daemon ([`terminals`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +22,9 @@ use controlroom_protocol::ui::{
 use controlroom_protocol::{Ack, NoParams, RpcError, RpcRequest};
 use serde_json::Value;
 
-use super::{Conn, Reply, board, passthrough, people, reply, schedules, state, subscriptions};
+use super::{
+    Conn, Reply, board, passthrough, people, reply, schedules, state, subscriptions, terminals,
+};
 use crate::agentd::client::{CallOptions, CallTimeout};
 use crate::agents::Verb;
 use crate::errors::{internal, invalid_params, not_found, store_error};
@@ -94,6 +97,9 @@ pub(super) async fn dispatch(
         UiRequest::AgentStop(p) => reply(lifecycle(conn, &p.agent, Verb::Stop).await?),
         UiRequest::AgentRestart(p) => reply(lifecycle(conn, &p.agent, Verb::Restart).await?),
         UiRequest::AgentEgressLog(p) => reply(egress_log(conn, p).await?),
+        UiRequest::TerminalOpen(p) => reply(terminals::open(conn, p).await?),
+        UiRequest::TerminalListMethod(p) => reply(terminals::list(conn, &p.agent).await?),
+        UiRequest::TerminalClose(p) => reply(terminals::close(conn, p).await?),
 
         // Everything else is in the pass-through table (checked above).
         other => Err(internal(format!("{} is not dispatched", other.method()))),
@@ -228,6 +234,9 @@ mod tests {
             "agent.stop",
             "agent.restart",
             "agent.egress_log",
+            "terminal.open",
+            "terminal.list",
+            "terminal.close",
         ];
         let namespaces = [
             "tasks.",

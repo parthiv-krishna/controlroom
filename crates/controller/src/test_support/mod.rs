@@ -3,7 +3,7 @@
 //! tests.
 //!
 //! - [`FakeAgentd`] is an in-process agent daemon behind a fake hybrid vsock socket, with a
-//!   manifest naming it ([`write_manifest`] declares several).
+//!   manifest naming it ([`write_manifest`] declares several). Its terminals are [`FakeTerminals`].
 //! - [`FakeSystemctl`] stands in for `systemctl`: it records the lifecycle actions and keeps the
 //!   units' states in files.
 //! - [`FakeAccounts`] is an in-process accounts service on a unix socket.
@@ -21,10 +21,12 @@
 
 mod fake_accounts;
 mod fake_agentd;
+mod fake_terminals;
 mod wire;
 
 pub use fake_accounts::FakeAccounts;
 pub use fake_agentd::{FakeAgentd, session_summary};
+pub use fake_terminals::FakeTerminals;
 pub use wire::Hold;
 
 use std::collections::HashMap;

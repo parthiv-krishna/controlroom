@@ -19,6 +19,7 @@ mod people;
 mod schedules;
 mod state;
 mod subscriptions;
+mod terminals;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

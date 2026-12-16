@@ -31,6 +31,13 @@
 //! focus. Every request re-checks the login session and allow-list, and frames are one
 //! JSON-RPC message each (no batches, no newlines).
 //!
+//! **Terminal streams.** For each terminal WebSocket, [`Controller::open_terminal`] (async: it
+//! may ask the agent for its terminals) returns a [`TerminalStream`] once the named agent owns
+//! the terminal; feed binary frames to [`TerminalInput::send`], resizes to
+//! [`TerminalInput::resize`], and write every [`TerminalFrame`] from [`TerminalOutput::recv`]
+//! (`Output` as binary, `Event` as text). `recv` returning `None` ends it;
+//! [`TerminalOutput::close_reason`] says why, like a UI connection's.
+//!
 //! **Push.** The browser subscribes through the UI API (`notifications.subscribe`);
 //! [`Controller::subscribe_push`] does the same for an HTTP endpoint if the shell prefers one.
 //! [`Controller::vapid_public_key`] is the browser's `applicationServerKey`.
@@ -45,6 +52,7 @@
 //! - `agents`: the agent manager (the manifest, the agents' VM units, lifecycle, upgrades);
 //! - `agentd`: the links to the agents' daemons and their JSON-RPC client;
 //! - `egress_log`: reading an agent's egress log for its Agent page;
+//! - `terminals`: the terminal streams into the agents' VMs;
 //! - `limits`: what one agent may cost the controller (bounds and rates);
 //! - `rpc`: the UI API (connection handling, ordering contract, handlers by namespace,
 //!   table-driven pass-through);
@@ -67,6 +75,7 @@ mod notify;
 mod rpc;
 mod schedules;
 pub mod store;
+mod terminals;
 #[cfg(all(unix, feature = "test-support"))]
 pub mod test_support;
 
@@ -81,3 +90,4 @@ pub use notify::{PushConfig, PushOutcome, PushSender, VapidKey, VapidKeyError, W
 pub use rpc::{Closed, UiClient, UiReceiver, UiSender};
 pub use schedules::{Clock, ManualClock};
 pub use store::OwnerId;
+pub use terminals::{TerminalClosed, TerminalFrame, TerminalInput, TerminalOutput, TerminalStream};

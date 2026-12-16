@@ -101,7 +101,7 @@ pub(crate) struct Credentials {
 }
 
 /// Sets a connection's close reason; the first one wins.
-fn close_once(close: &watch::Sender<Option<CloseReason>>, reason: CloseReason) {
+pub(crate) fn close_once(close: &watch::Sender<Option<CloseReason>>, reason: CloseReason) {
     close.send_if_modified(|current| {
         if current.is_none() {
             *current = Some(reason);

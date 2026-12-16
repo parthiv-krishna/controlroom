@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
+use super::fake_terminals::{FakeTerminals, terminal_hello};
 use super::wait_until;
 use super::wire::{Hold, Holds, Peer, serve};
 
@@ -43,6 +44,7 @@ struct State {
     /// Refusing connections.
     down: bool,
     held: Holds,
+    terminals: FakeTerminals,
 }
 
 /// The fake agent daemon. Dropping it stops listening and closes its connection.
@@ -85,6 +87,16 @@ impl FakeAgentd {
                     if state.lock().unwrap().down || !handshake(&mut stream).await {
                         continue;
                     }
+                    let Some(first) = first_line(&mut stream).await else {
+                        continue;
+                    };
+                    let (reader, writer) = stream.into_split();
+                    if let Some(hello) = terminal_hello(&String::from_utf8_lossy(&first)) {
+                        let terminals = state.lock().unwrap().terminals.clone();
+                        tokio::spawn(async move { terminals.serve(reader, writer, hello).await });
+                        continue;
+                    }
+                    let stream = tokio::io::join(std::io::Cursor::new(first).chain(reader), writer);
                     let st = state.clone();
                     let peer = serve(stream, move |peer, method, params| {
                         let st = st.clone();
@@ -152,6 +164,11 @@ impl FakeAgentd {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    /// The fake's terminals.
+    pub fn terminals(&self) -> FakeTerminals {
+        self.lock().terminals.clone()
     }
 
     /// How many `hello`s it answered.
@@ -394,6 +411,7 @@ fn handle(
             .cloned()
             .unwrap_or_else(|| json!({"models": [], "error": null, "usage": {}}))),
         "doctor.report" | "agents.list" => Err(RpcError::new(ErrorData::Unsupported, "fake")),
+        "terminal.open" | "terminal.list" | "terminal.close" => st.terminals.call(method, params),
         _ => Ok(st.results.get(method).cloned().unwrap_or_else(|| json!({}))),
     }
 }
@@ -445,4 +463,16 @@ async fn handshake(stream: &mut UnixStream) -> bool {
         return false;
     }
     stream.write_all(b"OK 1073741824\n").await.is_ok()
+}
+
+/// The first line of a connection, after the handshake (bounded); `None` if it breaks first.
+async fn first_line(stream: &mut UnixStream) -> Option<Vec<u8>> {
+    let mut line = Vec::new();
+    while !line.ends_with(b"\n") {
+        match stream.read_u8().await {
+            Ok(byte) if line.len() < 64 * 1024 => line.push(byte),
+            _ => return None,
+        }
+    }
+    Some(line)
 }

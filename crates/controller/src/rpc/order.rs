@@ -6,7 +6,8 @@
 //!
 //! - a session-scoped command (`id`): that session;
 //! - the handshake, heartbeat, a sign-in's long poll (`models.login_wait`), a provider test
-//!   (`models.test`), `schedules.run_now`, `session.create` and `doctor.report`: none;
+//!   (`models.test`), `schedules.run_now`, `session.create`, `doctor.report` and `terminal.*`:
+//!   none;
 //! - everything else (controller data, subscriptions, focus): one shared key.
 //!
 //! So two edits of the same session's queue, or a task create followed by a task move, are
@@ -37,6 +38,9 @@ pub(crate) fn order_key(method: &str, params: &Value) -> Option<OrderKey> {
             | "models.test"
             | "session.create"
             | "doctor.report"
+            | "terminal.open"
+            | "terminal.list"
+            | "terminal.close"
     ) {
         return None;
     }

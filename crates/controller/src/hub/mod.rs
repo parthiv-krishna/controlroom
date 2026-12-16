@@ -15,6 +15,7 @@ mod clients;
 mod credentials;
 mod feed;
 mod sessions;
+mod terminals;
 #[cfg(test)]
 pub(crate) mod tests;
 mod timeline;
@@ -41,8 +42,9 @@ use tokio::time::Instant;
 pub(crate) use agents::Agents;
 pub(crate) use bus::BusEvent;
 pub use clients::CloseReason;
-pub(crate) use clients::{ClientEntry, ClientId, ClientSink, Credentials, Focus};
+pub(crate) use clients::{ClientEntry, ClientId, ClientSink, Credentials, Focus, close_once};
 pub(crate) use sessions::{SessionChange, SessionEntry, Sessions};
+pub(crate) use terminals::{TerminalEntry, TerminalRoute};
 pub(crate) use timeline::{Delivery, Fanout, JoinPlan, TimelineKey};
 
 use crate::agentd::client::DaemonClient;
@@ -61,6 +63,10 @@ pub(crate) struct HubState {
     pub agents: Agents,
     pub clients: HashMap<ClientId, ClientEntry>,
     pub timelines: HashMap<TimelineKey, Fanout>,
+    /// Which agent owns each terminal.
+    terminal_owners: terminals::TerminalOwners,
+    /// Attached terminal streams.
+    terminal_streams: HashMap<ClientId, TerminalEntry>,
     bus: broadcast::Sender<BusEvent>,
 }
 
@@ -100,6 +106,8 @@ impl Hub {
                 agents: BTreeMap::new(),
                 clients: HashMap::new(),
                 timelines: HashMap::new(),
+                terminal_owners: terminals::TerminalOwners::default(),
+                terminal_streams: HashMap::new(),
                 bus,
             }),
             saving: Mutex::new(()),
@@ -133,7 +141,7 @@ impl Hub {
     }
 
     /// Stops the scheduler and the agent manager (and with it the links), saves the sessions'
-    /// summaries, and closes every UI client.
+    /// summaries, and closes every UI client and terminal stream.
     pub(crate) async fn shutdown(&self) {
         self.scheduler.stop().await;
         for task in self
@@ -148,6 +156,9 @@ impl Hub {
         let mut st = self.lock();
         for client in st.clients.values() {
             client.sink.close(CloseReason::Shutdown);
+        }
+        for stream in st.terminal_streams.values() {
+            close_once(&stream.close, CloseReason::Shutdown);
         }
         for agent in st.agents.values_mut() {
             if let Some(client) = agent.client.take() {
@@ -401,11 +412,16 @@ impl Hub {
         }
     }
 
-    /// Closes every UI client whose credentials match `pred`.
+    /// Closes every UI client and terminal stream whose credentials match `pred`.
     pub(crate) fn close_clients(&self, reason: CloseReason, pred: impl Fn(&Credentials) -> bool) {
         let st = self.lock();
         for client in st.clients.values().filter(|c| pred(&c.credentials)) {
             client.sink.close(reason);
+        }
+        for stream in st.terminal_streams.values() {
+            if pred(&stream.credentials) {
+                close_once(&stream.close, reason);
+            }
         }
     }
 
