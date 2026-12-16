@@ -131,8 +131,9 @@ fn set_option_model_and_thinking_including_during_a_turn() {
     let client = env.client();
     client.watch_sessions();
     let id = client.create();
-    // The model is a value only (its choices are the agent's catalog); the thinking levels
-    // arrive with the state refresh after start, after pi's models.
+    // The model is a value only (its choices are the agent's catalog). pi's levels arrive with
+    // the state refresh after start, after pi's models (which a change is checked against): once
+    // "high" is a choice, both are in (the current level alone is a choice from the start).
     client.wait_session(&id, "options", |s| {
         let options = s["options"].as_array().unwrap();
         s["state"] == "idle"
@@ -140,7 +141,10 @@ fn set_option_model_and_thinking_including_during_a_turn() {
                 .iter()
                 .any(|o| o["id"] == "model" && o["kind"] == "model" && o.get("choices").is_none())
             && options.iter().any(|o| {
-                o["id"] == "thinking" && o["choices"].as_array().is_some_and(|c| !c.is_empty())
+                o["id"] == "thinking"
+                    && o["choices"]
+                        .as_array()
+                        .is_some_and(|c| c.iter().any(|c| c["value"] == "high"))
             })
     });
 
