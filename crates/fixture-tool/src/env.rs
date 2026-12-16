@@ -1,6 +1,6 @@
 //! An isolated pi environment in a temp dir: `HOME`, XDG dirs, an agent dir
 //! with a `models.json` pointing at the mock model, a test extension and a
-//! small project directory.
+//! small work directory.
 
 use std::path::{Path, PathBuf};
 
@@ -19,8 +19,8 @@ pub const MAX_TOKENS: u64 = 4096;
 /// The test extension, loaded with `-e`.
 const EXTENSION: &str = include_str!("../../../fixtures/pi-rpc/extension/fixture-ext.ts");
 
-/// Files of the scratch project pi works in.
-const PROJECT_FILES: &[(&str, &str)] = &[
+/// Files of the scratch directory pi works in.
+const WORK_FILES: &[(&str, &str)] = &[
     ("notes.txt", "alpha\nbeta\ngamma\n"),
     ("src/main.txt", "fn main() {}\n"),
 ];
@@ -44,7 +44,7 @@ impl PiEnv {
             std::fs::create_dir_all(env.root().join(sub))?;
         }
         env.write_agent_dir(base_url)?;
-        env.write_project()?;
+        env.write_work_files()?;
         Ok(env)
     }
 
@@ -93,10 +93,10 @@ impl PiEnv {
         ]
     }
 
-    /// Write the scratch project.
-    fn write_project(&self) -> Result<()> {
+    /// Write the scratch files.
+    fn write_work_files(&self) -> Result<()> {
         let work = self.work_dir();
-        for (name, text) in PROJECT_FILES {
+        for (name, text) in WORK_FILES {
             write(&work.join(name), text)?;
         }
         Ok(())

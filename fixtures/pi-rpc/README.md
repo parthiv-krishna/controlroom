@@ -54,7 +54,7 @@ exit status. `1.2.0/fake/<name>.json` is the fake-agent scenario that scripts th
 (`<name>.N.json` for one process of a multi-process scenario).
 
 Sanitizing (`crates/fixture-tool/src/sanitize.rs`) is textual, so untouched bytes stay exact: the temp
-dir becomes `/home/alice/...` (`work/` → `/home/alice/project`, agent dir → `/home/alice/.pi/agent`),
+dir becomes `/home/alice/...` (`work/` → `/home/alice/work`, agent dir → `/home/alice/.pi/agent`),
 the mock port becomes 4000, Nix store hashes are zeroed, UUIDs and 8-hex entry ids become sequential
 placeholders (consistent across the files of one scenario), and all timestamps are rebased to start at
 2023-11-14T22:13:20Z.

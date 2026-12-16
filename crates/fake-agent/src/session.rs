@@ -35,7 +35,7 @@ pub fn encoded_cwd(cwd: &str) -> String {
 }
 
 impl Session {
-    /// A new session. With `dir` (the project's sessions directory) it is
+    /// A new session. With `dir` (the cwd's sessions directory) it is
     /// persisted there; `model` and `thinking` become its first entries.
     pub fn create(
         dir: Option<&Path>,
@@ -220,7 +220,7 @@ mod tests {
         let mut session = Session::create(
             Some(dir.path()),
             "s1".into(),
-            "/home/alice/project",
+            "/home/alice/work",
             None,
             ("mock", "mock-model"),
             "medium",
@@ -259,6 +259,6 @@ mod tests {
 
     #[test]
     fn encodes_cwd_like_pi() {
-        assert_eq!(encoded_cwd("/home/alice/project"), "--home-alice-project--");
+        assert_eq!(encoded_cwd("/home/alice/work"), "--home-alice-work--");
     }
 }

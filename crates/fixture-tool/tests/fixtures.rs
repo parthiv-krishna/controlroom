@@ -90,9 +90,9 @@ fn fixtures_are_well_formed_transcripts() {
     }
 }
 
-/// Nothing machine-specific survives sanitizing.
+/// Nothing specific to the recording computer survives sanitizing.
 #[test]
-fn fixtures_carry_no_machine_details() {
+fn fixtures_carry_no_recording_details() {
     let forbidden = [
         (r"/tmp/", "temp paths"),
         (r"cr-fixture-[A-Za-z0-9]{6}", "the recording temp dir"),
@@ -259,7 +259,7 @@ async fn mock_model_control_api() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a real pi binary"]
 async fn records_every_scenario_against_real_pi() {
-    let sanitizer = Sanitizer::for_this_machine();
+    let sanitizer = Sanitizer::for_local_user();
     let dir = fixtures_dir().join("1.2.0");
     let mut differences = Vec::new();
     for scenario in scenarios::all() {

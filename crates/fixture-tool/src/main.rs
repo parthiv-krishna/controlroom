@@ -117,7 +117,7 @@ fn sanitize_dir(raw_dir: &Path, out_dir: &Path) -> Result<()> {
             groups.entry(scenario).or_default().push(path);
         }
     }
-    let sanitizer = Sanitizer::for_this_machine();
+    let sanitizer = Sanitizer::for_local_user();
     for paths in groups.values_mut() {
         paths.sort();
         let raw: Vec<Fixture> = paths

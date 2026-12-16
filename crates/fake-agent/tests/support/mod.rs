@@ -17,7 +17,7 @@ use tokio::sync::watch;
 pub const WAIT: Duration = Duration::from_secs(10);
 
 /// An isolated directory layout: `agent/` (`PI_CODING_AGENT_DIR`),
-/// `project/` (the cwd), `gates/`.
+/// `work/` (the cwd), `gates/`.
 pub struct Sandbox {
     pub dir: tempfile::TempDir,
 }
@@ -25,7 +25,7 @@ pub struct Sandbox {
 impl Sandbox {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
-        std::fs::create_dir_all(dir.path().join("project")).expect("project dir");
+        std::fs::create_dir_all(dir.path().join("work")).expect("work dir");
         Self { dir }
     }
 
@@ -44,7 +44,7 @@ impl Sandbox {
             .args(["--mode", "rpc", "--scenario-json", scenario, "--gate-dir"])
             .arg(self.path("gates"))
             .args(args)
-            .current_dir(self.path("project"))
+            .current_dir(self.path("work"))
             .env("PI_CODING_AGENT_DIR", self.path("agent"))
             .env("HOME", self.path("home"))
             .env_remove("CONTROLROOM_FAKE_SCENARIO")

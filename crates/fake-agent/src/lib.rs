@@ -47,7 +47,7 @@ use crate::session::{Session, encoded_cwd};
 pub enum SessionChoice {
     /// A new session (with this id, if given).
     New(Option<String>),
-    /// `--session-id`: open the project session with this id, or create it.
+    /// `--session-id`: open the cwd's session with this id, or create it.
     Id(String),
     /// `--session <file>`.
     Resume(PathBuf),
@@ -81,7 +81,7 @@ fn credentials(agent_dir: &std::path::Path) -> HashSet<String> {
 /// terminating signal arrives; returns the exit code pi would use.
 pub async fn serve(config: Config) -> Result<i32> {
     let cwd = config.cwd.display().to_string();
-    let project_dir = config.agent_dir.join("sessions").join(encoded_cwd(&cwd));
+    let sessions_dir = config.agent_dir.join("sessions").join(encoded_cwd(&cwd));
     let first = &config.scenario.models[0];
     let model = (first.provider.as_str(), first.id.as_str());
     let thinking = config.scenario.thinking_level.as_str();
@@ -90,22 +90,22 @@ pub async fn serve(config: Config) -> Result<i32> {
             Session::create(None, ids::uuid(), &cwd, None, model, thinking),
             None,
         ),
-        SessionChoice::Resume(path) => (Session::load(path)?, Some(project_dir)),
-        SessionChoice::Id(id) => match Session::find(&project_dir, id) {
-            Some(path) => (Session::load(&path)?, Some(project_dir)),
+        SessionChoice::Resume(path) => (Session::load(path)?, Some(sessions_dir)),
+        SessionChoice::Id(id) => match Session::find(&sessions_dir, id) {
+            Some(path) => (Session::load(&path)?, Some(sessions_dir)),
             None => {
                 eprintln!(
                     "Warning: No project session found with id '{id}'; creating a new session with that id."
                 );
                 let session =
-                    Session::create(Some(&project_dir), id.clone(), &cwd, None, model, thinking);
-                (session, Some(project_dir))
+                    Session::create(Some(&sessions_dir), id.clone(), &cwd, None, model, thinking);
+                (session, Some(sessions_dir))
             }
         },
         SessionChoice::New(id) => {
             let id = id.clone().unwrap_or_else(ids::uuid);
-            let session = Session::create(Some(&project_dir), id, &cwd, None, model, thinking);
-            (session, Some(project_dir))
+            let session = Session::create(Some(&sessions_dir), id, &cwd, None, model, thinking);
+            (session, Some(sessions_dir))
         }
     };
     let credentials = config

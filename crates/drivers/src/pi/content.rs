@@ -97,7 +97,7 @@ mod tests {
         let parts = vec![
             ContentPart::text("Look at this"),
             ContentPart::Resource {
-                uri: "file:///home/alice/project/notes.txt".into(),
+                uri: "file:///home/alice/work/notes.txt".into(),
                 name: None,
                 mime_type: None,
             },
@@ -110,7 +110,7 @@ mod tests {
         let prompt = PiPrompt::from_parts(&parts);
         assert_eq!(
             prompt.message,
-            "Look at this\nfile:///home/alice/project/notes.txt"
+            "Look at this\nfile:///home/alice/work/notes.txt"
         );
         assert_eq!(
             prompt.images,
@@ -120,7 +120,7 @@ mod tests {
         assert_eq!(
             from_line(&prompt.message, &images),
             vec![
-                ContentPart::text("Look at this\nfile:///home/alice/project/notes.txt"),
+                ContentPart::text("Look at this\nfile:///home/alice/work/notes.txt"),
                 ContentPart::Image {
                     mime_type: "image/png".into(),
                     data: "aGk=".into()

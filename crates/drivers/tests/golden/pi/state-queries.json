@@ -15,7 +15,7 @@
      {"event":"ready"},
      {"event":"accepted","tag":{"op":"fixture-1","part":0}},
      {"event":"options","options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}]},
-     {"event":"native_session","id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-project--/2023-11-14T22-13-20-197Z_00000000-0000-4000-8000-000000000002.jsonl"}
+     {"event":"native_session","id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-197Z_00000000-0000-4000-8000-000000000002.jsonl"}
    ]},
   {"seq": 5,
    "ops": [],
@@ -208,4 +208,4 @@
   {"actor":"root","id":"error-42","kind":"error","seq_from":42,"seq_to":42,"streaming":false,"text":"pi rejected no_such_command: Unknown command: no_such_command","ts":1700000000373},
   {"actor":"root","id":"error-44","kind":"error","seq_from":44,"seq_to":44,"streaming":false,"text":"pi rejected parse: Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)","ts":1700000000374}
 ],
-"view": {"last_outcome":"completed","last_seq":45,"last_ts":1700000000384,"native":{"id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-project--/2023-11-14T22-13-20-197Z_00000000-0000-4000-8000-000000000002.jsonl"},"open_requests":[],"open_tools":0,"options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"},{"label":"Mock Model B","value":"mock/mock-model-b"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"off","value":"off"},{"label":"minimal","value":"minimal"},{"label":"low","value":"low"},{"label":"medium","value":"medium"},{"label":"high","value":"high"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}
+"view": {"last_outcome":"completed","last_seq":45,"last_ts":1700000000384,"native":{"id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-197Z_00000000-0000-4000-8000-000000000002.jsonl"},"open_requests":[],"open_tools":0,"options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"},{"label":"Mock Model B","value":"mock/mock-model-b"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"off","value":"off"},{"label":"minimal","value":"minimal"},{"label":"low","value":"low"},{"label":"medium","value":"medium"},{"label":"high","value":"high"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}

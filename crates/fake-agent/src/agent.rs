@@ -69,7 +69,7 @@ pub struct State {
 pub struct Agent {
     pub scenario: Scenario,
     pub gates: Option<Gates>,
-    /// The project's sessions directory; `None` with `--no-session`.
+    /// The cwd's sessions directory; `None` with `--no-session`.
     pub sessions_dir: Option<PathBuf>,
     pub cwd: String,
     /// The providers the session's `auth.json` has a credential for, when the scenario

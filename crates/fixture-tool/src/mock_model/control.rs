@@ -1,7 +1,7 @@
 //! The control API of a long-running mock model (`controlroom-fixture-tool mock-model`).
 //!
 //! Tests that can't hold a [`MockModel`](super::MockModel) in-process (the NixOS VM
-//! end-to-end, where pi runs on another machine than the test script) script it over HTTP on
+//! end-to-end, where pi runs in another process tree than the test script) script it over HTTP on
 //! the same loopback port as the model:
 //!
 //! ```text

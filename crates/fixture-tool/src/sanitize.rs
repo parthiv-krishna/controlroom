@@ -6,8 +6,8 @@
 //! of quotes and backslashes, so JSON lines stay valid JSON. The rules:
 //!
 //! - the recording temp dir (learned from the `meta` record's labels) becomes
-//!   `/home/alice/...` (`work` → `project`, `agent` → `.pi/agent`), also in
-//!   pi's encoded session dir names (`--home-alice-project--`);
+//!   `/home/alice/...` (`work` stays `work`, `agent` → `.pi/agent`), also in
+//!   pi's encoded session dir names (`--home-alice-work--`);
 //! - the mock model port becomes 4000; `meta` pids become 0;
 //! - Nix store hashes are zeroed; the real user name, home and host name
 //!   become `alice`, `/home/alice` and `devbox`;
@@ -30,7 +30,7 @@ pub const EPOCH_MS: u64 = 1_700_000_000_000;
 /// Mock model port after sanitizing.
 pub const PORT: u16 = 4000;
 /// Where the temp dir's `work/` (pi's cwd) ends up.
-pub const PROJECT: &str = "/home/alice/project";
+pub const WORK_DIR: &str = "/home/alice/work";
 
 static NIX_STORE: LazyLock<Regex> = LazyLock::new(|| re(r"/nix/store/[0-9a-z]{32}-"));
 static LEFTOVER_ROOT: LazyLock<Regex> = LazyLock::new(|| re(r"cr-fixture-[A-Za-z0-9]{6}"));
@@ -48,7 +48,7 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static regex")
 }
 
-/// Machine-specific words to scrub besides the recording environment.
+/// Words specific to the recording computer, scrubbed besides the recording environment.
 #[derive(Debug, Clone, Default)]
 pub struct Sanitizer {
     /// `(real, placeholder)` pairs replaced verbatim, longest first.
@@ -56,8 +56,8 @@ pub struct Sanitizer {
 }
 
 impl Sanitizer {
-    /// Scrub this machine's home dir, user name and host name.
-    pub fn for_this_machine() -> Self {
+    /// Scrub the local user's home dir and name, and the host name.
+    pub fn for_local_user() -> Self {
         let mut words = Vec::new();
         if let Ok(home) = std::env::var("HOME")
             && home.len() > 1
@@ -240,7 +240,7 @@ impl<'a> Pass<'a> {
 fn root_replacements(root: &str) -> Vec<(String, String)> {
     let encoded = root.trim_start_matches('/').replace('/', "-");
     vec![
-        (format!("{root}/work"), PROJECT.to_owned()),
+        (format!("{root}/work"), WORK_DIR.to_owned()),
         (format!("{root}/agent"), "/home/alice/.pi/agent".to_owned()),
         (
             format!("{root}/ext"),
@@ -248,7 +248,7 @@ fn root_replacements(root: &str) -> Vec<(String, String)> {
         ),
         (format!("{root}/home"), "/home/alice".to_owned()),
         (root.to_owned(), "/home/alice/.cr-fixture".to_owned()),
-        (format!("{encoded}-work"), "home-alice-project".to_owned()),
+        (format!("{encoded}-work"), "home-alice-work".to_owned()),
     ]
 }
 
@@ -327,13 +327,13 @@ mod tests {
             sanitizer().scenario(&[vec![env_meta(), rec(2, 1_800_000_000_005, Body::Out, line)]]);
         assert_eq!(
             raw(&out[0][1]),
-            r#"{"sessionFile":"/home/alice/.pi/agent/sessions/--home-alice-project--/x.jsonl","cwd":"/home/alice/project","baseUrl":"http://127.0.0.1:4000/v1","p":"/nix/store/00000000000000000000000000000000-pi/x","who":"alice@devbox in /home/alice"}"#
+            r#"{"sessionFile":"/home/alice/.pi/agent/sessions/--home-alice-work--/x.jsonl","cwd":"/home/alice/work","baseUrl":"http://127.0.0.1:4000/v1","p":"/nix/store/00000000000000000000000000000000-pi/x","who":"alice@devbox in /home/alice"}"#
         );
         let Body::Meta(meta) = &out[0][0].body else {
             panic!("not meta");
         };
         assert_eq!(meta.argv, ["pi", "-e", "/home/alice/.pi/fixture-ext/x.ts"]);
-        assert_eq!(meta.cwd, "/home/alice/project");
+        assert_eq!(meta.cwd, "/home/alice/work");
         assert_eq!(meta.labels[LABEL_ROOT], "/home/alice/.cr-fixture");
         assert_eq!(meta.labels[LABEL_BASE_URL], "http://127.0.0.1:4000/v1");
         assert_eq!((meta.child_pid, meta.supervisor_pid), (0, 0));

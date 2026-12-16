@@ -26,7 +26,7 @@ pub enum PathError {
     NotUtf8(PathBuf),
 }
 
-/// An absolute, normalized, UTF-8 host path (e.g. `/home/alice/project`).
+/// An absolute, normalized, UTF-8 host path (e.g. `/home/alice/work`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct AbsPath(String);

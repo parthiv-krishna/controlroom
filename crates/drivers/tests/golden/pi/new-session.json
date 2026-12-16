@@ -75,7 +75,7 @@
    "events": [
      {"event":"accepted","tag":{"op":"fixture-2","part":0}},
      {"event":"options","options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}]},
-     {"event":"native_session","id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-project--/2023-11-14T22-13-20-187Z_00000000-0000-4000-8000-000000000002.jsonl"}
+     {"event":"native_session","id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-187Z_00000000-0000-4000-8000-000000000002.jsonl"}
    ]},
   {"seq": 23,
    "ops": [],
@@ -106,7 +106,7 @@
    "ops": [],
    "events": [
      {"event":"accepted","tag":{"op":"fixture-4","part":0}},
-     {"event":"native_session","id":"00000000-0000-4000-8000-000000000005","path":"/home/alice/.pi/agent/sessions/--home-alice-project--/2023-11-14T22-13-20-368Z_00000000-0000-4000-8000-000000000005.jsonl"}
+     {"event":"native_session","id":"00000000-0000-4000-8000-000000000005","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-368Z_00000000-0000-4000-8000-000000000005.jsonl"}
    ]},
   {"seq": 29,
    "ops": [],
@@ -197,4 +197,4 @@
   {"actor":"root","content":[{"kind":"text","text":"New session answer."}],"id":"msg-37.0","kind":"message","origin":null,"role":"agent","seq_from":38,"seq_to":42,"streaming":false,"ts":1700000000428},
   {"actor":"root","context":{"cost":0.00024799999999999996,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-43","kind":"usage","scope":"turn","seq_from":43,"seq_to":43,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000429}
 ],
-"view": {"last_outcome":"completed","last_seq":49,"last_ts":1700000000466,"native":{"id":"00000000-0000-4000-8000-000000000005","path":"/home/alice/.pi/agent/sessions/--home-alice-project--/2023-11-14T22-13-20-368Z_00000000-0000-4000-8000-000000000005.jsonl"},"open_requests":[],"open_tools":0,"options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}
+"view": {"last_outcome":"completed","last_seq":49,"last_ts":1700000000466,"native":{"id":"00000000-0000-4000-8000-000000000005","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-368Z_00000000-0000-4000-8000-000000000005.jsonl"},"open_requests":[],"open_tools":0,"options":[{"choices":[{"label":"Mock Model","value":"mock/mock-model"}],"id":"model","kind":"select","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}

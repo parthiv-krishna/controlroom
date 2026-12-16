@@ -852,7 +852,7 @@ fn launch_args_start_or_resume_a_native_session() {
         }),
         ["--mode", "rpc", "--session-id", "s1"]
     );
-    let file = "/home/alice/.pi/agent/sessions/--home-alice-project--/s1.jsonl";
+    let file = "/home/alice/.pi/agent/sessions/--home-alice-work--/s1.jsonl";
     assert_eq!(
         driver.launch_args(&StartMode::Resume {
             native: NativeRef {

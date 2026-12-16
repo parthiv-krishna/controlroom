@@ -49,8 +49,8 @@ pub struct Scenario {
     pub replies: Vec<Reply>,
     /// Used once `replies` is exhausted. Defaults to the text `ok`.
     pub default_reply: Option<Reply>,
-    /// Model requests fail at the connection level ("Connection error.", as when nono's proxy
-    /// has no route for the provider) unless the session's `auth.json` (in
+    /// Model requests fail at the connection level ("Connection error.", as when a credential
+    /// proxy has no route for the provider) unless the session's `auth.json` (in
     /// `$PI_CODING_AGENT_DIR`, read at start) holds a credential for the model's provider.
     pub needs_credentials: bool,
 }
@@ -490,9 +490,9 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         };
-        assert_eq!(steps(r#"{"method": "session.info"}"#), 1);
+        assert_eq!(steps(r#"{"method": "todo.get"}"#), 1);
         assert_eq!(
-            steps(r#"[{"method": "host.call"}, {"method": "host.call"}]"#),
+            steps(r#"[{"method": "todo.get"}, {"method": "todo.set"}]"#),
             2
         );
     }
