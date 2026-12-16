@@ -459,7 +459,7 @@ async fn stored_tokens_are_reclassified() {
     .unwrap();
     std::fs::write(
         f.dirs.models().join("providers.json").as_path(),
-        json!({"providers": {"anthropic": {"key": {"last4": "abcd", "added_at": 1, "added_by": null}}}})
+        json!({"providers": {"anthropic": {"key": {"kind": "api_key", "last4": "abcd", "added_at": 1, "added_by": null}}}})
             .to_string(),
     )
     .unwrap();
@@ -509,7 +509,7 @@ async fn accounts_are_added_renamed_and_removed() {
     .unwrap();
     std::fs::write(
         f.dirs.models().join("providers.json").as_path(),
-        json!({"providers": {"anthropic": {"key": {"last4": "onal", "added_at": 1, "added_by": null}}}})
+        json!({"providers": {"anthropic": {"key": {"kind": "api_key", "last4": "onal", "added_at": 1, "added_by": null}}}})
             .to_string(),
     )
     .unwrap();

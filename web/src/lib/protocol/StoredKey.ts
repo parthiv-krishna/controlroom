@@ -8,7 +8,7 @@ import type { UnixMillis } from "./UnixMillis";
  */
 export type StoredKey = { 
 /**
- * What it is (`api_key` for keys stored before kinds existed).
+ * What it is.
  */
 kind: KeyKind, 
 /**

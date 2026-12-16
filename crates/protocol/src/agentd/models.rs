@@ -60,11 +60,10 @@ pub enum AuthHeader {
 }
 
 /// What a stored key is.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyKind {
     /// A provider API key.
-    #[default]
     ApiKey,
     /// A subscription token pasted in place of an API key (Anthropic's `sk-ant-oat…`, e.g. from
     /// `claude setup-token`): it takes the subscription's route and is never refreshed.
@@ -77,8 +76,7 @@ pub enum KeyKind {
 /// A stored API key, described without the key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct StoredKey {
-    /// What it is (`api_key` for keys stored before kinds existed).
-    #[serde(default)]
+    /// What it is.
     pub kind: KeyKind,
     /// Its last four characters.
     pub last4: String,

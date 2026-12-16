@@ -237,7 +237,7 @@ impl Models {
             .map(|key| presets::check_key(id, key))
             .transpose()
             .map_err(invalid)?
-            .unwrap_or_default();
+            .unwrap_or(KeyKind::ApiKey);
         let mut gateway = p.gateway;
         gateway.models = valid_models(&gateway.models)?;
         gateway.base_url = gateway.base_url.trim().to_owned();

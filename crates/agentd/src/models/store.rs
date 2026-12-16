@@ -62,8 +62,8 @@ pub struct Stored {
 }
 
 impl Stored {
-    /// Sets each stored key's kind from the key itself, so keys stored before kinds existed (or
-    /// before a provider took subscription tokens) are described as what they are.
+    /// Sets each stored key's kind from the key itself, so a key stored before its provider took
+    /// subscription tokens is described as what it is.
     pub fn classify_keys(&mut self, keys: &KeyStore) {
         let bases: BTreeMap<String, String> = self
             .providers
@@ -268,11 +268,11 @@ mod tests {
 
     #[test]
     fn kinds_follow_the_stored_key() {
-        // providers.json from before kinds existed: the kind defaults to an API key.
+        // Both stored as API keys; the kind follows each key.
         let mut stored: Stored = serde_json::from_str(
             r#"{"providers": {
-                "anthropic": {"key": {"last4": "abcd", "added_at": 1, "added_by": null}},
-                "openai": {"key": {"last4": "9999", "added_at": 1, "added_by": null}}
+                "anthropic": {"key": {"kind": "api_key", "last4": "abcd", "added_at": 1, "added_by": null}},
+                "openai": {"key": {"kind": "api_key", "last4": "9999", "added_at": 1, "added_by": null}}
             }}"#,
         )
         .unwrap();
