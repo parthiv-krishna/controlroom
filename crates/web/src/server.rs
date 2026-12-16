@@ -25,7 +25,7 @@ use crate::hardening;
 use crate::origin::OriginPolicy;
 use crate::secrets::{ensure_private_dir, read_text_secret};
 use crate::static_files::{self, Assets};
-use crate::ws;
+use crate::{terminal, ws};
 
 /// The server's version, reported in `hello` and to daemons.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -277,6 +277,10 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/auth/callback", get(oidc::callback))
         .route("/auth/dev-token", get(dev_token::exchange))
         .route("/api/ws", get(ws::upgrade))
+        .route(
+            "/api/stream/terminal/{agent}/{terminal}",
+            get(terminal::upgrade),
+        )
         // Reserved (spec §19): file transfer, served with `nosniff` and
         // `Content-Security-Policy: sandbox` from a separate content origin.
         .route("/api/files/{*rest}", any(static_files::reserved))
