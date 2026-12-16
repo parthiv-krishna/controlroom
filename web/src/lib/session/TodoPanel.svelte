@@ -5,18 +5,18 @@
   // changes the budget).
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
-  import { tasksFor } from '../model/projects';
-  import type { FeedSession, SessionDetail, Todo, TodoStatus } from '../protocol';
+  import { tasksFor } from '../model/tasks';
+  import type { SessionSummary, SessionDetail, Todo, TodoStatus } from '../protocol';
   import { dismissable } from '../ui/actions';
   import { setBudget } from './actions';
 
-  let { s, detail }: { s: FeedSession; detail: SessionDetail } = $props();
+  let { s, detail }: { s: SessionSummary; detail: SessionDetail } = $props();
   const app = useApp();
   const online = $derived(app.client.online);
   const ac = $derived(detail.auto_continue);
   const counted = $derived(detail.todos.filter((t) => t.status !== 'skipped'));
   const done = $derived(counted.filter((t) => t.status === 'done').length);
-  const seedFrom = $derived(tasksFor(app.ctx, s).filter((t) => t.checklist.length));
+  const seedFrom = $derived(tasksFor(app.tasks, s).filter((t) => t.checklist.length));
 
   const STATUS: [TodoStatus, string, string][] = [
     ['pending', '○', 'Pending'], ['in_progress', '◐', 'In progress'], ['done', '●', 'Done'], ['blocked', '⊘', 'Blocked'], ['skipped', '–', 'Skipped'],

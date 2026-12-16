@@ -56,14 +56,6 @@ export class Client {
     else if (transport.state === 'closed') this.offlineSince = Date.now();
   }
 
-  /**
-   * Whether the server has profiles (its `hello` announces `profiles`). Without them nothing asks
-   * for a profile first, and nothing sends one.
-   */
-  get profilesSupported(): boolean {
-    return this.hello?.capabilities.includes('profiles') ?? false;
-  }
-
   /** Whether calls can go out now; actions are disabled otherwise. */
   get online(): boolean {
     return this.conn === 'open' && this.everConnected;

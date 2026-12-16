@@ -1,42 +1,25 @@
 <script lang="ts">
   // Settings: a large fixed-size modal, or a full page via the expand button (the choice persists).
-  // Esc closes (or steps back in the add-machine flow); Enter runs the flow's primary action.
-  // Machines, Models and Sandbox start with the profile picker (a server before profiles has
-  // none); Notifications (with Devices) and General are global, as are the SSH keys.
+  // Esc closes.
   import { useApp } from '../app/app.svelte';
   import type { SettingsTab } from '../app/view.svelte';
-  import ProfilePicker from '../profiles/ProfilePicker.svelte';
   import Icon from '../ui/Icon.svelte';
   import Modal from '../ui/Modal.svelte';
-  import type AddMachine from './AddMachine.svelte';
   import DevicesTab from './DevicesTab.svelte';
-  import KeysTab from './KeysTab.svelte';
-  import MachinesTab from './MachinesTab.svelte';
   import ModelsTab from './ModelsTab.svelte';
   import NotificationsTab from './NotificationsTab.svelte';
   import ContactsSection from './ContactsSection.svelte';
   import GeneralTab from './GeneralTab.svelte';
-  import SandboxTab from './SandboxTab.svelte';
 
   let { page }: { page: boolean } = $props();
   const app = useApp();
-  const TABS: [SettingsTab, string][] = [
-    ['machines', 'Machines'], ['models', 'Models'], ['sandbox', 'Sandbox'], ['notifications', 'Notifications'], ['general', 'General'],
-  ];
-  const tab = $derived(app.view.settings ?? 'machines');
-  const picker = $derived(app.client.profilesSupported && (tab === 'machines' || tab === 'models' || tab === 'sandbox'));
-  let adding = $state(false);
-  let wizard = $state<AddMachine>();
+  const TABS: [SettingsTab, string][] = [['models', 'Models'], ['notifications', 'Notifications'], ['general', 'General']];
+  const tab = $derived(app.view.settings ?? 'models');
 
-  const close = () => {
-    adding = false;
-    app.view.settings = null;
-  };
-  const cancel = () => (adding && wizard ? wizard.back() : close());
-  const primary = () => wizard?.primary();
+  const close = () => (app.view.settings = null);
 </script>
 
-<Modal label="Settings" wide {page} oncancel={cancel} onprimary={adding ? primary : undefined}>
+<Modal label="Settings" wide {page} oncancel={close}>
   <div class="sh">
     <h3>Settings</h3><span class="sp"></span>
     {#if app.desk}
@@ -46,16 +29,13 @@
   </div>
   <div class="tabs" role="tablist">
     {#each TABS as [t, label] (t)}
-      <button class="tab" class:on={tab === t} role="tab" aria-selected={tab === t} onclick={() => { app.view.settings = t; adding = false; }}>{label}</button>
+      <button class="tab" class:on={tab === t} role="tab" aria-selected={tab === t} onclick={() => (app.view.settings = t)}>{label}</button>
     {/each}
   </div>
   <div class="body" role="tabpanel">
-    {#if picker && !adding}<ProfilePicker />{/if}
-    {#if tab === 'machines'}<MachinesTab bind:adding bind:wizard />{#if !adding}<div class="sec-h">SSH keys</div><KeysTab />{/if}
-    {:else if tab === 'models'}<ModelsTab />
+    {#if tab === 'models'}<ModelsTab />
     {:else if tab === 'notifications'}<NotificationsTab /><div class="sec-h">Devices</div><DevicesTab />
-    {:else if tab === 'sandbox'}<SandboxTab /><div class="sec-h">Contact grants</div><ContactsSection />
-    {:else}<GeneralTab />{/if}
+    {:else}<GeneralTab /><div class="sec-h">Contact grants</div><ContactsSection />{/if}
   </div>
 </Modal>
 

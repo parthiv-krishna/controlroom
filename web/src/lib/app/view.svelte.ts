@@ -1,7 +1,6 @@
 // View state for this visit: selection, list filters, peeking panes, modals, drafts.
 import { emptyFilters, type FacetKey, type Filters } from '../model/filters';
-import type { MachineId, Profile, ProfileId, ProjectId, SessionId, TaskId, TaskStatus, WorkspaceSpec } from '../protocol';
-import type { UNASSIGNED } from '../model/projects';
+import type { SessionId, TaskId, TaskStatus } from '../protocol';
 
 /** A session, by its global id. */
 export interface SessionRef {
@@ -9,47 +8,19 @@ export interface SessionRef {
 }
 
 export interface NewSessionPreset {
-  /** Its profile (default the current one); `null` from a server before profiles. */
-  profile?: ProfileId | null;
-  /** The workspaces to start with, the primary first. */
-  workspaces?: WorkspaceSpec[];
   tasks?: TaskId[];
   prompt?: string;
 }
 export interface NewTaskPreset {
   status?: TaskStatus;
-  project_ids?: ProjectId[];
   sessions?: SessionId[];
-  /** Its profile, for a task without projects. */
-  profile?: ProfileId | null;
-}
-
-/** What the move dialog starts with: the source profile and what is checked. */
-export interface MovePreset {
-  from: ProfileId;
-  /** The target (default: the first other profile). */
-  to?: ProfileId;
-  machine_ids?: MachineId[];
-  project_ids?: ProjectId[];
-  session_ids?: SessionId[];
-  /** Share the machines with the target instead of moving them. */
-  share?: boolean;
 }
 
 export type Modal =
   | { kind: 'new-session'; preset: NewSessionPreset }
   | { kind: 'new-task'; preset: NewTaskPreset }
-  /** A project, new (in `profile`) or existing. */
-  | { kind: 'project'; id: ProjectId | null; profile?: ProfileId | null }
-  /** A profile, new or existing; `then` carries on with a new one (the first profile). */
-  | { kind: 'profile'; id: ProfileId | null; then?: (p: Profile) => void }
-  | { kind: 'move'; preset: MovePreset }
   | { kind: 'start-fresh'; session: SessionRef }
   | { kind: 'link-tasks'; session: SessionRef }
-  /** Another workspace for an existing session. */
-  | { kind: 'add-workspace'; session: SessionRef }
-  /** The session's jobs, `job` open. */
-  | { kind: 'jobs'; session: SessionRef; job: string | null }
   | { kind: 'task'; id: TaskId };
 
 /** Where the raw view was opened: an item's records, or the live tail (all null). */
@@ -59,24 +30,18 @@ export interface RawFocus {
   item: string | null;
 }
 
-export type SettingsTab = 'machines' | 'models' | 'sandbox' | 'notifications' | 'general';
+export type SettingsTab = 'models' | 'notifications' | 'general';
 
-/** Older tab names (palette arguments, links) and the tab that holds them now. */
-const TAB_ALIASES: Record<string, SettingsTab> = { keys: 'machines', devices: 'notifications', contacts: 'sandbox', keyboard: 'general', appearance: 'general' };
+/** Sections (palette arguments, links) and the tab that holds them. */
+const TAB_ALIASES: Record<string, SettingsTab> = { devices: 'notifications', contacts: 'general', keyboard: 'general', appearance: 'general' };
 
-/** A tab by its name or an older one; machines for anything else. */
+/** A tab by its name or one of its sections; models for anything else. */
 export function settingsTab(name: string): SettingsTab {
-  const tabs: readonly string[] = ['machines', 'models', 'sandbox', 'notifications', 'general'];
-  return tabs.includes(name) ? (name as SettingsTab) : (TAB_ALIASES[name] ?? 'machines');
+  const tabs: readonly string[] = ['models', 'notifications', 'general'];
+  return tabs.includes(name) ? (name as SettingsTab) : (TAB_ALIASES[name] ?? 'models');
 }
 
 export class View {
-  /** The profile the views show (null: the first). */
-  profile = $state<ProfileId | null>(null);
-  /** The profile picked in Settings (null: the current one). */
-  settingsProfile = $state<ProfileId | null>(null);
-  /** The rail's scope: a project, Unassigned, or everything (null). */
-  project = $state<ProjectId | typeof UNASSIGNED | null>(null);
   current = $state<SessionRef | null>(null);
   openTask = $state<TaskId | null>(null);
   /** The session list. */
@@ -95,7 +60,6 @@ export class View {
   /** Phone. */
   page = $state<'sessions' | 'tasks'>('sessions');
   phoneDetail = $state(false);
-  drawer = $state(false);
   wide = $state(typeof window === 'undefined' || window.innerWidth > 760);
   /** Overlays. */
   settings = $state<SettingsTab | null>(null);

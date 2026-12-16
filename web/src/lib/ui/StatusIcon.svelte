@@ -1,7 +1,7 @@
 <script lang="ts">
-  // One icon language for sessions and machines (spec §13): pulsing orb working, flag needs you
-  // (outline: a non-blocking question), warning sign an open agent notice, check complete and unread, nothing when complete and read,
-  // cross failed or stopped, clock idle, broken chain disconnected, box archived.
+  // One icon language for sessions (spec §13): pulsing orb working, flag needs you (outline: a
+  // non-blocking question), warning sign an open agent notice, check complete and unread, nothing
+  // when complete and read, cross failed or stopped, clock idle, box archived.
   import type { StatusKind } from '../model/status';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
@@ -15,7 +15,6 @@
     complete: 'check',
     stopped: 'cross',
     idle: 'clock',
-    offline: 'chain',
     archived: 'archive',
   };
 </script>
@@ -36,7 +35,7 @@
   .si-attention, .si-asking, .si-notice { color: var(--warn); }
   .si-complete { color: var(--ok); }
   .si-stopped { color: var(--bad); }
-  .si-idle, .si-offline { color: var(--muted); }
+  .si-idle { color: var(--muted); }
   .si-archived { color: var(--fg); }
   .orb {
     width: 8px;

@@ -8,11 +8,9 @@ export const SHORTCUTS: [string, string][] = [
   ['Enter', 'Focus the composer'],
   ['/', 'Search the list'],
   ['n / N', 'Next / previous match'],
-  ['y', 'Copy host:path'],
   ['gr', 'Cycle grouping'],
   ['e', 'Archive / unarchive'],
   ['[  t  ]', 'Toggle sessions / tasks / notifications'],
-  ['Alt-0…9', 'Switch project'],
   ['Esc', 'Stop / close / back'],
   ['?', 'This help'],
 ];

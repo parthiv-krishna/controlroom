@@ -1,10 +1,9 @@
 <script lang="ts">
-  // A tool call: title (remote files as `machine:path`) and, while it runs or when it didn't succeed,
+  // A tool call: title and, while it runs or when it didn't succeed,
   // its status and exit code; the duration is in its title and in the expanded detail, with the
   // input and output. Nested calls (`parent_tool_call_id`) are shown inside their parent.
   import { elapsed } from '../../model/format';
   import type { ItemOf } from '../../state/timeline.svelte';
-  import MachinePaths from '../../ui/MachinePaths.svelte';
   import { useTimeline } from '../context';
   import ItemView from '../ItemView.svelte';
   import ToolOutputView from './ToolOutputView.svelte';
@@ -26,7 +25,7 @@
 <div class="tool s-{item.status}" class:nested={depth > 0}>
   <button class="head" aria-expanded={open} title={[item.status, failedExit, took].filter(Boolean).join(' · ')} onclick={() => ctx.toggle(item.id, running)}>
     <span class="glyph" aria-hidden="true">{GLYPH[item.tool_kind]}</span>
-    <span class="title"><MachinePaths text={item.title || item.name} /></span>
+    <span class="title">{item.title || item.name}</span>
     {#if children.length}<span class="kids">{children.length} sub-call{children.length === 1 ? '' : 's'}</span>{/if}
     {#if status}<span class="st">{#if running}<span class="spin"></span>{/if}{status}</span>{/if}
   </button>

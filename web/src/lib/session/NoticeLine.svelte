@@ -5,13 +5,13 @@
   // A subagent's notice names the subagent and is dismissed there. The agent isn't told.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
-  import type { FeedSession, OpenNotice } from '../protocol';
+  import type { SessionSummary, OpenNotice } from '../protocol';
   import Icon from '../ui/Icon.svelte';
   import Markdown from '../ui/Markdown.svelte';
   import { markdownLine } from '../ui/markdown';
   import { dismissNotice } from './actions';
 
-  let { notice, s, open, ontoggle, detail = null }: { notice: OpenNotice; s: FeedSession; open: boolean; ontoggle: () => void; detail?: string | null } = $props();
+  let { notice, s, open, ontoggle, detail = null }: { notice: OpenNotice; s: SessionSummary; open: boolean; ontoggle: () => void; detail?: string | null } = $props();
   const app = useApp();
   const child = $derived(notice.origin_child ? app.client.feed.sessions.get(notice.origin_child) : undefined);
   const level = $derived(notice.level === 'error' ? 'Error' : 'Warning');

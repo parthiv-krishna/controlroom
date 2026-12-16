@@ -25,7 +25,6 @@ import { ConnectionError, RpcError } from './errors';
 import {
   Listeners,
   NotificationHub,
-  fileUrl,
   type AuthState,
   type ConnState,
   type Params,
@@ -33,8 +32,6 @@ import {
   type Transport,
 } from './transport';
 import { TimelineReplay, type FixtureTimeline } from './fixture-timelines';
-import { FixtureTerminals } from '../term/fixture';
-import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
 
 /** One scripted feed event; the transport fills in the subscription id it handed out. */
 export type FixtureStep =
@@ -79,7 +76,6 @@ const EMPTY_DETAIL: SessionDetail = {
   queue: [],
   todos: [],
   auto_continue: { status: 'on', reason: null, runs_used: 0, budget: 10 },
-  jobs: [],
   peers: [],
 };
 
@@ -90,8 +86,6 @@ export class FixtureTransport implements Transport {
   auth: AuthState = { status: 'ok' };
   /** Every call, in order (inspected by tests). */
   readonly calls: RecordedCall[] = [];
-  /** Terminal streams (inspected by tests). */
-  readonly terminals = new FixtureTerminals();
 
   private readonly hub = new NotificationHub();
   private readonly stateListeners = new Listeners<ConnState>();
@@ -148,12 +142,6 @@ export class FixtureTransport implements Transport {
     return () => {};
   }
   async logout(): Promise<void> {}
-  openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink {
-    return this.terminals.open(target, handlers);
-  }
-  resourceUrl(machineId: string, path: string): string {
-    return fileUrl('./', machineId, path);
-  }
   close(): void {
     if (this.timer) clearTimeout(this.timer);
     for (const t of this.liveTimers.values()) if (t) clearTimeout(t);
@@ -207,7 +195,7 @@ export class FixtureTransport implements Transport {
     else this.replies.set(method, [...(this.replies.get(method) ?? []), outcome]);
   }
 
-  /** Replaces a session's detail (e.g. its jobs), and sends it if the session is subscribed. */
+  /** Replaces a session's detail (e.g. its todos), and sends it if the session is subscribed. */
   setDetail(id: string, detail: SessionDetail): void {
     this.fixture.details[id] = detail;
     const sub = this.sessionSubs.get(id);
@@ -317,10 +305,8 @@ export class FixtureTransport implements Transport {
 }
 
 const ACK_METHODS = new Set<UiMethod>([
-  'unsubscribe', 'machines.remove', 'machines.reconnect', 'machines.upgrade', 'keys.delete', 'projects.delete',
-  'tasks.delete', 'grants.revoke', 'devices.remove', 'schedules.delete', 'client.focus', 'client.activity', 'session.cancel',
-  'session.close', 'session.reopen', 'session.resume', 'session.restart', 'session.delete', 'session.update', 'session.set_option', 'session.set_sandbox_level',
-  'queue.edit', 'queue.remove', 'queue.reorder', 'queue.resume', 'todo.remove', 'todo.reorder', 'sandbox.revoke',
-  'session.terminal_close', 'session.workspace_remove', 'profiles.delete', 'notice.dismiss',
+  'unsubscribe', 'tasks.delete', 'contact_grants.revoke', 'devices.remove', 'schedules.delete', 'client.focus', 'client.activity',
+  'session.cancel', 'session.close', 'session.reopen', 'session.resume', 'session.restart', 'session.delete', 'session.update',
+  'session.set_option', 'queue.edit', 'queue.remove', 'queue.reorder', 'queue.resume', 'todo.remove', 'todo.reorder', 'notice.dismiss',
 ] satisfies AckMethod[]);
 const isAck = (method: UiMethod): boolean => ACK_METHODS.has(method);

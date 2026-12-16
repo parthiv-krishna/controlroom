@@ -9,8 +9,6 @@
 
 <script lang="ts">
   // An app-styled select (no native selects): Enter/Space/↓ opens, ↑↓ move, Enter picks, Esc closes.
-  // `icon` renders a leading snippet per option.
-  import type { Snippet } from 'svelte';
   import { dismissable } from './actions';
 
   let {
@@ -21,8 +19,6 @@
     placeholder = 'Select…',
     small = false,
     disabled = false,
-    id,
-    icon,
   }: {
     value: string;
     options: Option[];
@@ -31,8 +27,6 @@
     placeholder?: string;
     small?: boolean;
     disabled?: boolean;
-    id?: string;
-    icon?: Snippet<[Option]>;
   } = $props();
 
   let open = $state(false);
@@ -69,9 +63,9 @@
 </script>
 
 <span class="dd" class:sm={small} class:open>
-  <button type="button" class="dd-btn" bind:this={button} {id} {disabled} aria-label={label} aria-haspopup="listbox" aria-expanded={open} onclick={toggle} onkeydown={onkey}>
+  <button type="button" class="dd-btn" bind:this={button} {disabled} aria-label={label} aria-haspopup="listbox" aria-expanded={open} onclick={toggle} onkeydown={onkey}>
     {#if current}
-      {#if icon}{@render icon(current)}{/if}<span class="dd-l">{current.label}</span>
+      <span class="dd-l">{current.label}</span>
     {:else}
       <span class="dd-l dd-ph">{placeholder}</span>
     {/if}
@@ -81,7 +75,7 @@
     <div class="dd-menu" role="listbox" aria-label={label} use:dismissable={{ close: () => (open = false), anchor: button }}>
       {#each options as o, i (o.value)}
         <button type="button" role="option" aria-selected={o.value === value} class="dd-opt" class:on={o.value === value} class:hi={i === hi} disabled={o.disabled} onclick={() => pick(o)} onmousemove={() => (hi = i)}>
-          {#if icon}{@render icon(o)}{/if}<span class="dd-l">{o.label}</span>{#if o.hint}<span class="dd-hint">{o.hint}</span>{/if}
+          <span class="dd-l">{o.label}</span>{#if o.hint}<span class="dd-hint">{o.hint}</span>{/if}
         </button>
       {/each}
     </div>

@@ -6,10 +6,10 @@
   import { useApp } from '../app/app.svelte';
   import { formatIn, humanSchedule, inTime, localZone, parseCron, runText, runWhen } from '../model/schedule';
   import { ago } from '../model/status';
-  import type { IfBusy, FeedSession, MissedPolicy, Schedule, ScheduleSpec } from '../protocol';
+  import type { IfBusy, SessionSummary, MissedPolicy, Schedule, ScheduleSpec } from '../protocol';
   import Dropdown from '../ui/Dropdown.svelte';
 
-  let { s }: { s: FeedSession } = $props();
+  let { s }: { s: SessionSummary } = $props();
   const app = useApp();
   const list = $derived(app.client.feed.scheduleList.filter((x) => x.session_id === s.id));
   const online = $derived(app.client.online);

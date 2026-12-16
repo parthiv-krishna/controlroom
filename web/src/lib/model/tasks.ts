@@ -1,9 +1,7 @@
 // The tasks board: columns, sort keys for moves, the roll-up of linked sessions, and the suggested
 // column move (shown, never applied automatically).
-import type { FeedSession, Priority, Task, TaskStatus } from '../protocol';
-import type { Ctx } from './projects';
+import type { SessionSummary, Priority, Task, TaskStatus } from '../protocol';
 import { attentionOf } from './status';
-import { unavailable } from './workspaces';
 
 export const TASK_COLUMNS: { id: TaskStatus; label: string; icon: string }[] = [
   { id: 'backlog', label: 'Backlog', icon: '◌' },
@@ -14,6 +12,11 @@ export const TASK_COLUMNS: { id: TaskStatus; label: string; icon: string }[] = [
 ];
 export const PRIORITIES: Priority[] = ['p0', 'p1', 'p2', 'p3'];
 export const columnLabel = (s: TaskStatus): string => TASK_COLUMNS.find((c) => c.id === s)?.label ?? s;
+
+export const linksSession = (t: Task, s: { id: string }): boolean => t.links.includes(s.id);
+
+/** The tasks that link a session. */
+export const tasksFor = (tasks: readonly Task[], s: { id: string }): Task[] => tasks.filter((t) => linksSession(t, s));
 
 /** A column's tasks in board order. */
 export const columnTasks = (tasks: readonly Task[], status: TaskStatus): Task[] =>
@@ -38,16 +41,14 @@ export interface Rollup {
   problems: number;
   unread: number;
   working: number;
-  /** Open sessions with a workspace on a machine that can't be reached. */
-  unreachable: number;
   /** One per link; null marks a missing session (deleted). */
-  sessions: (FeedSession | null)[];
+  sessions: (SessionSummary | null)[];
 }
 
-export function rollup(ctx: Ctx, t: Task): Rollup {
-  const r: Rollup = { approvals: 0, questions: 0, problems: 0, unread: 0, working: 0, unreachable: 0, sessions: [] };
+export function rollup(sessions: readonly SessionSummary[], t: Task): Rollup {
+  const r: Rollup = { approvals: 0, questions: 0, problems: 0, unread: 0, working: 0, sessions: [] };
   for (const id of t.links) {
-    const s = ctx.sessions.find((x) => x.id === id) ?? null;
+    const s = sessions.find((x) => x.id === id) ?? null;
     r.sessions.push(s);
     if (!s) continue;
     const a = attentionOf(s);
@@ -55,17 +56,16 @@ export function rollup(ctx: Ctx, t: Task): Rollup {
     else if (a === 'question') r.questions++;
     else if (a === 'problem') r.problems++;
     else if (a === 'unread') r.unread++;
-    if (s.state !== 'closed' && unavailable(s).length) r.unreachable++;
     if (s.state === 'working' || s.state === 'starting') r.working++;
   }
   return r;
 }
 
-export function suggestMove(ctx: Ctx, t: Task): { to: TaskStatus; why: string } | null {
-  const r = rollup(ctx, t);
+export function suggestMove(sessions: readonly SessionSummary[], t: Task): { to: TaskStatus; why: string } | null {
+  const r = rollup(sessions, t);
   if ((t.status === 'backlog' || t.status === 'todo') && (r.working || r.approvals)) return { to: 'doing', why: 'a linked agent is active' };
-  const linked = r.sessions.filter((s): s is FeedSession => s !== null);
-  const stopped = (s: FeedSession) => s.state === 'idle' || s.state === 'closed' || s.state === 'dormant';
+  const linked = r.sessions.filter((s): s is SessionSummary => s !== null);
+  const stopped = (s: SessionSummary) => s.state === 'idle' || s.state === 'closed' || s.state === 'dormant';
   if (t.status === 'doing' && linked.length && !r.working && !r.approvals && !r.problems && linked.every(stopped)) {
     return { to: 'review', why: 'all linked agents have stopped' };
   }

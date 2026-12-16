@@ -1,30 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { BUSY_ID, withBusySession } from '../api/fixture-busy';
 import { loadFixture } from '../../test/fixture';
-import type { FeedSession, Machine } from '../protocol';
-import { attentionItems, blockedOn, type AttentionSources } from './attention';
+import type { SessionSummary } from '../protocol';
+import { attentionItems, type AttentionSources } from './attention';
 
 const f = withBusySession(loadFixture());
-const machines = new Map<string, Machine>(f.snapshot.machines.map((m) => [m.id, m]));
 const busy = f.snapshot.sessions.find((s) => s.id === BUSY_ID)!;
-const sources = (s: FeedSession): AttentionSources => ({ s, requests: s.requests, notices: s.notices, machines });
+const sources = (s: SessionSummary): AttentionSources => ({ s, requests: s.requests, notices: s.notices });
 const keys = (src: AttentionSources) => attentionItems(src).map((i) => i.key);
-
-describe('blockedOn', () => {
-  it('names an unavailable machine only while a tool call waits for it', () => {
-    expect(blockedOn(busy, machines).map((m) => m.name)).toEqual(['gpubox']);
-    expect(blockedOn({ ...busy, live_work: { ...busy.live_work, host_calls: 0 } }, machines)).toEqual([]);
-  });
-});
 
 describe('attentionItems', () => {
   it('lists everything the busy session needs, most urgent first (its paused auto-continue is the switch, not an item)', () => {
     expect(keys(sources(busy))).toEqual([
       'request:busy-approval',
-      'request:busy-input',
-      'request:busy-path',
+      'request:busy-diff',
       'credential',
-      'machine:01JAM000000000000000000003',
+      'request:busy-question',
       'notice:busy-notice-1',
       'notice:busy-notice-2',
     ]);
@@ -33,12 +24,12 @@ describe('attentionItems', () => {
   it('ranks an error notice above questions, and questions above warnings', () => {
     const question = { ...busy.requests[0], id: 'q', blocking: false };
     const error = { ...busy.notices[1], item_id: 'e', level: 'error' as const };
-    const s: FeedSession = { ...busy, requests: [question], notices: [busy.notices[0], error], credential_problem: null, live_work: { ...busy.live_work, host_calls: 0 } };
+    const s: SessionSummary = { ...busy, requests: [question], notices: [busy.notices[0], error], credential_problem: null };
     expect(keys(sources(s))).toEqual(['notice:e', 'request:q', 'notice:busy-notice-1']);
   });
 
   it('adds the session state when it needs a hand, and nothing for a quiet session', () => {
-    const quiet: FeedSession = { ...busy, requests: [], notices: [], credential_problem: null, live_work: { ...busy.live_work, host_calls: 0 }, state: 'idle' };
+    const quiet: SessionSummary = { ...busy, requests: [], notices: [], credential_problem: null, state: 'idle' };
     expect(keys(sources(quiet))).toEqual([]);
     expect(keys(sources({ ...quiet, state: 'failed' }))).toEqual(['state']);
     expect(keys(sources({ ...quiet, state: 'closed' }))).toEqual(['state']);

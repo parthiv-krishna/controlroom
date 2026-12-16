@@ -5,9 +5,9 @@
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { contentText, textContent } from '../model/misc';
-  import type { FeedSession, QueueItem } from '../protocol';
+  import type { SessionSummary, QueueItem } from '../protocol';
 
-  let { s, items }: { s: FeedSession; items: QueueItem[] } = $props();
+  let { s, items }: { s: SessionSummary; items: QueueItem[] } = $props();
   const app = useApp();
   const online = $derived(app.client.online);
 

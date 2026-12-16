@@ -3,12 +3,11 @@
   // its first action and "+N" for the rest. A click lists every item with its actions (a popover;
   // a bottom sheet on phones). Requests and notices act where they occur in the timeline; their
   // items here point there ("Show"). A failed run that couldn't reach the model provider says so,
-  // with its error and the sandbox proxy's warning as the details. Takes no space when nothing
-  // needs the user.
+  // with its error as the details. Takes no space when nothing needs the user.
   import { onSession, useApp } from '../app/app.svelte';
   import { attentionItems, type AttentionItem } from '../model/attention';
-  import { ago, connLabel, duration } from '../model/status';
-  import type { FeedSession, ModelUnreachable } from '../protocol';
+  import { ago } from '../model/status';
+  import type { SessionSummary } from '../protocol';
   import { dismissable } from '../ui/actions';
   import Icon from '../ui/Icon.svelte';
   import type { IconName } from '../ui/icons';
@@ -16,7 +15,7 @@
   import { dismissNotice, reveal } from './actions';
   import { openNotices, openRequests } from './requests';
 
-  let { s }: { s: FeedSession } = $props();
+  let { s }: { s: SessionSummary } = $props();
   const app = useApp();
   const timeline = $derived(app.client.sessions.get(s.id)?.timeline);
   const items = $derived(
@@ -24,7 +23,6 @@
       s,
       requests: openRequests(s, timeline?.requests ?? new Map()),
       notices: openNotices(s, timeline?.notices ?? new Map()),
-      machines: app.client.feed.machines,
     }),
   );
   const top = $derived(items[0]);
@@ -48,7 +46,6 @@
       case 'request': return it.req.title;
       case 'notice': return full ? markdownLine(it.notice.text) : it.notice.level === 'error' ? 'Agent error' : 'Agent warning';
       case 'credential': return `${it.problem.label} ${it.problem.sign_in ? 'sign-in' : 'key'} needs attention`;
-      case 'machine': return `${it.machine.name} ${connLabel(it.machine)}`;
       case 'state':
         if (it.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Turn failed: ${s.last_error}` : 'Turn failed';
         if (it.state === 'interrupted') return 'Interrupted';
@@ -60,8 +57,7 @@
   function title(it: AttentionItem): string | undefined {
     switch (it.kind) {
       case 'credential': return it.problem.reason;
-      case 'machine': return `Unreachable since ${ago(it.machine.last_seen)}. Tool calls there wait up to ${duration(it.machine.grace_s * 1000)}.`;
-      case 'state': return it.state === 'failed' && s.model_unreachable ? unreachableDetail(s.model_unreachable) : undefined;
+      case 'state': return it.state === 'failed' && s.model_unreachable ? s.model_unreachable.error : undefined;
       default: return undefined;
     }
   }
@@ -70,7 +66,6 @@
     switch (it.kind) {
       case 'request': return it.req.blocking ? 'flag' : 'flagOutline';
       case 'notice': return it.notice.level === 'error' ? 'cross' : 'warn';
-      case 'machine': return 'chain';
       case 'state': return it.state === 'closed' ? 'archive' : it.state === 'dormant' ? 'clock' : 'cross';
       default: return 'warn';
     }
@@ -79,7 +74,7 @@
   /** How serious the item looks: `bad` for problems, `warn` for what blocks the agent. */
   function tone(it: AttentionItem): 'bad' | 'warn' | 'plain' {
     if (it.kind === 'credential' || (it.kind === 'state' && (it.state === 'failed' || it.state === 'interrupted')) || (it.kind === 'notice' && it.notice.level === 'error')) return 'bad';
-    if ((it.kind === 'request' && it.req.blocking) || it.kind === 'machine' || it.kind === 'notice') return 'warn';
+    if ((it.kind === 'request' && it.req.blocking) || it.kind === 'notice') return 'warn';
     return 'plain';
   }
 
@@ -110,12 +105,6 @@
         const what = it.problem.sign_in ? 'sign-in' : 'key';
         return [{ label: 'Settings › Models', aria: `Open Settings › Models to fix the ${it.problem.label} ${what}`, local: true, run: () => app.openSettings('models') }];
       }
-      case 'machine': {
-        const m = it.machine;
-        if (m.connectivity.state === 'incompatible') return [{ label: 'Upgrade', aria: `Upgrade the daemon on ${m.name}`, primary: true, run: () => app.client.call('machines.upgrade', { machine_id: m.id }) }];
-        if (m.connectivity.state === 'action_required') return [{ label: 'Fix…', aria: `Fix the connection to ${m.name} in Settings › Machines`, local: true, run: () => app.openSettings('machines') }];
-        return [{ label: 'Retry', aria: `Retry connecting to ${m.name}`, run: () => app.client.call('machines.reconnect', { machine_id: m.id }) }];
-      }
       case 'state':
         switch (it.state) {
           case 'failed': return [...(s.unread ? [{ label: 'Dismiss', aria: 'Dismiss the failure', run: () => app.markRead(s) }] : []), startFresh];
@@ -126,13 +115,8 @@
     }
   }
 
-  /** A model-unreachable failure's details: the run's error and the sandbox proxy's last warning. */
-  const unreachableDetail = (p: ModelUnreachable) => (p.proxy_log ? `${p.error}\nSandbox proxy: ${p.proxy_log}` : p.error);
   /** The failed state of a run that couldn't reach the model provider (`[data-model-unreachable]`). */
   const unreachable = (it: AttentionItem) => (it.kind === 'state' && it.state === 'failed' && !!s.model_unreachable) || undefined;
-
-  /** The machine an item is about, for the VM specs' `[data-machine-banner]`. */
-  const machineOf = (it: AttentionItem) => (it.kind === 'machine' ? it.machine.name : undefined);
 </script>
 
 {#snippet buttons(list: Action[])}
@@ -142,7 +126,7 @@
 {/snippet}
 
 {#if top}
-  <div class="att t-{tone(top)}" data-attention data-machine-banner={machineOf(top)} data-model-unreachable={unreachable(top)} role="group" aria-label="Needs attention" bind:this={anchor}>
+  <div class="att t-{tone(top)}" data-attention data-model-unreachable={unreachable(top)} role="group" aria-label="Needs attention" bind:this={anchor}>
     <button class="lead" aria-haspopup="dialog" aria-expanded={open} title={title(top)} onclick={() => (open = !open)}>
       <Icon name={icon(top)} size={13} />
       <span class="what">{label(top, false)}</span>
@@ -153,10 +137,10 @@
       <div class="pop" role="dialog" aria-label="Needs attention" use:dismissable={{ close: () => (open = false), anchor }}>
         <ul>
           {#each items as it (it.key)}
-            <li class="t-{tone(it)}" data-attention-item={it.kind} data-machine-banner={machineOf(it)} data-model-unreachable={unreachable(it)} title={title(it)}>
+            <li class="t-{tone(it)}" data-attention-item={it.kind} data-model-unreachable={unreachable(it)} title={title(it)}>
               <Icon name={icon(it)} size={13} />
               {#if unreachable(it) && s.model_unreachable}
-                <span class="what two"><span>{label(it, true)}</span><span class="sub">{unreachableDetail(s.model_unreachable)}</span></span>
+                <span class="what two"><span>{label(it, true)}</span><span class="sub">{s.model_unreachable.error}</span></span>
               {:else}
                 <span class="what">{label(it, true)}</span>
               {/if}

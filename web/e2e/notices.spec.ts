@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import timelines from '../fixtures/timelines.json' with { type: 'json' };
-import type { FeedSession, TimelineItem } from '../src/lib/protocol';
+import type { SessionSummary, TimelineItem } from '../src/lib/protocol';
 import { S, calls, emitSession, emitState, shownCount, start } from './helpers';
 
 // The agent's warning and error notices (`notify_user`) live in the transcript, compact (one line,
@@ -10,7 +10,7 @@ import { S, calls, emitSession, emitState, shownCount, start } from './helpers';
 const timeline = (page: Page) => page.getByRole('main').getByLabel('Timeline');
 const line = (page: Page) => page.locator('[data-attention]');
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
-const inbox = fixture.snapshot.sessions.find((s) => s.id === S.inbox) as unknown as FeedSession;
+const inbox = fixture.snapshot.sessions.find((s) => s.id === S.inbox) as unknown as SessionSummary;
 
 /** What the server sends once the user dismissed `itemId` (the summary and the item). */
 async function dismissed(page: Page, itemId: string) {
@@ -27,17 +27,17 @@ test('agent notices: one line in the transcript with Dismiss, counted by the att
   await start(page, S.inbox);
   const open = timeline(page).locator('[data-notice]');
   await expect(open).toHaveCount(2);
-  await expect(open.first()).toContainText('devbox has a failed unit');
+  await expect(open.first()).toContainText('The server has a failed service');
   await expect(open.nth(1).getByRole('img', { name: 'Error' })).toBeVisible();
   // The line names the most urgent (the error) by its level only: its text is in the transcript.
   await expect(line(page).locator('.what')).toHaveText('Agent error');
   await expect(line(page).locator('.more')).toHaveText('+1');
-  expect(await shownCount(page, 'The disk on devbox is 97% full.')).toBe(1);
+  expect(await shownCount(page, 'The disk is 97% full.')).toBe(1);
   await line(page).getByRole('button', { name: 'Show the error notice' }).click();
   await expect(open.nth(1).getByRole('button', { name: 'Dismiss error notice' })).toBeFocused();
   // Info and the dismissed one show in full.
-  await expect(timeline(page).getByText('Checked 4 units on devbox.')).toBeVisible();
-  await expect(timeline(page).locator('[title="Dismissed on Phone"]')).toContainText('devbox rebooted overnight');
+  await expect(timeline(page).getByText('Checked 4 services.')).toBeVisible();
+  await expect(timeline(page).locator('[title="Dismissed on Phone"]')).toContainText('The server rebooted overnight');
   // The session list shows the notice state.
   await expect(page.locator(`[data-session="${S.inbox}"] [title^="Agent notice"]`)).toBeVisible();
 
@@ -46,7 +46,7 @@ test('agent notices: one line in the transcript with Dismiss, counted by the att
   await dismissed(page, 'an.warning');
   await expect(open).toHaveCount(1);
   await expect(line(page).locator('.more')).toHaveCount(0);
-  await expect(timeline(page).locator('[title="Dismissed on Laptop (Firefox on Linux)"]')).toContainText('devbox has a failed unit');
+  await expect(timeline(page).locator('[title="Dismissed on Laptop (Firefox on Linux)"]')).toContainText('The server has a failed service');
 });
 
 test('agent notices: the notifications panel links to them and dismisses them; their text shows once', async ({ page }) => {
@@ -58,7 +58,7 @@ test('agent notices: the notifications panel links to them and dismisses them; t
   await expect(cards).toHaveCount(2);
   // Newest first; the open session's notices say only their level (the transcript has the text).
   await expect(cards.first()).toHaveText(/Agent error/);
-  expect(await shownCount(page, 'The disk on devbox is 97% full.')).toBe(1);
+  expect(await shownCount(page, 'The disk is 97% full.')).toBe(1);
   await cards.first().getByRole('button', { name: 'Dismiss error notice' }).click();
   await expect.poll(async () => (await calls(page, 'notice.dismiss')).at(-1)?.params).toMatchObject({ id: S.inbox, item_id: 'an.error' });
   await dismissed(page, 'an.error');
@@ -68,7 +68,7 @@ test('agent notices: the notifications panel links to them and dismisses them; t
 
   // Another session open: the panel shows the notice's first line, and opens the session at it.
   await page.getByRole('option', { name: /flaky e2e tests/ }).click();
-  await expect(cards.first()).toContainText('devbox has a failed unit');
+  await expect(cards.first()).toContainText('The server has a failed service');
   await panel.locator('.card').filter({ has: page.locator('[data-notice="an.warning"]') }).locator('.ch b').click();
   await expect(page.locator('[data-pane="header"] .et.heading')).toHaveText('inbox triage');
   await expect(timeline(page).locator('[data-notice="an.warning"]')).toBeInViewport();

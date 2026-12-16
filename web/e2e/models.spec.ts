@@ -3,9 +3,8 @@ import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import type { LoginState, ModelsState } from '../src/lib/protocol';
 import { calls, start } from './helpers';
 
-/** Opens Settings › Models (on a phone, through the projects drawer). */
-async function openModels(page: Page, phone = false) {
-  if (phone) await page.getByRole('button', { name: 'Projects' }).click();
+/** Opens Settings › Models. */
+async function openModels(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('tab', { name: 'Models' }).click();
@@ -79,8 +78,7 @@ test('models: a pasted subscription token', async ({ page }) => {
 });
 
 test('models: a custom gateway and the server-wide defaults', async ({ page }) => {
-  // A server before profiles: the defaults are the server's (with profiles they are the profile's).
-  await start(page, undefined, 'paused&profiles=legacy');
+  await start(page);
   const settings = await openModels(page);
   await settings.getByRole('button', { name: '+ Gateway' }).click();
   const form = settings.getByRole('group', { name: 'New gateway' });
@@ -167,7 +165,7 @@ test('models: subscription sign-in (method, sign-in page, pasted URL, signed in)
 test('models: phone width', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   await start(page);
-  const settings = await openModels(page, true);
+  const settings = await openModels(page);
   const row = settings.locator('[data-provider="openai"]');
   await expect(row.getByRole('button', { name: 'Replace API key for OpenAI' })).toBeVisible();
   await expect(settings.locator('[data-defaults]').getByLabel('Default thinking level')).toBeVisible();
@@ -244,7 +242,7 @@ test('models: the picker lists models per account and the statusline names the a
 test('models: accounts at phone width', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   await start(page);
-  const settings = await openModels(page, true);
+  const settings = await openModels(page);
   const work = settings.locator('[data-provider="openrouter-work"]');
   await expect(work.getByRole('button', { name: 'Remove account work of OpenRouter' })).toBeVisible();
   const overflow = await settings.evaluate((el) =>

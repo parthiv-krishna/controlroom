@@ -14,7 +14,7 @@ interface Call {
   socket: number;
 }
 
-const EMPTY_DETAIL = { agent_sessions: [], queue: [], todos: [], auto_continue: { status: 'off', reason: null, runs_used: 0, budget: 0 }, jobs: [], peers: [] };
+const EMPTY_DETAIL = { agent_sessions: [], queue: [], todos: [], auto_continue: { status: 'off', reason: null, runs_used: 0, budget: 0 }, peers: [] };
 
 /** The web server's side of `auth/session` and `api/ws`, answering from the committed fixture. */
 class Server {

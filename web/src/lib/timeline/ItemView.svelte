@@ -10,7 +10,6 @@
   import CompactionItem from './items/CompactionItem.svelte';
   import ErrorItem from './items/ErrorItem.svelte';
   import EventItem from './items/EventItem.svelte';
-  import JobItem from './items/JobItem.svelte';
   import MessageItem from './items/MessageItem.svelte';
   import NoticeItem from './items/NoticeItem.svelte';
   import RequestItem from './items/RequestItem.svelte';
@@ -60,7 +59,6 @@
   {:else if it.kind === 'session_info'}<SessionInfoItem item={it} />
   {:else if it.kind === 'todo'}<TodoItem item={it} />
   {:else if it.kind === 'subagent'}<SubagentItem item={it} />
-  {:else if it.kind === 'job'}<JobItem item={it} />
   {:else if it.kind === 'session_message'}<SessionMessageItem item={it} />{/if}
   <button class="more" title={details} aria-label={details} onclick={() => ctx.showRaw(it)}>⋯</button>
 </div>

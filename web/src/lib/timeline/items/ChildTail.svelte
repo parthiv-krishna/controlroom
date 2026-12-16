@@ -3,12 +3,12 @@
   // concurrent subscription), and releases it when hidden.
   import { untrack } from 'svelte';
   import { useApp } from '../../app/app.svelte';
-  import type { FeedSession } from '../../protocol';
+  import type { SessionSummary } from '../../protocol';
   import { Timeline } from '../../state/timeline.svelte';
   import { provideTimeline, useTimeline } from '../context';
   import ItemView from '../ItemView.svelte';
 
-  let { child }: { child: FeedSession } = $props();
+  let { child }: { child: SessionSummary } = $props();
   const app = useApp();
   const parent = useTimeline();
   const TAIL = 4;

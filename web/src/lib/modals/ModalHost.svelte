@@ -1,18 +1,12 @@
 <script lang="ts">
-  // The open modal: new session, new task, project, profile, move to profile, start fresh, link to
-  // tasks, add a workspace, task detail, jobs.
+  // The open modal: new session, new task, start fresh, link to tasks, task detail.
   import { newOpId, useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
   import { TASK_COLUMNS } from '../model/tasks';
-  import JobsSheet from '../session/JobsSheet.svelte';
   import TaskDetail from '../tasks/TaskDetail.svelte';
   import Modal from '../ui/Modal.svelte';
-  import AddWorkspace from './AddWorkspace.svelte';
   import NewSession from './NewSession.svelte';
   import NewTask from './NewTask.svelte';
-  import ProjectEditor from './ProjectEditor.svelte';
-  import MoveDialog from '../profiles/MoveDialog.svelte';
-  import ProfileDialog from '../profiles/ProfileDialog.svelte';
 
   const app = useApp();
   const md = $derived(app.view.modal);
@@ -33,12 +27,6 @@
   <NewSession preset={md.preset} />
 {:else if md?.kind === 'new-task'}
   <NewTask preset={md.preset} />
-{:else if md?.kind === 'project'}
-  <ProjectEditor id={md.id} profile={md.profile ?? null} />
-{:else if md?.kind === 'profile'}
-  <ProfileDialog id={md.id} then={md.then} />
-{:else if md?.kind === 'move'}
-  <MoveDialog preset={md.preset} />
 {:else if md?.kind === 'task'}
   {@const t = app.client.feed.tasks.get(md.id)}
   <Modal label="Task" oncancel={close}>{#if t}<TaskDetail {t} onclose={close} />{:else}<p class="muted">This task was deleted.</p>{/if}</Modal>
@@ -52,10 +40,6 @@
       <button class="btn primary" disabled={!app.client.online} onclick={startFresh}><span class="kbd">↵</span> Start fresh</button>
     </div>
   </Modal>
-{:else if md?.kind === 'add-workspace' && session}
-  <AddWorkspace s={session} />
-{:else if md?.kind === 'jobs' && session}
-  <JobsSheet s={session} jobs={app.detail(session)?.jobs ?? []} job={md.job} onclose={close} />
 {:else if md?.kind === 'link-tasks' && session}
   {@const s = session}
   <Modal label="Link to tasks" oncancel={close} onprimary={close}>
@@ -63,7 +47,7 @@
     <input placeholder="Filter tasks…" aria-label="Filter tasks" bind:value={filter} data-autofocus />
     <div class="list">
       {#each TASK_COLUMNS as c (c.id)}
-        {@const ts = app.ctxOf(s.profile_id).tasks.filter((t) => t.status === c.id && t.title.toLowerCase().includes(filter.toLowerCase()))}
+        {@const ts = app.tasks.filter((t) => t.status === c.id && t.title.toLowerCase().includes(filter.toLowerCase()))}
         {#if ts.length}
           <div class="sec-h">{c.icon} {c.label}</div>
           {#each ts as t (t.id)}

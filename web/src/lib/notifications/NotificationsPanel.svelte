@@ -1,29 +1,24 @@
 <script lang="ts">
-  // What hasn't been dealt with in the active project, one entry per session and thing, one or
-  // two lines each: Needs you (a session's blocking requests: the oldest and "+N"), Questions
-  // (non-blocking; agents keep working), Alerts (agent notices and sessions with a problem, newest
-  // first), Finished; machines that open sessions are blocked on; "N more in other projects".
+  // What hasn't been dealt with, one entry per session and thing, one or two lines each: Needs you
+  // (a session's blocking requests: the oldest and "+N"), Questions (non-blocking; agents keep
+  // working), Alerts (agent notices and sessions with a problem, newest first), Finished.
   // Clicking an entry opens the session at it (a request is answered there). Their text lives in
   // the transcript and the attention line: on desktop, the open session's entries say only how
-  // many requests, or a notice's level. Under ∗ it aggregates every profile, each entry tagged
-  // with its profile (opening one enters it); a project stays scoped.
+  // many requests, or a notice's level.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { displayName } from '../model/filters';
   import { notes, problemText, type Alert, type RequestNote } from '../model/notifications';
-  import { ago, connLabel, statusKind } from '../model/status';
-  import type { FeedSession } from '../protocol';
+  import { ago, statusKind } from '../model/status';
+  import type { SessionSummary } from '../protocol';
   import { dismissNotice, reveal } from '../session/actions';
-  import MachineFix from '../settings/MachineFix.svelte';
-  import ProfileChip from '../profiles/ProfileChip.svelte';
   import Icon from '../ui/Icon.svelte';
   import { markdownLine } from '../ui/markdown';
   import StatusIcon from '../ui/StatusIcon.svelte';
 
   let { overlay = false }: { overlay?: boolean } = $props();
   const app = useApp();
-  const n = $derived(notes(app.notesCtx, app.scope, app.desk ? (app.view.current?.id ?? null) : null));
-  const others = $derived(app.project ? notes(app.all, null).total - n.total : 0);
+  const n = $derived(notes(app.sessions, app.desk ? (app.view.current?.id ?? null) : null));
   const online = $derived(app.client.online);
   const blocking = $derived<[string, string, RequestNote[]]>(['blocking', 'Needs you', n.blocking]);
   const questions = $derived<[string, string, RequestNote[]]>(['questions', 'Questions', n.questions]);
@@ -32,23 +27,22 @@
   type Target = { request: string } | { notice: string } | null;
 
   /** Opens the session (at a request or notice, if given); clicks on the entry's controls don't. */
-  function openAt(e: Event, s: FeedSession, target: Target) {
+  function openAt(e: Event, s: SessionSummary, target: Target) {
     if (e.target !== e.currentTarget && (e.target as HTMLElement).closest('button, input, textarea, a')) return;
     if (!app.desk) app.view.notesOpen = false;
     app.open(s);
     if (target) reveal(app, s, target);
   }
-  const isOn = (s: FeedSession) => !!app.view.current && app.view.current.id === s.id;
+  const isOn = (s: SessionSummary) => !!app.view.current && app.view.current.id === s.id;
   /** The notice's text is in view in the open session's transcript (desktop). */
-  const inView = (s: FeedSession) => app.desk && isOn(s);
+  const inView = (s: SessionSummary) => app.desk && isOn(s);
 </script>
 
-{#snippet head(s: FeedSession, at: number)}
-  {@const pf = app.shownProfile(s.profile_id)}
-  <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b>{#if pf}<ProfileChip profile={pf} />{/if}<span class="t">{ago(at)}</span></div>
+{#snippet head(s: SessionSummary, at: number)}
+  <div class="ch"><StatusIcon kind={statusKind(s)} /><b>{displayName(s)}</b><span class="t">{ago(at)}</span></div>
 {/snippet}
 
-{#snippet entry(s: FeedSession, target: Target, kind: string, body: import('svelte').Snippet)}
+{#snippet entry(s: SessionSummary, target: Target, kind: string, body: import('svelte').Snippet)}
   <div class="card k-{kind}" class:on={isOn(s)} role="button" tabindex="0" onclick={(e) => openAt(e, s, target)} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) openAt(e, s, target); }}>
     {@render body()}
   </div>
@@ -121,21 +115,8 @@
         {@render entry(s, null, 'finished', body)}
       {/each}
     {/if}
-    {#each n.blockedMachines as { machine, sessions } (machine.id)}
-      <div class="off" data-blocked-machine={machine.name}>
-        <StatusIcon kind="offline" /><span title="{sessions} session{sessions === 1 ? '' : 's'} waiting for it"><b>{machine.name}</b> {connLabel(machine)}</span>
-        {#if machine.connectivity.state === 'action_required'}
-          <MachineFix m={machine} compact />
-        {:else if machine.connectivity.state === 'incompatible'}
-          <button class="btn sm" disabled={!online} onclick={() => app.client.call('machines.upgrade', { machine_id: machine.id })}>Upgrade</button>
-        {:else}
-          <button class="btn sm" aria-label="Retry connecting to {machine.name}" disabled={!online} onclick={() => app.client.call('machines.reconnect', { machine_id: machine.id })}>Retry</button>
-        {/if}
-      </div>
-    {/each}
-    {#if !n.total && !n.blockedMachines.length}<div class="empty-n">All caught up</div>{/if}
+    {#if !n.total}<div class="empty-n">All caught up</div>{/if}
   </div>
-  {#if others > 0}<button class="foot" onclick={() => app.openProject(null)}>{others} more in other projects →</button>{/if}
 </aside>
 
 <style>
@@ -161,12 +142,7 @@
   .lv-error { color: var(--bad); }
   .k-blocking .lv { color: var(--warn); }
   .more { flex: none; font-size: 11px; font-weight: 650; padding: 0 6px; border-radius: 999px; background: var(--bg3); }
-  .off { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 8px 4px; border-top: 1px dashed var(--line); margin-top: 6px; }
-  .off span { flex: 1; }
-  .off b { color: var(--fg); }
   .empty-n { color: var(--muted); text-align: center; padding: 50px 10px; font-size: 13.5px; }
-  .foot { flex: none; background: none; border: none; border-top: 1px solid var(--line); color: var(--muted); font: inherit; font-size: 12.5px; padding: 10px 16px; text-align: left; cursor: pointer; }
-  .foot:hover { color: var(--fg); }
   @media (max-width: 760px) {
     .np.overlay { left: 0; width: auto; padding-top: env(safe-area-inset-top); z-index: 85; }
     .what .btn { padding: 5px 10px; }

@@ -2,12 +2,12 @@
   // One session row: status icon and name; the preview is its tooltip (a touch screen's list shows
   // it as a second line; on desktop the open session's transcript already shows it); hovering
   // shows archive (or ↺ undo). Chips (each with a tooltip): context when
-  // filling up, todo progress, idle-with-jobs, subagent roll-up, fold.
+  // filling up, todo progress, subagent roll-up, fold.
   // Rows drag onto a task (card or group header) to link the session.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
-  import { attentionOf, statusKind, statusTitle } from '../model/status';
-  import type { FeedSession } from '../protocol';
+  import { attentionOf, statusKind, statusLabel } from '../model/status';
+  import type { SessionSummary } from '../protocol';
   import ContextMeter, { ctxLevel } from '../ui/ContextMeter.svelte';
   import Icon from '../ui/Icon.svelte';
   import StatusIcon from '../ui/StatusIcon.svelte';
@@ -20,14 +20,13 @@
     folded = false,
     onfold,
     ancestor = false,
-  }: { s: FeedSession; indent?: number; child?: boolean; kids?: number; folded?: boolean; onfold?: () => void; ancestor?: boolean } = $props();
+  }: { s: SessionSummary; indent?: number; child?: boolean; kids?: number; folded?: boolean; onfold?: () => void; ancestor?: boolean } = $props();
 
   const app = useApp();
   const key = $derived(s.id);
   const on = $derived(!!app.view.current && app.view.current.id === key);
   const att = $derived(attentionOf(s));
   const ru = $derived(s.rollup);
-  const idleJobs = $derived((s.state === 'idle' || s.state === 'dormant') && s.live_work.jobs > 0);
 
   function dragstart(e: DragEvent) {
     e.dataTransfer?.setData('application/x-cr-session', s.id);
@@ -57,13 +56,12 @@
   {onclick}
   {onkeydown}
 >
-  <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={statusKind(s)} title={statusTitle(s, app.client.feed.machines)} /></span>
+  <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={statusKind(s)} title={statusLabel(s)} /></span>
   <div class="main">
     <div class="name">
       <span class="nm">{displayName(s)}</span>
       {#if s.context && ctxLevel(s.context.used, s.context.size) !== 'ok'}<ContextMeter usage={s.context} compact />{/if}
       {#if s.todo}<span class="mini" title="Todos done: {s.todo.done} of {s.todo.total}">{s.todo.done}/{s.todo.total}</span>{/if}
-      {#if idleJobs}<span class="mini jobs" title="{s.live_work.jobs} background job{s.live_work.jobs === 1 ? '' : 's'} running">⚙ {s.live_work.jobs}</span>{/if}
       {#if ru.approvals}<span class="ru approvals" title="Subagents that need your approval: {ru.approvals}">↳ ⚑{ru.approvals}</span>
       {:else if ru.questions}<span class="ru questions" title="Subagents asking a question: {ru.questions}">↳ ?{ru.questions}</span>
       {:else if ru.problems}<span class="ru problems" title="Subagents that failed: {ru.problems}">↳ ✕{ru.problems}</span>
@@ -98,7 +96,6 @@
      a row's height, and the open session's transcript already shows it). */
   .prev { display: none; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
   .mini { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 5px; border-radius: 5px; background: var(--bg3); color: var(--muted); flex: none; }
-  .mini.jobs { background: none; color: var(--info); border: 1px dashed color-mix(in srgb, var(--info) 50%, var(--line)); }
   .ru { font-size: 10.5px; font-weight: 650; padding: 0 5px; border-radius: 5px; flex: none; }
   .ru.approvals { color: #3a2a00; background: var(--warn); }
   .ru.questions { color: var(--warn); border: 1px solid var(--warn); }

@@ -6,10 +6,10 @@
   import { useApp } from '../app/app.svelte';
   import { accountName, modelProvider } from '../model/accounts';
   import { statusParts } from '../model/statusline';
-  import type { FeedSession } from '../protocol';
+  import type { SessionSummary } from '../protocol';
   import { dismissable } from '../ui/actions';
 
-  let { s }: { s: FeedSession } = $props();
+  let { s }: { s: SessionSummary } = $props();
   const app = useApp();
   $effect(() => app.accounts.ensure());
   const account = $derived.by(() => {

@@ -8,18 +8,19 @@ const timeline = (page: Page) => page.getByRole('main').getByLabel('Timeline');
 const line = (page: Page) => page.locator('[data-attention]');
 
 test("requests: in the transcript, oldest first; one attention line counts them; a subagent's too", async ({ page }) => {
-  await start(page, S.coord);
-  const cards = timeline(page).locator('[data-request]');
+  await start(page, S.deploy);
+  const cards = timeline(page).locator('[data-request^="req-deploy"]');
   await expect(cards).toHaveCount(2);
   await expect(line(page)).toHaveCount(1);
-  await expect(line(page).locator('.what')).toHaveText('Spawn “sweep: 256k” on gpubox?');
+  await expect(line(page).locator('.what')).toHaveText('Run ./deploy.sh --apply?');
   await expect(line(page).locator('.more')).toHaveText('+1');
   // Nothing is pinned: the cards scroll with the transcript, the composer follows it.
   await expect(page.getByRole('region', { name: 'Requests' })).toHaveCount(0);
   // "Show" jumps to the card and focuses its first control.
-  await line(page).getByRole('button', { name: 'Show the request “Spawn “sweep: 256k” on gpubox?”' }).click();
-  await expect(timeline(page).locator('[data-request="req-5"]').getByRole('button', { name: 'Allow' })).toBeFocused();
+  await line(page).getByRole('button', { name: 'Show the request “Run ./deploy.sh --apply?”' }).click();
+  await expect(timeline(page).locator('[data-request="req-deploy"]').getByRole('button', { name: 'Allow once' })).toBeFocused();
   // A subagent's request is answered on the subagent, from the parent's transcript.
+  await start(page, S.coord);
   const sub = timeline(page).locator('[data-request="req-3"]');
   await expect(sub).toContainText('from subagent');
   await sub.getByRole('button', { name: 'Allow once' }).click();
@@ -33,8 +34,8 @@ test("requests: in the transcript, oldest first; one attention line counts them;
 
 test('requests: on a phone the attention line is one row and the composer stays on screen', async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
-  await page.goto(`/?paused#/s/${S.coord}`);
-  await expect(timeline(page).locator('[data-request]')).toHaveCount(2);
+  await page.goto(`/?paused#/s/${S.deploy}`);
+  await expect(timeline(page).locator('[data-request^="req-deploy"]')).toHaveCount(2);
   await expect(page.getByLabel('Message')).toBeInViewport();
   const box = await line(page).boundingBox();
   expect(box!.height).toBeLessThanOrEqual(40);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import timelines from '../fixtures/timelines.json' with { type: 'json' };
-import type { FeedSession, TimelineItem } from '../src/lib/protocol';
+import type { SessionSummary, TimelineItem } from '../src/lib/protocol';
 import { S, calls, emitSession, emitState, start } from './helpers';
 
 // Restarting a session's agent (⋯ › Restart agent; a running turn stops after a one-line
@@ -13,7 +13,7 @@ const header = (page: Page) => page.locator('[data-pane="header"]');
 const line = (page: Page) => page.locator('[data-attention]');
 const restarts = async (page: Page) => (await calls(page, 'session.restart')).map((c) => (c.params as { id: string }).id);
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
-const session = (id: string) => fixture.snapshot.sessions.find((s) => s.id === id) as unknown as FeedSession;
+const session = (id: string) => fixture.snapshot.sessions.find((s) => s.id === id) as unknown as SessionSummary;
 
 async function restartFromMenu(page: Page) {
   await header(page).getByRole('button', { name: 'Session actions' }).click();
@@ -37,17 +37,17 @@ test('⋯ › Restart agent: at once when idle, after a confirm while a turn run
   await expect.poll(() => restarts(page)).toEqual([S.blog, S.flaky]);
 });
 
-test("the model unreachable: the failed state's attention item, with the proxy's warning, and no restart hint", async ({ page }) => {
+test("the model unreachable: the failed state's attention item, with its error, and no restart hint", async ({ page }) => {
   await start(page, S.blog);
   const failure = page.locator('[data-model-unreachable]');
   await expect(failure).toHaveCount(0);
-  const problem = { error: 'Connection error.', proxy_log: 'tls_intercept: handshake failed for example.com:443', at: 1767592800000 };
-  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', unread: true, model_unreachable: problem } as FeedSession;
+  const problem = { error: 'Connection error.', at: 1767592800000 };
+  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', unread: true, model_unreachable: problem } as SessionSummary;
   await emitState(page, [{ kind: 'session_upserted', session: failed }]);
   // It leads the line (above the blog session's open question), its details in the tooltip.
   await expect(line(page)).toHaveAttribute('data-model-unreachable', 'true');
   await expect(line(page).locator('.what')).toHaveText("Can't reach the model provider");
-  await expect(line(page).locator('.lead')).toHaveAttribute('title', 'Connection error.\nSandbox proxy: tls_intercept: handshake failed for example.com:443');
+  await expect(line(page).locator('.lead')).toHaveAttribute('title', 'Connection error.');
   // Shown once: not also as "Turn failed", and credential changes need no restart hint.
   await expect(page.getByText('Turn failed')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restart agent' })).toHaveCount(0);

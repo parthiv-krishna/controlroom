@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { choose, closeSettings, env, header, lastReply, login, newSession, settled } from './helpers';
 
-// Settings › Models on the real server: the server's `mock` provider (Nix: route, models.json and a
+// Settings › Models on the real server: the server's `mock` provider (Nix: models.json and a
 // systemd credential) shows read-only; a custom gateway `mock-ui` to the same mock model is added
 // here with its key, tested, and made the default, and a new session answers through it (its model
 // shows as the gateway's, named by its id where the server's is named "Mock"). The defaults go back
@@ -34,7 +34,7 @@ test('a gateway added in Settings › Models runs a session', async ({ page }) =
   await choose(defaults, 'Default model', 'mock-model');
   await closeSettings(page);
 
-  await newSession(page, { workspaces: [{ machine: 'devbox', path: '~/work/models' }], name: 'ui-key', level: 'Strict', prompt: 'Which key?' });
+  await newSession(page, { name: 'ui-key', prompt: 'Which key?' });
   await expect(lastReply(page)).toHaveText('Answered through the UI key.');
   await settled(page);
   await expect(header(page).getByRole('button', { name: 'Model', exact: true })).toHaveText(/mock-model/);

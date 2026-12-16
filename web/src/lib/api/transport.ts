@@ -1,7 +1,6 @@
 // All backend traffic goes through a Transport; nothing else in the app touches WebSocket or fetch.
 // Implementations: WebSocketTransport (the web server) and FixtureTransport (development and tests).
-import type { MachineId, RemotePath, UiMethod, UiMethods, UiNotificationName, UiNotifications } from '../protocol';
-import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
+import type { UiMethod, UiMethods, UiNotificationName, UiNotifications } from '../protocol';
 
 /** Params and result of a UI API method. */
 export type Params<M extends UiMethod> = UiMethods[M]['params'];
@@ -38,17 +37,7 @@ export interface Transport {
   onAuth(handler: (auth: AuthState) => void): () => void;
   /** Ends the login session. */
   logout(): Promise<void>;
-  /** A session shell's terminal stream (spec §22); it connects at once. */
-  openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink;
-  /** Reserved: an authenticated URL for a remote file (viewers, P7b). */
-  resourceUrl(machineId: MachineId, path: RemotePath): string;
   close(): void;
-}
-
-/** A remote file under `api/files/<machine>/<path>`; each POSIX segment is encoded, `~` is kept. */
-export function fileUrl(base: string, machineId: MachineId, path: RemotePath): string {
-  const segments = path.split('/').map((p) => (p === '~' ? p : encodeURIComponent(p)));
-  return `${base}api/files/${encodeURIComponent(machineId)}/${segments.join('/')}`;
 }
 
 /** A typed set of handlers. */

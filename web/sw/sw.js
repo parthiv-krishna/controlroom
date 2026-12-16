@@ -38,9 +38,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
 });
 
-// Payload: the protocol's PushPayload: { session_id, profile_id, state, url } plus
-// { kind: 'session', name, machine } (`machine`: the primary workspace's machine name), or
-// { kind: 'private', profile } for a private profile (metadata only).
+// Payload: the protocol's PushPayload: { session_id, name, state, url }.
 const STATE_LABELS = { approval: 'Needs you', question: 'Question', problem: 'Failed', finished: 'Finished', notice: 'Agent notice' };
 self.addEventListener('push', (event) => {
   let data = {};
@@ -49,9 +47,8 @@ self.addEventListener('push', (event) => {
   } catch {
     data = { body: event.data && event.data.text() };
   }
-  const isPrivate = data.kind === 'private';
-  const title = (isPrivate ? data.profile : data.name) || 'controlroom';
-  const body = isPrivate ? STATE_LABELS[data.state] || '' : [data.machine, data.state].filter(Boolean).join(' · ');
+  const title = data.name || 'controlroom';
+  const body = STATE_LABELS[data.state] || '';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || body,
@@ -67,7 +64,6 @@ function deepLink(data) {
   if (!data.session_id) return scope;
   const query = new URLSearchParams();
   if (data.name) query.set('n', data.name);
-  if (data.machine) query.set('m', data.machine);
   if (data.state) query.set('st', data.state);
   const qs = query.toString();
   return `${scope}#/s/${encodeURIComponent(data.session_id)}${qs ? '?' + qs : ''}`;

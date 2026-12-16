@@ -15,9 +15,6 @@ class FakeTransport implements Transport {
   subscribeResult: () => StateSubscribeResult = () => {
     throw new Error('unset');
   };
-  /** A server before profiles doesn't announce them in its `hello`. */
-  profiles = true;
-
   /** Fails the next calls (of any method) with this error. */
   failWith: Error | null = null;
 
@@ -27,7 +24,7 @@ class FakeTransport implements Transport {
     if (this.state !== 'open') return Promise.reject(new Error('offline'));
     const f = loadFixture();
     const answers: Partial<Record<UiMethod, () => unknown>> = {
-      hello: () => (this.profiles ? f.hello : { ...f.hello, capabilities: f.hello.capabilities.filter((c) => c !== 'profiles') }),
+      hello: () => f.hello,
       'devices.register': () => f.snapshot.devices[0],
       'state.subscribe': () => this.subscribeResult(),
       unsubscribe: () => ({}),
@@ -73,20 +70,7 @@ describe('Client sync', () => {
     expect(client.everConnected).toBe(true);
     expect(client.online).toBe(true);
     expect(client.feed.sessions.size).toBe(f.snapshot.sessions.length);
-    expect(client.profilesSupported).toBe(true);
-    expect(client.feed.profileList.map((p) => p.id)).toEqual(f.snapshot.profiles.map((p) => p.id));
-  });
-
-  it('knows a server before profiles by its hello', async () => {
-    const f = loadFixture();
-    const t = new FakeTransport();
-    t.profiles = false;
-    t.subscribeResult = () => ({ subscription_id: 'sub-1', cursor: f.cursor, snapshot: f.snapshot });
-    const client = new Client(t, device);
-    t.set('open');
-    await settle();
-    expect(client.everConnected).toBe(true);
-    expect(client.profilesSupported).toBe(false);
+    expect(client.feed.taskList.map((x) => x.id)).toEqual(f.snapshot.tasks.map((x) => x.id));
   });
 
   it('resubscribes from the last cursor after a reconnect and drops stale subscriptions', async () => {
@@ -106,11 +90,11 @@ describe('Client sync', () => {
     expect(subscribes[1].params).toEqual({ since: f.cursor });
     expect(client.feed.sessions.size).toBe(f.snapshot.sessions.length);
     // events of the old subscription are ignored; the new one applies
-    const project = f.snapshot.projects[0];
-    t.hub.emit('state.events', { subscription_id: 'sub-1', changes: [{ rev: f.cursor.rev + 1, kind: 'project_removed', project_id: project.id }] });
-    expect(client.feed.projects.has(project.id)).toBe(true);
-    t.hub.emit('state.events', { subscription_id: 'sub-2', changes: [{ rev: f.cursor.rev + 1, kind: 'project_removed', project_id: project.id }] });
-    expect(client.feed.projects.has(project.id)).toBe(false);
+    const task = f.snapshot.tasks[0];
+    t.hub.emit('state.events', { subscription_id: 'sub-1', changes: [{ rev: f.cursor.rev + 1, kind: 'task_removed', task_id: task.id }] });
+    expect(client.feed.tasks.has(task.id)).toBe(true);
+    t.hub.emit('state.events', { subscription_id: 'sub-2', changes: [{ rev: f.cursor.rev + 1, kind: 'task_removed', task_id: task.id }] });
+    expect(client.feed.tasks.has(task.id)).toBe(false);
   });
 
   it('resubscribes when the feed skips a revision', async () => {
@@ -130,7 +114,7 @@ describe('Client sync', () => {
     const client = new Client(t, device);
     const errors: string[] = [];
     client.onError = (m) => errors.push(m);
-    await expect(client.call('keys.list', {})).resolves.toBeUndefined();
+    await expect(client.call('agents.list', {})).resolves.toBeUndefined();
     expect(errors).toEqual(['offline']);
   });
 

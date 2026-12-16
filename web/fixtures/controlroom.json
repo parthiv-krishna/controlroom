@@ -15,8 +15,7 @@
    "vapid_public_key": "BFixtureVapidPublicKey000000000000000000000000000000000000000000000000000000000000000000"
   },
   "capabilities": [
-   "schedules",
-   "profiles"
+   "schedules"
   ]
  },
  "cursor": {
@@ -24,394 +23,11 @@
   "rev": 100
  },
  "snapshot": {
-  "profiles": [
-   {
-    "id": "01JAF000000000000000000001",
-    "name": "Orchard",
-    "color": "#60a5fa",
-    "private": false,
-    "models": {
-     "kind": "any"
-    },
-    "model_defaults": {
-     "provider": null,
-     "model": null,
-     "thinking": null
-    },
-    "position": 1,
-    "created_at": 1766000000000
-   }
-  ],
-  "machines": [
-   {
-    "id": "01JAM000000000000000000001",
-    "name": "devbox",
-    "host": "devbox.example.com",
-    "port": 22,
-    "user": "alice",
-    "profile_ids": [
-     "01JAF000000000000000000001"
-    ],
-    "key_id": null,
-    "host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:devboxFixtureHostKeyFingerprint0000000000"
-    },
-    "daemon_id": "01JAA000000000000000000001",
-    "connectivity": {
-     "state": "connected"
-    },
-    "update_available": false,
-    "auto_upgrade": true,
-    "grace_s": 600,
-    "last_seen": 1767600000000,
-    "version": "0.1.0",
-    "arch": "x86_64",
-    "last_error": null,
-    "capabilities": [
-     "shells",
-     "pty",
-     "jobs",
-     "sandbox_approvals"
-    ],
-    "doctor": {
-     "daemon_version": "0.1.0",
-     "user": "alice",
-     "persistence": {
-      "status": "ok",
-      "value": "yes",
-      "detail": "linger enabled; processes survive logout"
-     },
-     "boot_start": "systemd_user",
-     "boot_start_check": {
-      "status": "ok",
-      "value": "systemd_user",
-      "detail": "systemd user unit installed"
-     },
-     "nono": {
-      "status": "ok",
-      "value": "0.80.0",
-      "detail": "nono 0.80.0"
-     },
-     "landlock_abi": 6,
-     "agents_config": "/home/alice/.config/controlroom/agents.toml",
-     "agents_config_error": null,
-     "agents": [
-      {
-       "agent": "pi",
-       "driver": "pi",
-       "command": "pi",
-       "status": "ok",
-       "path": "/home/alice/.nix-profile/bin/pi",
-       "detail": ""
-      }
-     ],
-     "checked_at": 1767592800000
-    },
-    "bootstrap": null
-   },
-   {
-    "id": "01JAM000000000000000000002",
-    "name": "buildbox",
-    "host": "buildbox.example.com",
-    "port": 22,
-    "user": "alice",
-    "profile_ids": [
-     "01JAF000000000000000000001"
-    ],
-    "key_id": null,
-    "host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:buildboxFixtureHostKeyFingerprint0000000000"
-    },
-    "daemon_id": "01JAA000000000000000000002",
-    "connectivity": {
-     "state": "connected"
-    },
-    "update_available": true,
-    "auto_upgrade": true,
-    "grace_s": 600,
-    "last_seen": 1767600000000,
-    "version": "0.0.9",
-    "arch": "x86_64",
-    "last_error": null,
-    "capabilities": [
-     "shells",
-     "pty",
-     "jobs",
-     "sandbox_approvals"
-    ],
-    "doctor": {
-     "daemon_version": "0.0.9",
-     "user": "alice",
-     "persistence": {
-      "status": "ok",
-      "value": "yes",
-      "detail": "linger enabled; processes survive logout"
-     },
-     "boot_start": "systemd_user",
-     "boot_start_check": {
-      "status": "ok",
-      "value": "systemd_user",
-      "detail": "systemd user unit installed"
-     },
-     "nono": {
-      "status": "ok",
-      "value": "0.80.0",
-      "detail": "nono 0.80.0"
-     },
-     "landlock_abi": 6,
-     "agents_config": "/home/alice/.config/controlroom/agents.toml",
-     "agents_config_error": null,
-     "agents": [
-      {
-       "agent": "pi",
-       "driver": "pi",
-       "command": "pi",
-       "status": "ok",
-       "path": "/home/alice/.nix-profile/bin/pi",
-       "detail": ""
-      }
-     ],
-     "checked_at": 1767592800000
-    },
-    "bootstrap": null
-   },
-   {
-    "id": "01JAM000000000000000000003",
-    "name": "gpubox",
-    "host": "gpubox.example.com",
-    "port": 22,
-    "user": "alice",
-    "profile_ids": [
-     "01JAF000000000000000000001"
-    ],
-    "key_id": null,
-    "host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:gpuboxFixtureHostKeyFingerprint0000000000"
-    },
-    "daemon_id": "01JAA000000000000000000003",
-    "connectivity": {
-     "state": "unreachable"
-    },
-    "update_available": false,
-    "auto_upgrade": true,
-    "grace_s": 600,
-    "last_seen": 1767589200000,
-    "version": "0.1.0",
-    "arch": "x86_64",
-    "last_error": "connection timed out",
-    "capabilities": [
-     "jobs",
-     "todos",
-     "subagents"
-    ],
-    "doctor": {
-     "daemon_version": "0.1.0",
-     "user": "alice",
-     "persistence": {
-      "status": "ok",
-      "value": "yes",
-      "detail": "linger enabled; processes survive logout"
-     },
-     "boot_start": "systemd_user",
-     "boot_start_check": {
-      "status": "ok",
-      "value": "systemd_user",
-      "detail": "systemd user unit installed"
-     },
-     "nono": {
-      "status": "ok",
-      "value": "0.80.0",
-      "detail": "nono 0.80.0"
-     },
-     "landlock_abi": 6,
-     "agents_config": "/home/alice/.config/controlroom/agents.toml",
-     "agents_config_error": null,
-     "agents": [
-      {
-       "agent": "pi",
-       "driver": "pi",
-       "command": "pi",
-       "status": "ok",
-       "path": "/home/alice/.nix-profile/bin/pi",
-       "detail": ""
-      }
-     ],
-     "checked_at": 1767592800000
-    },
-    "bootstrap": null
-   },
-   {
-    "id": "01JAM000000000000000000004",
-    "name": "armbox",
-    "host": "armbox.example.com",
-    "port": 22,
-    "user": "alice",
-    "profile_ids": [
-     "01JAF000000000000000000001"
-    ],
-    "key_id": null,
-    "host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:armboxFixtureHostKeyFingerprint0000000000"
-    },
-    "daemon_id": "01JAA000000000000000000004",
-    "connectivity": {
-     "state": "action_required",
-     "reason": "host_key_changed",
-     "presented_host_key": {
-      "algorithm": "ssh-ed25519",
-      "fingerprint": "SHA256:armboxNewHostKeyFingerprint00000000000"
-     }
-    },
-    "update_available": false,
-    "auto_upgrade": true,
-    "grace_s": 600,
-    "last_seen": 1767513600000,
-    "version": "0.1.0",
-    "arch": "aarch64",
-    "last_error": null,
-    "capabilities": [
-     "jobs",
-     "todos",
-     "subagents"
-    ],
-    "doctor": {
-     "daemon_version": "0.1.0",
-     "user": "alice",
-     "persistence": {
-      "status": "ok",
-      "value": "yes",
-      "detail": "linger enabled; processes survive logout"
-     },
-     "boot_start": "systemd_user",
-     "boot_start_check": {
-      "status": "ok",
-      "value": "systemd_user",
-      "detail": "systemd user unit installed"
-     },
-     "nono": {
-      "status": "ok",
-      "value": "0.80.0",
-      "detail": "nono 0.80.0"
-     },
-     "landlock_abi": 6,
-     "agents_config": "/home/alice/.config/controlroom/agents.toml",
-     "agents_config_error": null,
-     "agents": [
-      {
-       "agent": "pi",
-       "driver": "pi",
-       "command": "pi",
-       "status": "ok",
-       "path": "/home/alice/.nix-profile/bin/pi",
-       "detail": ""
-      }
-     ],
-     "checked_at": 1767592800000
-    },
-    "bootstrap": null
-   },
-   {
-    "id": "01JAM000000000000000000005",
-    "name": "oldbox",
-    "host": "oldbox.example.com",
-    "port": 22,
-    "user": "alice",
-    "profile_ids": [
-     "01JAF000000000000000000001"
-    ],
-    "key_id": null,
-    "host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:oldboxFixtureHostKeyFingerprint0000000000"
-    },
-    "daemon_id": "01JAA000000000000000000005",
-    "connectivity": {
-     "state": "incompatible"
-    },
-    "update_available": false,
-    "auto_upgrade": false,
-    "grace_s": 600,
-    "last_seen": 1767599700000,
-    "version": "0.0.3",
-    "arch": "x86_64",
-    "last_error": null,
-    "capabilities": [
-     "jobs",
-     "todos",
-     "subagents"
-    ],
-    "doctor": null,
-    "bootstrap": null
-   }
-  ],
   "sessions": [
    {
-    "project_ids": [
-     "01JAP000000000000000000001"
-    ],
     "id": "01JAS000000000000000000001",
     "name": null,
     "title": "auth token refresh race",
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000001",
-      "machine_id": "01JAM000000000000000000002",
-      "path": "~/src/acme-api",
-      "root": "/home/alice/src/acme-api",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     },
-     {
-      "id": "01JAW000000000000000000002",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/acme-web",
-      "root": "/home/alice/src/acme-web",
-      "primary": false,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "buildbox",
-      "workspace_id": "01JAW000000000000000000001",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/acme-api",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     },
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000002",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/acme-web",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599880000,
     "closed_at": null,
@@ -460,7 +76,7 @@
       "detail": "Wrap rotation in a single-flight per session.",
       "body": {
        "kind": "diff",
-       "path": "buildbox:~/src/acme-api/src/auth/refresh.rs",
+       "path": "src/auth/refresh.rs",
        "old": "pub async fn refresh(db: &Db, old: &Token) -> Result<Token> {\n    let new = rotate_refresh(&db, &old).await?;\n    Ok(new)\n}",
        "new": "pub async fn refresh(db: &Db, old: &Token) -> Result<Token> {\n    let key = old.session_id();\n    INFLIGHT.run(key, || async {\n        rotate_refresh(db, old).await\n    }).await\n}"
       },
@@ -492,8 +108,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -540,75 +154,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": [
-      {
-       "id": "01JAG000000000000000000011",
-       "kind": "domain",
-       "value": "crates.io",
-       "access": null,
-       "scope": "session",
-       "granted_at": 1767596400000,
-       "by": {
-        "device_id": "device-laptop",
-        "label": "Laptop (Firefox on Linux)"
-       }
-      },
-      {
-       "id": "01JAG000000000000000000012",
-       "kind": "path",
-       "value": "/home/alice/.cargo",
-       "access": "read",
-       "scope": "standing",
-       "granted_at": 1767513600000,
-       "by": null
-      }
-     ]
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
     "id": "01JAS000000000000000000002",
     "name": "flaky e2e tests",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000003",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/controlroom/web",
-      "root": "/home/alice/src/controlroom/web",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000003",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom/web",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599940000,
     "closed_at": null,
@@ -653,8 +204,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 1,
      "children": 0,
      "asks": 0
     },
@@ -701,66 +250,24 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
     "id": "01JAS000000000000000000003",
     "name": "e2e flake hunt",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000004",
-      "machine_id": "01JAM000000000000000000002",
-      "path": "~/src/controlroom",
-      "root": "/home/alice/src/controlroom",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "buildbox",
-      "workspace_id": "01JAW000000000000000000004",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom",
-      "state": {
-       "state": "waiting_input",
-       "call_id": "toolu_hunt_7"
-      },
-      "reset_pending": false,
-      "foreground": "git"
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599760000,
     "closed_at": null,
     "parent_id": null,
-    "state": "awaiting_input",
+    "state": "working",
     "last_outcome": "completed",
     "last_error": null,
     "read_seq": 40,
     "last_turn_end_seq": 40,
     "unread": false,
-    "preview": "Waiting for input in buildbox",
-    "attention": "approval",
+    "preview": "Re-running the flaky spec",
+    "attention": null,
     "rollup": {
      "approvals": 0,
      "questions": 0,
@@ -789,33 +296,7 @@
      "auto_send": true,
      "send_now_pending": false
     },
-    "requests": [
-     {
-      "id": "req-term-1",
-      "kind": "terminal_input",
-      "blocking": true,
-      "state": "pending",
-      "title": "git asks for input in buildbox",
-      "detail": "The command has waited for input for 2 s. Type in the terminal; the agent can't.",
-      "body": {
-       "kind": "terminal_input",
-       "machine": "buildbox",
-       "shell": "buildbox",
-       "command": "git rebase -i HEAD~3"
-      },
-      "options": [
-       {
-        "id": "interrupt",
-        "label": "Interrupt",
-        "style": "deny"
-       }
-      ],
-      "questions": [],
-      "answer": null,
-      "origin_child": null,
-      "created_at": 1767599700000
-     }
-    ],
+    "requests": [],
     "notices": [],
     "todo": {
      "done": 1,
@@ -823,8 +304,6 @@
      "auto_continue": "on"
     },
     "live_work": {
-     "host_calls": 0,
-     "jobs": 1,
      "children": 0,
      "asks": 0
     },
@@ -871,53 +350,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
     "id": "01JAS000000000000000000004",
     "name": "release 0.2 checklist",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000005",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/controlroom",
-      "root": "/home/alice/src/controlroom",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000005",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599820000,
     "closed_at": null,
@@ -966,8 +404,6 @@
      "auto_continue": "on"
     },
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1014,53 +450,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000003"
-    ],
     "id": "01JAS000000000000000000005",
     "name": null,
     "title": "docs site refresh",
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000006",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/docs",
-      "root": "/home/alice/src/docs",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000006",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/docs",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599640000,
     "closed_at": null,
@@ -1144,8 +539,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1192,53 +585,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000003"
-    ],
     "id": "01JAS000000000000000000006",
     "name": "blog: deep dive",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000007",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/docs/blog",
-      "root": "/home/alice/src/docs/blog",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000007",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/docs/blog",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599280000,
     "closed_at": null,
@@ -1335,8 +687,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1383,51 +733,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000007",
     "name": "NixOS module hardening",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000008",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/controlroom/nix",
-      "root": "/home/alice/src/controlroom/nix",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000008",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom/nix",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767598500000,
     "closed_at": null,
@@ -1472,8 +783,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1520,51 +829,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000008",
     "name": "nightly data pipeline",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000009",
-      "machine_id": "01JAM000000000000000000002",
-      "path": "~/data/pipeline",
-      "root": "/home/alice/data/pipeline",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "buildbox",
-      "workspace_id": "01JAW000000000000000000009",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/data/pipeline",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767597600000,
     "closed_at": null,
@@ -1609,8 +879,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1657,51 +925,12 @@
      }
     ],
     "agent_live": false,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000009",
     "name": "migrate UI to Svelte 5 runes",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000010",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/controlroom/web",
-      "root": "/home/alice/src/controlroom/web",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000010",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom/web",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599520000,
     "closed_at": null,
@@ -1746,8 +975,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1794,53 +1021,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
     "id": "01JAS000000000000000000010",
     "name": "lint cleanup",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000011",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/controlroom",
-      "root": "/home/alice/src/controlroom",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000011",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/controlroom",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767340800000,
     "closed_at": null,
@@ -1885,8 +1071,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -1933,104 +1117,12 @@
      }
     ],
     "agent_live": false,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
     "id": "01JAS000000000000000000011",
     "name": "benchmark coordinator",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000012",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/bench",
-      "root": "/home/alice/src/bench",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     },
-     {
-      "id": "01JAW000000000000000000013",
-      "machine_id": "01JAM000000000000000000002",
-      "path": "~/src/bench",
-      "root": "/home/alice/src/bench",
-      "primary": false,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000012",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/bench",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     },
-     {
-      "name": "buildbox",
-      "workspace_id": "01JAW000000000000000000013",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/bench",
-      "state": {
-       "state": "running",
-       "call_id": "toolu_bench_3"
-      },
-      "reset_pending": false,
-      "foreground": null
-     },
-     {
-      "name": "you@devbox",
-      "workspace_id": "01JAW000000000000000000012",
-      "owner": "user",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/bench",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     },
-     {
-      "name": "you@buildbox",
-      "workspace_id": "01JAW000000000000000000013",
-      "owner": "user",
-      "sandbox": "unsandboxed",
-      "cwd": "/home/alice/src/bench",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": "vim"
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599880000,
     "closed_at": null,
@@ -2077,11 +1169,7 @@
       "blocking": true,
       "state": "pending",
       "detail": null,
-      "body": {
-       "kind": "command",
-       "command": "./sweep.sh --ctx 64k..128k",
-       "cwd": "devbox:~/src/bench/sweep-64k"
-      },
+      "body": null,
       "options": [
        {
         "id": "allow_once",
@@ -2105,44 +1193,11 @@
       "created_at": 1767599820000,
       "kind": "permission",
       "title": "Run ./sweep.sh --ctx 64k..128k?"
-     },
-     {
-      "id": "req-5",
-      "blocking": true,
-      "state": "pending",
-      "detail": null,
-      "body": {
-       "kind": "spawn",
-       "machine": "gpubox",
-       "agent": "pi",
-       "cwd": "devbox:~/src/bench/sweep-256k",
-       "title": "sweep: 256k"
-      },
-      "options": [
-       {
-        "id": "allow",
-        "label": "Allow",
-        "style": "allow"
-       },
-       {
-        "id": "deny",
-        "label": "Deny",
-        "style": "deny"
-       }
-      ],
-      "questions": [],
-      "answer": null,
-      "origin_child": null,
-      "created_at": 1767599700000,
-      "kind": "spawn",
-      "title": "Spawn “sweep: 256k” on gpubox?"
      }
     ],
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 2,
      "asks": 0
     },
@@ -2189,51 +1244,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000012",
     "name": "sweep: 64k–128k",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000014",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/bench/sweep-64k",
-      "root": "/home/alice/src/bench/sweep-64k",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000014",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/bench/sweep-64k",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599820000,
     "closed_at": null,
@@ -2280,11 +1296,7 @@
       "blocking": true,
       "state": "pending",
       "detail": null,
-      "body": {
-       "kind": "command",
-       "command": "./sweep.sh --ctx 64k..128k",
-       "cwd": "devbox:~/src/bench/sweep-64k"
-      },
+      "body": null,
       "options": [
        {
         "id": "allow_once",
@@ -2313,8 +1325,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -2361,51 +1371,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000013",
     "name": "sweep: 8k–32k",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000015",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/bench/sweep-8k",
-      "root": "/home/alice/src/bench/sweep-8k",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000015",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/bench/sweep-8k",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599940000,
     "closed_at": null,
@@ -2450,8 +1421,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -2498,77 +1467,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000014",
     "name": "dataset dedupe",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000016",
-      "machine_id": "01JAM000000000000000000003",
-      "path": "~/data/dedupe",
-      "root": "/home/alice/data/dedupe",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "unreachable"
-       },
-       "since": 1767589200000
-      }
-     },
-     {
-      "id": "01JAW000000000000000000017",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/data/samples",
-      "root": "/home/alice/data/samples",
-      "primary": false,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "gpubox",
-      "workspace_id": "01JAW000000000000000000016",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/data/dedupe",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     },
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000017",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/data/samples",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767589200000,
     "closed_at": null,
@@ -2615,11 +1519,7 @@
       "blocking": true,
       "state": "pending",
       "detail": null,
-      "body": {
-       "kind": "command",
-       "command": "xargs rm < dupes.txt",
-       "cwd": null
-      },
+      "body": null,
       "options": [
        {
         "id": "allow_once",
@@ -2648,8 +1548,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -2696,51 +1594,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000015",
-    "name": "legacy deploy scripts",
+    "name": "deploy scripts",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000018",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/legacy-deploy",
-      "root": "/home/alice/src/legacy-deploy",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000018",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/legacy-deploy",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767582000000,
     "closed_at": null,
@@ -2751,7 +1610,7 @@
     "read_seq": 40,
     "last_turn_end_seq": 40,
     "unread": false,
-    "preview": "Run systemctl restart nginx unsandboxed?",
+    "preview": "Run ./deploy.sh --apply?",
     "attention": "approval",
     "rollup": {
      "approvals": 0,
@@ -2783,121 +1642,69 @@
     },
     "requests": [
      {
-      "id": "req-priv-1",
-      "kind": "privileged",
+      "id": "req-deploy",
+      "kind": "permission",
       "blocking": true,
       "state": "pending",
-      "title": "Run unsandboxed on devbox: systemctl restart nginx",
+      "title": "Run ./deploy.sh --apply?",
       "detail": null,
-      "body": {
-       "kind": "privileged",
-       "machine": "devbox",
-       "command": "sudo systemctl restart nginx",
-       "reason": "The new config needs a restart.",
-       "cwd": "devbox:~/src/legacy-deploy"
-      },
+      "body": null,
       "options": [
        {
-        "id": "allow-once",
+        "id": "allow_once",
         "label": "Allow once",
         "style": "allow"
        },
        {
-        "id": "deny",
-        "label": "Deny",
+        "id": "allow_always",
+        "label": "Always allow",
+        "style": "allow_always"
+       },
+       {
+        "id": "reject",
+        "label": "Reject",
         "style": "deny"
        }
       ],
       "questions": [],
       "answer": null,
       "origin_child": null,
-      "created_at": 1767599800000
+      "created_at": 1767582000000
      },
      {
-      "id": "req-path-1",
-      "kind": "sandbox",
+      "id": "req-deploy-2",
+      "kind": "permission",
       "blocking": true,
       "state": "pending",
-      "title": "Write /home/alice/.cache/nix/fetcher-cache-v4.sqlite-shm?",
-      "detail": "Sandbox intercepted file operation (seccomp-notify)",
-      "body": {
-       "kind": "path",
-       "path": "/home/alice/.cache/nix/fetcher-cache-v4.sqlite-shm",
-       "access": "read_write",
-       "in_workspace": false,
-       "machine_id": "01JAM000000000000000000001",
-       "machine": "devbox"
-      },
+      "title": "Run ./migrate.sh?",
+      "detail": null,
+      "body": null,
       "options": [
        {
-        "id": "allow-session",
-        "label": "Allow for this session",
+        "id": "allow_once",
+        "label": "Allow once",
+        "style": "allow"
+       },
+       {
+        "id": "allow_always",
+        "label": "Always allow",
         "style": "allow_always"
        },
        {
-        "id": "allow-always",
-        "label": "Always allow (devbox)",
-        "style": "allow_always"
-       },
-       {
-        "id": "deny",
-        "label": "Deny",
-        "style": "deny"
-       },
-       {
-        "id": "never",
-        "label": "Never (devbox)",
+        "id": "reject",
+        "label": "Reject",
         "style": "deny"
        }
       ],
       "questions": [],
       "answer": null,
       "origin_child": null,
-      "created_at": 1767599900000
-     },
-     {
-      "id": "req-path-2",
-      "kind": "sandbox",
-      "blocking": true,
-      "state": "pending",
-      "title": "Read /home/alice/.config?",
-      "detail": "“Always allow” isn’t offered: it contains /home/alice/.config/gcloud, which nono always protects, so nono would refuse to start.",
-      "body": {
-       "kind": "path",
-       "path": "/home/alice/.config",
-       "access": "read",
-       "in_workspace": false,
-       "machine_id": "01JAM000000000000000000001",
-       "machine": "devbox"
-      },
-      "options": [
-       {
-        "id": "allow-session",
-        "label": "Allow for this session",
-        "style": "allow_always"
-       },
-       {
-        "id": "deny",
-        "label": "Deny",
-        "style": "deny"
-       },
-       {
-        "id": "never",
-        "label": "Never (devbox)",
-        "style": "deny"
-       }
-      ],
-      "questions": [],
-      "answer": null,
-      "origin_child": null,
-      "created_at": 1767599950000
+      "created_at": 1767582060000
      }
     ],
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -2944,51 +1751,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "off",
-     "default_level": "strict",
-     "explicit": true,
-     "looser_than_default": true,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000016",
     "name": "rotate secrets",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000019",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/src/ops",
-      "root": "/home/alice/src/ops",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000019",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/ops",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767427200000,
     "closed_at": 1767427200000,
@@ -3033,8 +1801,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -3081,53 +1847,12 @@
      }
     ],
     "agent_live": false,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [
-     "01JAP000000000000000000001"
-    ],
     "id": "01JAS000000000000000000017",
     "name": "upgrade tokio to 1.47",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000020",
-      "machine_id": "01JAM000000000000000000002",
-      "path": "~/src/acme-api",
-      "root": "/home/alice/src/acme-api",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "buildbox",
-      "workspace_id": "01JAW000000000000000000020",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/src/acme-api",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767599100000,
     "closed_at": null,
@@ -3174,13 +1899,7 @@
       "blocking": true,
       "state": "pending",
       "detail": null,
-      "body": {
-       "kind": "git_push",
-       "command": "git push --force origin tokio-1.47",
-       "remote": "origin",
-       "branch": "tokio-1.47",
-       "force": true
-      },
+      "body": null,
       "options": [
        {
         "id": "allow_once",
@@ -3209,8 +1928,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -3257,51 +1974,12 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "relaxed",
-     "default_level": "strict",
-     "explicit": true,
-     "looser_than_default": true,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    },
    {
-    "project_ids": [],
     "id": "01JAS000000000000000000018",
     "name": "inbox triage",
     "title": null,
-    "workspaces": [
-     {
-      "id": "01JAW000000000000000000021",
-      "machine_id": "01JAM000000000000000000001",
-      "path": "~/notes",
-      "root": "/home/alice/notes",
-      "primary": true,
-      "added_at": 1767427200000,
-      "availability": {
-       "connectivity": {
-        "state": "connected"
-       },
-       "since": 1767427200000
-      }
-     }
-    ],
-    "shells": [
-     {
-      "name": "devbox",
-      "workspace_id": "01JAW000000000000000000021",
-      "owner": "agent",
-      "sandbox": "workspace",
-      "cwd": "/home/alice/notes",
-      "state": {
-       "state": "idle"
-      },
-      "reset_pending": false,
-      "foreground": null
-     }
-    ],
     "created_at": 1767427200000,
     "updated_at": 1767528000000,
     "closed_at": null,
@@ -3312,7 +1990,7 @@
     "read_seq": 40,
     "last_turn_end_seq": 40,
     "unread": false,
-    "preview": "The disk on devbox is 97% full.",
+    "preview": "The disk is 97% full.",
     "attention": "notice",
     "rollup": {
      "approvals": 0,
@@ -3347,22 +2025,20 @@
      {
       "item_id": "an.warning",
       "level": "warning",
-      "text": "devbox has a failed unit: `backup.service` exited with code 1 at 03:00.",
+      "text": "The server has a failed service: `backup.service` exited with code 1 at 03:00.",
       "created_at": 1767527640000,
       "origin_child": null
      },
      {
       "item_id": "an.error",
       "level": "error",
-      "text": "The **disk on devbox** is 97% full.",
+      "text": "The **disk** is 97% full.",
       "created_at": 1767527700000,
       "origin_child": null
      }
     ],
     "todo": null,
     "live_work": {
-     "host_calls": 0,
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -3409,61 +2085,7 @@
      }
     ],
     "agent_live": true,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
-    "resumable": true,
-    "profile_id": "01JAF000000000000000000001"
-   }
-  ],
-  "overlaps": [
-   {
-    "machine_id": "01JAM000000000000000000001",
-    "path": "/home/alice/src/controlroom",
-    "session_ids": [
-     "01JAS000000000000000000004",
-     "01JAS000000000000000000010"
-    ]
-   },
-   {
-    "machine_id": "01JAM000000000000000000001",
-    "path": "/home/alice/src/controlroom/web",
-    "session_ids": [
-     "01JAS000000000000000000002",
-     "01JAS000000000000000000009"
-    ]
-   },
-   {
-    "machine_id": "01JAM000000000000000000002",
-    "path": "/home/alice/src/acme-api",
-    "session_ids": [
-     "01JAS000000000000000000001",
-     "01JAS000000000000000000017"
-    ]
-   }
-  ],
-  "projects": [
-   {
-    "id": "01JAP000000000000000000001",
-    "name": "Acme API",
-    "color": "#f97316",
-    "profile_id": "01JAF000000000000000000001"
-   },
-   {
-    "id": "01JAP000000000000000000002",
-    "name": "Controlroom",
-    "color": "#a78bfa",
-    "profile_id": "01JAF000000000000000000001"
-   },
-   {
-    "id": "01JAP000000000000000000003",
-    "name": "Docs",
-    "color": "#22d3ee",
-    "profile_id": "01JAF000000000000000000001"
+    "resumable": true
    }
   ],
   "tasks": [
@@ -3472,10 +2094,6 @@
     "status": "doing",
     "order": 1,
     "priority": "p0",
-    "project_ids": [
-     "01JAP000000000000000000001"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "Users get logged out when two tabs refresh at once.",
     "checklist": [
      {
@@ -3507,10 +2125,6 @@
     "status": "doing",
     "order": 2,
     "priority": "p1",
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [
@@ -3526,10 +2140,6 @@
     "status": "review",
     "order": 3,
     "priority": "p1",
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [
      {
@@ -3556,10 +2166,6 @@
     "status": "todo",
     "order": 4,
     "priority": "p2",
-    "project_ids": [
-     "01JAP000000000000000000003"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [
@@ -3575,10 +2181,6 @@
     "status": "doing",
     "order": 5,
     "priority": "p2",
-    "project_ids": [
-     "01JAP000000000000000000002"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [
@@ -3593,10 +2195,6 @@
     "status": "todo",
     "order": 6,
     "priority": "p3",
-    "project_ids": [
-     "01JAP000000000000000000003"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [],
@@ -3609,11 +2207,6 @@
     "status": "backlog",
     "order": 7,
     "priority": "p3",
-    "project_ids": [
-     "01JAP000000000000000000002",
-     "01JAP000000000000000000001"
-    ],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [],
@@ -3626,8 +2219,6 @@
     "status": "done",
     "order": 8,
     "priority": "p2",
-    "project_ids": [],
-    "profile_id": "01JAF000000000000000000001",
     "notes": "",
     "checklist": [],
     "links": [
@@ -3637,19 +2228,6 @@
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
     "title": "Rotate secrets"
-   }
-  ],
-  "grants": [
-   {
-    "id": "01JAG000000000000000000001",
-    "from": "01JAS000000000000000000009",
-    "to": "01JAS000000000000000000002",
-    "scope": "pair",
-    "granted_at": 1767513600000,
-    "by": {
-     "device_id": "device-laptop",
-     "label": "Laptop (Firefox on Linux)"
-    }
    }
   ],
   "schedules": [
@@ -3680,7 +2258,7 @@
       "at": 1767340800000,
       "until": 1767513600000,
       "outcome": "missed",
-      "detail": "devbox unreachable",
+      "detail": "the server was down",
       "count": 3
      }
     ],
@@ -3719,6 +2297,19 @@
     "created_at": 1765872000000,
     "last_seen": 1767427200000,
     "push": true
+   }
+  ],
+  "contact_grants": [
+   {
+    "id": "01JAG000000000000000000001",
+    "from": "01JAS000000000000000000009",
+    "to": "01JAS000000000000000000002",
+    "scope": "pair",
+    "granted_at": 1767513600000,
+    "by": {
+     "device_id": "device-laptop",
+     "label": "Laptop (Firefox on Linux)"
+    }
    }
   ]
  },
@@ -3796,25 +2387,6 @@
     "runs_used": 0,
     "budget": 10
    },
-   "jobs": [
-    {
-     "id": "01JAJ000000000000000000001",
-     "name": "dev server",
-     "command": "pnpm dev --port 5173",
-     "cwd": "/home/alice/src/controlroom/web",
-     "status": "running",
-     "exit": null,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": null,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000001.log",
-     "lines": 120,
-     "follow": null,
-     "machine_id": "01JAM000000000000000000001",
-     "workspace_id": "01JAW000000000000000000003"
-    }
-   ],
    "peers": [
     {
      "peer": {
@@ -3831,7 +2403,7 @@
       "session_id": "01JAS000000000000000000009",
       "name": "migrate UI to Svelte 5 runes"
      },
-     "relation": "grant",
+     "relation": "contact_grant",
      "task": null
     }
    ]
@@ -3881,67 +2453,10 @@
    ],
    "auto_continue": {
     "status": "on",
-    "reason": "waiting on job tests",
+    "reason": null,
     "runs_used": 2,
     "budget": 10
    },
-   "jobs": [
-    {
-     "id": "01JAJ000000000000000000002",
-     "name": "tests",
-     "command": "pnpm e2e --repeat-each 20",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "running",
-     "exit": null,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": null,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000002.log",
-     "lines": 4210,
-     "follow": {
-      "buffer_seconds": 15,
-      "pattern": "FAIL|Error",
-      "next_wake_at": 1767600012000
-     },
-     "machine_id": "01JAM000000000000000000002",
-     "workspace_id": "01JAW000000000000000000004"
-    },
-    {
-     "id": "01JAJ000000000000000000003",
-     "name": "typecheck",
-     "command": "pnpm check",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "succeeded",
-     "exit": 0,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": 1767599520000,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000003.log",
-     "lines": 12,
-     "follow": null,
-     "machine_id": "01JAM000000000000000000002",
-     "workspace_id": "01JAW000000000000000000004"
-    },
-    {
-     "id": "01JAJ000000000000000000004",
-     "name": "lint",
-     "command": "pnpm lint",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "failed",
-     "exit": 1,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": 1767599460000,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000004.log",
-     "lines": 40,
-     "follow": null,
-     "machine_id": "01JAM000000000000000000002",
-     "workspace_id": "01JAW000000000000000000004"
-    }
-   ],
    "peers": [
     {
      "peer": {
@@ -4051,7 +2566,6 @@
     "runs_used": 2,
     "budget": 10
    },
-   "jobs": [],
    "peers": [
     {
      "peer": {
@@ -4082,7 +2596,6 @@
     "runs_used": 0,
     "budget": 10
    },
-   "jobs": [],
    "peers": [
     {
      "peer": {
@@ -4122,7 +2635,6 @@
     "runs_used": 0,
     "budget": 10
    },
-   "jobs": [],
    "peers": [
     {
      "peer": {
@@ -4174,7 +2686,6 @@
     "runs_used": 10,
     "budget": 10
    },
-   "jobs": [],
    "peers": []
   }
  },
@@ -4193,49 +2704,9 @@
    "last_seen": 1767596400000,
    "push": true
   },
-  "fs.list": {
-   "path": "/home/alice",
-   "entries": [
-    {
-     "name": "data",
-     "kind": "dir",
-     "size": null,
-     "mtime": 1767513600000
-    },
-    {
-     "name": "notes",
-     "kind": "dir",
-     "size": null,
-     "mtime": 1767513600000
-    },
-    {
-     "name": "src",
-     "kind": "dir",
-     "size": null,
-     "mtime": 1767513600000
-    }
-   ]
-  },
   "doctor.report": {
    "daemon_version": "0.1.0",
    "user": "alice",
-   "persistence": {
-    "status": "ok",
-    "value": "yes",
-    "detail": "linger enabled; processes survive logout"
-   },
-   "boot_start": "systemd_user",
-   "boot_start_check": {
-    "status": "ok",
-    "value": "systemd_user",
-    "detail": "systemd user unit installed"
-   },
-   "nono": {
-    "status": "ok",
-    "value": "0.80.0",
-    "detail": "nono 0.80.0"
-   },
-   "landlock_abi": 6,
    "agents_config": "/home/alice/.config/controlroom/agents.toml",
    "agents_config_error": null,
    "agents": [
@@ -4244,7 +2715,7 @@
      "driver": "pi",
      "command": "pi",
      "status": "ok",
-     "path": "/home/alice/.nix-profile/bin/pi",
+     "path": "/run/current-system/sw/bin/pi",
      "detail": ""
     }
    ],
@@ -4261,196 +2732,6 @@
    "retention": {
     "delete_closed_after_days": null
    }
-  },
-  "keys.list": {
-   "controlroom": {
-    "fingerprint": "SHA256:ControlroomFixtureKeyFingerprint000000000",
-    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom",
-    "created_at": 1762416000000,
-    "install_command": "mkdir -p ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom' >> ~/.ssh/authorized_keys",
-    "retiring_machines": 0
-   },
-   "additional": [
-    {
-     "id": "01JAK000000000000000000001",
-     "name": "legacy host key",
-     "imported": true,
-     "fingerprint": "SHA256:AdditionalFixtureKeyFingerprint00000000",
-     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAdditionalFixtureKey00000000000000000000 legacy",
-     "created_at": 1764144000000
-    }
-   ]
-  },
-  "keys.rotate": {
-   "key": {
-    "fingerprint": "SHA256:ControlroomFixtureKeyFingerprint000000000",
-    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom",
-    "created_at": 1762416000000,
-    "install_command": "mkdir -p ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom' >> ~/.ssh/authorized_keys",
-    "retiring_machines": 0
-   },
-   "migrated": 2,
-   "pending": 1
-  },
-  "keys.generate": {
-   "id": "01JAK000000000000000000001",
-   "name": "legacy host key",
-   "imported": true,
-   "fingerprint": "SHA256:AdditionalFixtureKeyFingerprint00000000",
-   "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAdditionalFixtureKey00000000000000000000 legacy",
-   "created_at": 1764144000000
-  },
-  "keys.import": {
-   "id": "01JAK000000000000000000001",
-   "name": "legacy host key",
-   "imported": true,
-   "fingerprint": "SHA256:AdditionalFixtureKeyFingerprint00000000",
-   "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAdditionalFixtureKey00000000000000000000 legacy",
-   "created_at": 1764144000000
-  },
-  "machines.add": {
-   "host_key": {
-    "algorithm": "ssh-ed25519",
-    "fingerprint": "SHA256:NewMachineFixtureHostKey0000000000000000"
-   }
-  },
-  "machines.add_confirm": {
-   "outcome": "permission_denied",
-   "install_command": "mkdir -p ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom' >> ~/.ssh/authorized_keys",
-   "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixturePublicKey000000000000000000000000 controlroom"
-  },
-  "machines.set_settings": {
-   "id": "01JAM000000000000000000001",
-   "name": "devbox",
-   "host": "devbox.example.com",
-   "port": 22,
-   "user": "alice",
-   "key_id": null,
-   "host_key": {
-    "algorithm": "ssh-ed25519",
-    "fingerprint": "SHA256:devboxFixtureHostKeyFingerprint0000000000"
-   },
-   "daemon_id": "01JAA000000000000000000001",
-   "connectivity": {
-    "state": "connected"
-   },
-   "update_available": false,
-   "auto_upgrade": true,
-   "grace_s": 600,
-   "last_seen": 1767600000000,
-   "version": "0.1.0",
-   "arch": "x86_64",
-   "last_error": null,
-   "capabilities": [
-    "shells",
-    "pty",
-    "jobs",
-    "sandbox_approvals"
-   ],
-   "doctor": {
-    "daemon_version": "0.1.0",
-    "user": "alice",
-    "persistence": {
-     "status": "ok",
-     "value": "yes",
-     "detail": "linger enabled; processes survive logout"
-    },
-    "boot_start": "systemd_user",
-    "boot_start_check": {
-     "status": "ok",
-     "value": "systemd_user",
-     "detail": "systemd user unit installed"
-    },
-    "nono": {
-     "status": "ok",
-     "value": "0.80.0",
-     "detail": "nono 0.80.0"
-    },
-    "landlock_abi": 6,
-    "agents_config": "/home/alice/.config/controlroom/agents.toml",
-    "agents_config_error": null,
-    "agents": [
-     {
-      "agent": "pi",
-      "driver": "pi",
-      "command": "pi",
-      "status": "ok",
-      "path": "/home/alice/.nix-profile/bin/pi",
-      "detail": ""
-     }
-    ],
-    "checked_at": 1767592800000
-   },
-   "bootstrap": null
-  },
-  "machines.confirm_host_key": {
-   "id": "01JAM000000000000000000004",
-   "name": "armbox",
-   "host": "armbox.example.com",
-   "port": 22,
-   "user": "alice",
-   "key_id": null,
-   "host_key": {
-    "algorithm": "ssh-ed25519",
-    "fingerprint": "SHA256:armboxFixtureHostKeyFingerprint0000000000"
-   },
-   "daemon_id": "01JAA000000000000000000004",
-   "connectivity": {
-    "state": "action_required",
-    "reason": "host_key_changed",
-    "presented_host_key": {
-     "algorithm": "ssh-ed25519",
-     "fingerprint": "SHA256:armboxNewHostKeyFingerprint00000000000"
-    }
-   },
-   "update_available": false,
-   "auto_upgrade": true,
-   "grace_s": 600,
-   "last_seen": 1767513600000,
-   "version": "0.1.0",
-   "arch": "aarch64",
-   "last_error": null,
-   "capabilities": [
-    "shells",
-    "pty",
-    "jobs",
-    "sandbox_approvals"
-   ],
-   "doctor": {
-    "daemon_version": "0.1.0",
-    "user": "alice",
-    "persistence": {
-     "status": "ok",
-     "value": "yes",
-     "detail": "linger enabled; processes survive logout"
-    },
-    "boot_start": "systemd_user",
-    "boot_start_check": {
-     "status": "ok",
-     "value": "systemd_user",
-     "detail": "systemd user unit installed"
-    },
-    "nono": {
-     "status": "ok",
-     "value": "0.80.0",
-     "detail": "nono 0.80.0"
-    },
-    "landlock_abi": 6,
-    "agents_config": "/home/alice/.config/controlroom/agents.toml",
-    "agents_config_error": null,
-    "agents": [
-     {
-      "agent": "pi",
-      "driver": "pi",
-      "command": "pi",
-      "status": "ok",
-      "path": "/home/alice/.nix-profile/bin/pi",
-      "detail": ""
-     }
-    ],
-    "checked_at": 1767592800000
-   },
-   "bootstrap": null
   },
   "notifications.preferences": {
    "attention": true,
@@ -4484,158 +2765,15 @@
    "last_seen": 1767596400000,
    "push": true
   },
-  "sandbox.defaults": {
-   "defaults": [
-    {
-     "scope": {
-      "kind": "machine",
-      "machine_id": "01JAM000000000000000000001"
-     },
-     "level": "strict",
-     "grants": [],
-     "domains": [
-      "registry.npmjs.org"
-     ],
-     "mediated": [
-      {
-       "command": "kubectl apply",
-       "action": "approve"
-      }
-     ],
-     "never": [
-      "~/.bash_history"
-     ]
-    },
-    {
-     "scope": {
-      "kind": "machine",
-      "machine_id": "01JAM000000000000000000002"
-     },
-     "level": "relaxed",
-     "grants": [
-      {
-       "id": "01JAG000000000000000000021",
-       "kind": "path",
-       "value": "/home/alice/.cache/cargo",
-       "access": "read_write",
-       "scope": "standing",
-       "granted_at": 1766736000000,
-       "by": {
-        "device_id": "device-laptop",
-        "label": "Laptop (Firefox on Linux)"
-       }
-      },
-      {
-       "id": "01JAG000000000000000000022",
-       "kind": "socket",
-       "value": "/run/dbus/system_bus_socket",
-       "access": null,
-       "scope": "standing",
-       "granted_at": 1766822400000,
-       "by": null
-      }
-     ],
-     "domains": [],
-     "mediated": [],
-     "never": []
-    },
-    {
-     "scope": {
-      "kind": "project",
-      "project_id": "01JAP000000000000000000001"
-     },
-     "level": "strict",
-     "grants": [],
-     "domains": [
-      "crates.io"
-     ],
-     "mediated": [],
-     "never": []
-    }
-   ]
-  },
-  "sandbox.set_defaults": {
-   "defaults": [
-    {
-     "scope": {
-      "kind": "machine",
-      "machine_id": "01JAM000000000000000000001"
-     },
-     "level": "strict",
-     "grants": [],
-     "domains": [
-      "registry.npmjs.org"
-     ],
-     "mediated": [
-      {
-       "command": "kubectl apply",
-       "action": "approve"
-      }
-     ],
-     "never": [
-      "~/.bash_history"
-     ]
-    },
-    {
-     "scope": {
-      "kind": "machine",
-      "machine_id": "01JAM000000000000000000002"
-     },
-     "level": "relaxed",
-     "grants": [
-      {
-       "id": "01JAG000000000000000000021",
-       "kind": "path",
-       "value": "/home/alice/.cache/cargo",
-       "access": "read_write",
-       "scope": "standing",
-       "granted_at": 1766736000000,
-       "by": {
-        "device_id": "device-laptop",
-        "label": "Laptop (Firefox on Linux)"
-       }
-      },
-      {
-       "id": "01JAG000000000000000000022",
-       "kind": "socket",
-       "value": "/run/dbus/system_bus_socket",
-       "access": null,
-       "scope": "standing",
-       "granted_at": 1766822400000,
-       "by": null
-      }
-     ],
-     "domains": [],
-     "mediated": [],
-     "never": []
-    },
-    {
-     "scope": {
-      "kind": "project",
-      "project_id": "01JAP000000000000000000001"
-     },
-     "level": "strict",
-     "grants": [],
-     "domains": [
-      "crates.io"
-     ],
-     "mediated": [],
-     "never": []
-    }
-   ]
-  },
   "session.create": {
    "session": {
     "id": "01JAS000000000000000000050",
     "name": "new session",
     "title": null,
-    "cwd": "/home/alice/src/controlroom",
-    "agent": "pi",
     "created_at": 1767427200000,
     "updated_at": 1767340800000,
     "closed_at": null,
     "parent_id": null,
-    "spawned_by": null,
     "state": "starting",
     "last_outcome": "completed",
     "last_error": null,
@@ -4672,7 +2810,6 @@
     "notices": [],
     "todo": null,
     "live_work": {
-     "jobs": 0,
      "children": 0,
      "asks": 0
     },
@@ -4719,13 +2856,6 @@
      }
     ],
     "agent_live": false,
-    "sandbox": {
-     "level": "strict",
-     "default_level": "strict",
-     "explicit": false,
-     "looser_than_default": false,
-     "grants": []
-    },
     "resumable": true
    }
   },
@@ -4808,156 +2938,11 @@
    },
    "updated_at": 1767599940000
   },
-  "job.list": {
-   "jobs": [
-    {
-     "id": "01JAJ000000000000000000002",
-     "name": "tests",
-     "command": "pnpm e2e --repeat-each 20",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "running",
-     "exit": null,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": null,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000002.log",
-     "lines": 4210,
-     "follow": {
-      "buffer_seconds": 15,
-      "pattern": "FAIL|Error",
-      "next_wake_at": 1767600012000
-     }
-    },
-    {
-     "id": "01JAJ000000000000000000003",
-     "name": "typecheck",
-     "command": "pnpm check",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "succeeded",
-     "exit": 0,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": 1767599520000,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000003.log",
-     "lines": 12,
-     "follow": null
-    },
-    {
-     "id": "01JAJ000000000000000000004",
-     "name": "lint",
-     "command": "pnpm lint",
-     "cwd": "/home/alice/src/controlroom",
-     "status": "failed",
-     "exit": 1,
-     "signal": null,
-     "started_at": 1767599400000,
-     "ended_at": 1767599460000,
-     "timeout_s": null,
-     "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000004.log",
-     "lines": 40,
-     "follow": null
-    }
-   ]
-  },
-  "job.logs": {
-   "from_line": 4201,
-   "lines": [
-    "PASS e2e/core.spec.ts",
-    "FAIL e2e/queue.spec.ts:44 send now",
-    "Error: timed out waiting for \"sending\"",
-    "PASS e2e/tasks.spec.ts"
-   ],
-   "total_lines": 4210
-  },
-  "job.kill": {
-   "id": "01JAJ000000000000000000002",
-   "name": "tests",
-   "command": "pnpm e2e --repeat-each 20",
-   "cwd": "/home/alice/src/controlroom",
-   "status": "running",
-   "exit": null,
-   "signal": null,
-   "started_at": 1767599400000,
-   "ended_at": null,
-   "timeout_s": null,
-   "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000002.log",
-   "lines": 4210,
-   "follow": {
-    "buffer_seconds": 15,
-    "pattern": "FAIL|Error",
-    "next_wake_at": 1767600012000
-   }
-  },
-  "job.follow": {
-   "id": "01JAJ000000000000000000002",
-   "name": "tests",
-   "command": "pnpm e2e --repeat-each 20",
-   "cwd": "/home/alice/src/controlroom",
-   "status": "running",
-   "exit": null,
-   "signal": null,
-   "started_at": 1767599400000,
-   "ended_at": null,
-   "timeout_s": null,
-   "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000002.log",
-   "lines": 4210,
-   "follow": {
-    "buffer_seconds": 15,
-    "pattern": "FAIL|Error",
-    "next_wake_at": 1767600012000
-   }
-  },
-  "job.unfollow": {
-   "id": "01JAJ000000000000000000002",
-   "name": "tests",
-   "command": "pnpm e2e --repeat-each 20",
-   "cwd": "/home/alice/src/controlroom",
-   "status": "running",
-   "exit": null,
-   "signal": null,
-   "started_at": 1767599400000,
-   "ended_at": null,
-   "timeout_s": null,
-   "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000002.log",
-   "lines": 4210,
-   "follow": {
-    "buffer_seconds": 15,
-    "pattern": "FAIL|Error",
-    "next_wake_at": 1767600012000
-   }
-  },
-  "projects.create": {
-   "id": "01JAP000000000000000000001",
-   "name": "Acme API",
-   "color": "#f97316",
-   "location_prefixes": [
-    {
-     "machine_id": null,
-     "path_prefix": "~/src/acme-api"
-    }
-   ]
-  },
-  "projects.update": {
-   "id": "01JAP000000000000000000001",
-   "name": "Acme API",
-   "color": "#f97316",
-   "location_prefixes": [
-    {
-     "machine_id": null,
-     "path_prefix": "~/src/acme-api"
-    }
-   ]
-  },
   "tasks.create": {
    "id": "01JAT000000000000000000001",
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -4977,14 +2962,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -4995,9 +2974,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5017,14 +2993,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5035,9 +3005,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5057,14 +3024,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5075,9 +3036,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5097,14 +3055,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5115,9 +3067,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5137,14 +3086,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5155,9 +3098,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5177,14 +3117,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5195,9 +3129,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5217,14 +3148,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5235,9 +3160,6 @@
    "status": "doing",
    "order": 1,
    "priority": "p0",
-   "project_ids": [
-    "01JAP000000000000000000001"
-   ],
    "notes": "Users get logged out when two tabs refresh at once.",
    "checklist": [
     {
@@ -5257,14 +3179,8 @@
     }
    ],
    "links": [
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000001"
-    },
-    {
-     "machine_id": "01JAM000000000000000000002",
-     "session_id": "01JAS000000000000000000017"
-    }
+    "01JAS000000000000000000001",
+    "01JAS000000000000000000017"
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -5272,7 +3188,6 @@
   },
   "schedules.create": {
    "id": "01JAC000000000000000000001",
-   "machine_id": "01JAM000000000000000000001",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -5298,7 +3213,7 @@
      "at": 1767340800000,
      "until": 1767513600000,
      "outcome": "missed",
-     "detail": "devbox unreachable",
+     "detail": "the server was down",
      "count": 3
     }
    ],
@@ -5306,7 +3221,6 @@
   },
   "schedules.update": {
    "id": "01JAC000000000000000000001",
-   "machine_id": "01JAM000000000000000000001",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -5332,7 +3246,7 @@
      "at": 1767340800000,
      "until": 1767513600000,
      "outcome": "missed",
-     "detail": "devbox unreachable",
+     "detail": "the server was down",
      "count": 3
     }
    ],
@@ -5340,7 +3254,6 @@
   },
   "schedules.run_now": {
    "id": "01JAC000000000000000000001",
-   "machine_id": "01JAM000000000000000000001",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -5366,7 +3279,7 @@
      "at": 1767340800000,
      "until": 1767513600000,
      "outcome": "missed",
-     "detail": "devbox unreachable",
+     "detail": "the server was down",
      "count": 3
     }
    ],
@@ -7567,18 +5480,6 @@
     "kind": "cancelled"
    }
   },
-  "session.terminal_open": {
-   "name": "you@devbox-2",
-   "workspace_id": "01JAW000000000000000000012",
-   "owner": "user",
-   "sandbox": "workspace",
-   "cwd": "/home/alice/src/bench",
-   "state": {
-    "state": "idle"
-   },
-   "reset_pending": false,
-   "foreground": null
-  },
   "models.add_account": {
    "providers": [
     {
@@ -8206,41 +6107,6 @@
      "name": "work"
     }
    ]
-  },
-  "profiles.list": {
-   "profiles": [
-    {
-     "id": "01JAF000000000000000000001",
-     "name": "Orchard",
-     "color": "#60a5fa",
-     "private": false,
-     "models": {
-      "kind": "any"
-     },
-     "model_defaults": {
-      "provider": null,
-      "model": null,
-      "thinking": null
-     },
-     "position": 1,
-     "created_at": 1766000000000
-    }
-   ]
-  },
-  "profiles.move": {
-   "task_ids": [
-    "01JAT000000000000000000004",
-    "01JAT000000000000000000006"
-   ],
-   "session_ids": [
-    "01JAS000000000000000000005",
-    "01JAS000000000000000000006"
-   ],
-   "unlinked": [],
-   "revoked_grants": [],
-   "stranded": [
-    "01JAS000000000000000000007"
-   ]
   }
  },
  "script": [
@@ -8253,42 +6119,9 @@
       "rev": 101,
       "kind": "session_upserted",
       "session": {
-       "project_ids": [
-        "01JAP000000000000000000002"
-       ],
        "id": "01JAS000000000000000000002",
        "name": "flaky e2e tests",
        "title": null,
-       "workspaces": [
-        {
-         "id": "01JAW000000000000000000003",
-         "machine_id": "01JAM000000000000000000001",
-         "path": "~/src/controlroom/web",
-         "root": "/home/alice/src/controlroom/web",
-         "primary": true,
-         "added_at": 1767427200000,
-         "availability": {
-          "connectivity": {
-           "state": "connected"
-          },
-          "since": 1767427200000
-         }
-        }
-       ],
-       "shells": [
-        {
-         "name": "devbox",
-         "workspace_id": "01JAW000000000000000000003",
-         "owner": "agent",
-         "sandbox": "workspace",
-         "cwd": "/home/alice/src/controlroom/web",
-         "state": {
-          "state": "idle"
-         },
-         "reset_pending": false,
-         "foreground": null
-        }
-       ],
        "created_at": 1767427200000,
        "updated_at": 1767600000000,
        "closed_at": null,
@@ -8333,8 +6166,6 @@
        "notices": [],
        "todo": null,
        "live_work": {
-        "host_calls": 0,
-        "jobs": 1,
         "children": 0,
         "asks": 0
        },
@@ -8381,15 +6212,7 @@
         }
        ],
        "agent_live": true,
-       "sandbox": {
-        "level": "strict",
-        "default_level": "strict",
-        "explicit": false,
-        "looser_than_default": false,
-        "grants": []
-       },
-       "resumable": true,
-       "profile_id": "01JAF000000000000000000001"
+       "resumable": true
       }
      }
     ]
@@ -8457,25 +6280,6 @@
       "runs_used": 0,
       "budget": 10
      },
-     "jobs": [
-      {
-       "id": "01JAJ000000000000000000001",
-       "name": "dev server",
-       "command": "pnpm dev --port 5173",
-       "cwd": "/home/alice/src/controlroom/web",
-       "status": "running",
-       "exit": null,
-       "signal": null,
-       "started_at": 1767599400000,
-       "ended_at": null,
-       "timeout_s": null,
-       "log_path": "/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000001.log",
-       "lines": 120,
-       "follow": null,
-       "machine_id": "01JAM000000000000000000001",
-       "workspace_id": "01JAW000000000000000000003"
-      }
-     ],
      "peers": [
       {
        "peer": {
@@ -8492,7 +6296,7 @@
         "session_id": "01JAS000000000000000000009",
         "name": "migrate UI to Svelte 5 runes"
        },
-       "relation": "grant",
+       "relation": "contact_grant",
        "task": null
       }
      ]
@@ -8508,40 +6312,9 @@
       "rev": 102,
       "kind": "session_upserted",
       "session": {
-       "project_ids": [],
        "id": "01JAS000000000000000000013",
        "name": "sweep: 8k–32k",
        "title": null,
-       "workspaces": [
-        {
-         "id": "01JAW000000000000000000015",
-         "machine_id": "01JAM000000000000000000001",
-         "path": "~/src/bench/sweep-8k",
-         "root": "/home/alice/src/bench/sweep-8k",
-         "primary": true,
-         "added_at": 1767427200000,
-         "availability": {
-          "connectivity": {
-           "state": "connected"
-          },
-          "since": 1767427200000
-         }
-        }
-       ],
-       "shells": [
-        {
-         "name": "devbox",
-         "workspace_id": "01JAW000000000000000000015",
-         "owner": "agent",
-         "sandbox": "workspace",
-         "cwd": "/home/alice/src/bench/sweep-8k",
-         "state": {
-          "state": "idle"
-         },
-         "reset_pending": false,
-         "foreground": null
-        }
-       ],
        "created_at": 1767427200000,
        "updated_at": 1767600000000,
        "closed_at": null,
@@ -8586,8 +6359,6 @@
        "notices": [],
        "todo": null,
        "live_work": {
-        "host_calls": 0,
-        "jobs": 0,
         "children": 0,
         "asks": 0
        },
@@ -8634,15 +6405,7 @@
         }
        ],
        "agent_live": true,
-       "sandbox": {
-        "level": "strict",
-        "default_level": "strict",
-        "explicit": false,
-        "looser_than_default": false,
-        "grants": []
-       },
-       "resumable": true,
-       "profile_id": "01JAF000000000000000000001"
+       "resumable": true
       }
      }
     ]

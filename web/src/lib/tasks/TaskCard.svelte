@@ -1,7 +1,6 @@
 <script lang="ts">
-  // A task card: project badge, priority, title, checklist count, linked sessions (status icons;
-  // the border marks one that needs you or failed), an unreachable-machine count and a suggested
-  // column move (never applied automatically). Cards drag between columns; a session row dropped
+  // A task card: priority, title, checklist count, linked sessions (status icons; the border
+  // marks one that needs you or failed) and a suggested column move (never applied automatically). Cards drag between columns; a session row dropped
   // on a card links the session.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
@@ -9,12 +8,11 @@
   import { columnLabel, rollup, suggestMove } from '../model/tasks';
   import type { Task } from '../protocol';
   import StatusIcon from '../ui/StatusIcon.svelte';
-  import ProjectBadge from './ProjectBadge.svelte';
 
   let { t, onmove }: { t: Task; onmove: (status: Task['status']) => void } = $props();
   const app = useApp();
-  const r = $derived(rollup(app.ctx, t));
-  const suggestion = $derived(suggestMove(app.ctx, t));
+  const r = $derived(rollup(app.sessions, t));
+  const suggestion = $derived(suggestMove(app.sessions, t));
   const done = $derived(t.checklist.filter((c) => c.done).length);
   const shown = $derived(r.sessions.filter((s) => !s || s.state !== 'closed'));
   let dismissed = $state<string | null>(null);
@@ -63,7 +61,7 @@
   onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.openTask(t.id); }}
 >
   <div class="top">
-    <ProjectBadge {t} /><span class="prio {t.priority}">{t.priority.toUpperCase()}</span><b>{t.title}</b>
+    <span class="prio {t.priority}">{t.priority.toUpperCase()}</span><b>{t.title}</b>
     {#if t.checklist.length}<span class="check" class:all={done === t.checklist.length} title="Checklist">{done}/{t.checklist.length}</span>{/if}
   </div>
   {#if shown.length}
@@ -72,14 +70,13 @@
         {#if s}
           <button class="s" class:unread={s.unread} title={displayName(s)} onclick={() => app.open(s)}><StatusIcon kind={statusKind(s)} /><span class="sn">{displayName(s)}</span>{#if s.todo}<span class="todo">{s.todo.done}/{s.todo.total}</span>{/if}</button>
         {:else}
-          <span class="s missing" title="Deleted, or its machine was removed"><span class="q">?</span><span class="sn">missing session</span></span>
+          <span class="s missing" title="Deleted"><span class="q">?</span><span class="sn">missing session</span></span>
         {/if}
       {/each}
       {#if shown.length > 4}<div class="more">+{shown.length - 4} more</div>{/if}
     </div>
   {/if}
   <div class="foot">
-    {#if r.unreachable}<span class="rp" title="a machine is unreachable"><StatusIcon kind="offline" />{r.unreachable}</span>{/if}
     {#if !t.links.length && t.status !== 'done'}<button class="btn xs ghost start" title="Start a session for this task" onclick={() => app.startTask(t)}>▶ start</button>{/if}
   </div>
   {#if suggestion && dismissed !== suggestion.to}
@@ -114,7 +111,6 @@
   .todo { font-size: 10.5px; color: var(--muted); }
   .more { font-size: 11px; color: var(--muted); padding-left: 28px; }
   .foot { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
-  .rp { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: var(--bg3); }
   .start { margin-left: auto; }
   .sug { font-size: 11.5px; background: color-mix(in srgb, var(--info) 10%, var(--bg3)); padding: 4px 6px; border-radius: 6px; display: flex; gap: 4px; align-items: center; }
 </style>

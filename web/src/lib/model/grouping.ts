@@ -1,38 +1,33 @@
-// Group by Task (default), Machine (a session is listed under every machine it touches), State
-// or None.
-import type { FeedSession, Machine, Task } from '../protocol';
-import { linksSession, taskIn, type Ctx, type Scope } from './projects';
+// Group by Task (default), State or None.
+import type { SessionSummary, Task } from '../protocol';
 import { attentionOf } from './status';
-import { touches, unavailable } from './workspaces';
+import { linksSession } from './tasks';
 
-export type GroupBy = 'task' | 'machine' | 'state' | 'none';
-export const GROUPS: [GroupBy, string][] = [['task', 'Task'], ['machine', 'Machine'], ['state', 'State'], ['none', 'None']];
+export type GroupBy = 'task' | 'state' | 'none';
+export const GROUPS: [GroupBy, string][] = [['task', 'Task'], ['state', 'State'], ['none', 'None']];
 
 export interface Group {
   key: string;
   /** null for the single group of Group by None. */
   label: string | null;
-  items: FeedSession[];
+  items: SessionSummary[];
   task?: Task;
-  /** A machine group: "new session here" starts on it while it is connected. */
-  machine?: Machine;
 }
 
 /** Task groups show these columns, in this order. */
 const TASK_ORDER: Partial<Record<Task['status'], number>> = { doing: 0, review: 1, todo: 2 };
 
-export function groupSessions(ctx: Ctx, scope: Scope, list: FeedSession[], by: GroupBy, filtering: boolean): Group[] {
+export function groupSessions(tasks: readonly Task[], list: SessionSummary[], by: GroupBy, filtering: boolean): Group[] {
   switch (by) {
-    case 'task': return byTask(ctx, scope, list, filtering);
-    case 'machine': return byMachine(ctx, list);
+    case 'task': return byTask(tasks, list, filtering);
     case 'state': return byState(list);
     default: return [{ key: 'all', label: null, items: list }];
   }
 }
 
-function byTask(ctx: Ctx, scope: Scope, list: FeedSession[], filtering: boolean): Group[] {
-  const tasks = ctx.tasks
-    .filter((t) => taskIn(t, scope) && TASK_ORDER[t.status] !== undefined)
+function byTask(all: readonly Task[], list: SessionSummary[], filtering: boolean): Group[] {
+  const tasks = all
+    .filter((t) => TASK_ORDER[t.status] !== undefined)
     .sort((a, b) => (TASK_ORDER[a.status] ?? 0) - (TASK_ORDER[b.status] ?? 0) || a.order - b.order);
   const out: Group[] = [];
   for (const t of tasks) {
@@ -45,14 +40,8 @@ function byTask(ctx: Ctx, scope: Scope, list: FeedSession[], filtering: boolean)
   return out;
 }
 
-function byMachine(ctx: Ctx, list: FeedSession[]): Group[] {
-  return ctx.machineList
-    .map((m) => ({ key: 'm:' + m.id, label: m.name, machine: m, items: list.filter((s) => touches(s, m.id)) }))
-    .filter((g) => g.items.length);
-}
-
-function byState(list: FeedSession[]): Group[] {
-  const buckets: [string, string, (s: FeedSession) => boolean][] = [
+function byState(list: SessionSummary[]): Group[] {
+  const buckets: [string, string, (s: SessionSummary) => boolean][] = [
     ['approval', 'Needs a decision', (s) => attentionOf(s) === 'approval'],
     ['problem', 'Failed or stopped', (s) => attentionOf(s) === 'problem'],
     ['notice', 'Agent notices', (s) => attentionOf(s) === 'notice'],
@@ -61,11 +50,7 @@ function byState(list: FeedSession[]): Group[] {
     ['working', 'Working', (s) => !attentionOf(s) && (s.state === 'working' || s.state === 'starting')],
     ['idle', 'Idle', (s) => !attentionOf(s) && s.state !== 'working' && s.state !== 'starting'],
   ];
-  const groups = buckets
+  return buckets
     .map(([key, label, test]) => ({ key: 's:' + key, label, items: list.filter(test) }))
     .filter((g) => g.items.length);
-  // Sessions waiting on an unreachable machine are listed again, together.
-  const away = list.filter((s) => s.state !== 'closed' && unavailable(s).length);
-  if (away.length) groups.push({ key: 's:unreachable', label: 'Machine unreachable', items: away });
-  return groups;
 }

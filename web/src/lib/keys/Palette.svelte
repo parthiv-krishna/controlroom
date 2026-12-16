@@ -1,19 +1,12 @@
 <script lang="ts">
   // The command palette (⌘K / Ctrl-Shift-K, or `:` for ex commands): sessions and commands.
-  // Ex commands: :approve, :new, :goto <session>, :task, :profile <name>, :settings [tab], :help.
-  // Sessions of every profile are listed (with several, the hint starts with the profile's name);
-  // opening one enters its profile.
+  // Ex commands: :approve, :new, :goto <session>, :task, :settings [tab], :help.
   import { newOpId, useApp } from '../app/app.svelte';
   import { settingsTab } from '../app/view.svelte';
   import { displayName } from '../model/filters';
-  import { profileNamed } from '../model/profiles';
-  import { machinesOf } from '../model/workspaces';
-  import type { FeedSession } from '../protocol';
   import { autofocus } from '../ui/actions';
 
   const app = useApp();
-  /** The session's machines, by name. */
-  const machineNames = (s: FeedSession) => machinesOf(s).map((id) => app.client.feed.machines.get(id)?.name ?? '?').join(', ');
   const view = app.view;
   let q = $state('');
   let sel = $state(0);
@@ -37,8 +30,7 @@
     what: string;
     run: (arg: string) => void;
   }
-  // :profile exists only with several profiles.
-  const EX: Ex[] = $derived([
+  const EX: Ex[] = [
     { cmd: 'approve', what: 'Approve the oldest request', run: () => void approve() },
     { cmd: 'new', what: 'New session', run: () => app.newSession() },
     { cmd: 'task', what: 'New task', run: () => app.newTask() },
@@ -47,32 +39,18 @@
       args: '<session>',
       what: 'Go to a session',
       run: (a) => {
-        const s = app.all.sessions.find((x) => displayName(x).toLowerCase().includes(a.toLowerCase()));
+        const s = app.sessions.find((x) => displayName(x).toLowerCase().includes(a.toLowerCase()));
         if (s) app.open(s);
         else app.toasts.show(`No session matches “${a}”`, 'error');
       },
     },
-    ...(app.multi
-      ? [
-          {
-            cmd: 'profile',
-            args: '<name>',
-            what: 'Switch profile',
-            run: (a: string) => {
-              const p = profileNamed(app.profiles, a);
-              if (p) app.openProject(null, p.id);
-              else app.toasts.show(`No profile matches “${a}”`, 'error');
-            },
-          },
-        ]
-      : []),
-    { cmd: 'settings', args: '[tab]', what: 'Open settings', run: (a) => app.openSettings(settingsTab(a || 'machines')) },
+    { cmd: 'settings', args: '[tab]', what: 'Open settings', run: (a) => app.openSettings(settingsTab(a || 'models')) },
     { cmd: 'help', what: 'Keyboard help', run: () => (view.help = true) },
-  ]);
+  ];
 
   async function approve() {
     const cur = app.current;
-    const all = [...(cur ? [cur] : []), ...app.ctx.sessions];
+    const all = [...(cur ? [cur] : []), ...app.sessions];
     for (const s of all) {
       const r = s.requests.find((x) => x.blocking && x.state === 'pending' && x.options.some((o) => o.style === 'allow'));
       const opt = r?.options.find((o) => o.style === 'allow');
@@ -93,13 +71,10 @@
       return EX.filter((e) => e.cmd.startsWith(c.toLowerCase())).map((e) => ({ kind: 'command', label: `:${e.cmd}${e.args ? ' ' + e.args : ''}`, hints: [e.what], run: () => e.run(arg) }));
     }
     const t = q.trim().toLowerCase();
-    const sessions: Item[] = app.all.sessions
+    const sessions: Item[] = app.sessions
       .filter((s) => s.state !== 'closed' && (!t || displayName(s).toLowerCase().includes(t)))
       .slice(0, t ? 8 : 6)
-      .map((s) => {
-        const profile = app.shownProfile(s.profile_id)?.name;
-        return { kind: 'session', label: displayName(s), hints: [...(profile ? [profile] : []), machineNames(s), s.state.replace(/_/g, ' ')], run: () => app.open(s) };
-      });
+      .map((s) => ({ kind: 'session', label: displayName(s), hints: [s.state.replace(/_/g, ' ')], run: () => app.open(s) }));
     const commands: Item[] = EX.filter((e) => !t || e.cmd.includes(t) || e.what.toLowerCase().includes(t)).map((e) => ({ kind: 'command', label: e.what, hints: [`:${e.cmd}`], run: () => e.run('') }));
     return [...sessions, ...commands];
   });

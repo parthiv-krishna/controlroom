@@ -1,22 +1,18 @@
 <script lang="ts">
-  // The task detail: title, status, priority, projects, notes, checklist, linked sessions (with
+  // The task detail: title, status, priority, notes, checklist, linked sessions (with
   // their pending requests, answerable inline), start a session, link an existing one, delete.
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
   import { statusKind } from '../model/status';
-  import { primaryWorkspace, wsLabel } from '../model/workspaces';
   import { PRIORITIES, TASK_COLUMNS, columnTasks, orderFor, rollup } from '../model/tasks';
   import type { Priority, Task, TaskStatus } from '../protocol';
   import RequestCard from '../session/RequestCard.svelte';
   import Dropdown from '../ui/Dropdown.svelte';
   import StatusIcon from '../ui/StatusIcon.svelte';
-  import TagInput, { type Suggestion } from '../ui/TagInput.svelte';
 
   let { t, onclose }: { t: Task; onclose: () => void } = $props();
   const app = useApp();
-  // The task's profile's data (the current one, unless opened from elsewhere).
-  const scoped = $derived(app.ctxOf(t.profile_id));
-  const r = $derived(rollup(scoped, t));
+  const r = $derived(rollup(app.sessions, t));
   const online = $derived(app.client.online);
 
   let title = $state('');
@@ -30,15 +26,8 @@
     notes = t.notes;
   });
 
-  const update = (fields: { title?: string; priority?: Priority; project_ids?: string[]; notes?: string }) => app.client.call('tasks.update', { task_id: t.id, ...fields });
-  const moveTo = (status: TaskStatus) => app.client.call('tasks.move', { task_id: t.id, status, order: orderFor(columnTasks(scoped.tasks, status), t.id, null) });
-
-  // Projects: read from the task, written straight to the server (replaces the set).
-  const projectSuggest = (q: string, chosen: string[]): Suggestion[] =>
-    scoped.projects.filter((p) => !chosen.includes(p.id) && p.name.toLowerCase().includes(q.trim().toLowerCase())).map((p) => ({ value: p.id, label: p.name }));
-  function setProjects(ids: string[]) {
-    if (ids.join() !== t.project_ids.join()) void update({ project_ids: ids });
-  }
+  const update = (fields: { title?: string; priority?: Priority; notes?: string }) => app.client.call('tasks.update', { task_id: t.id, ...fields });
+  const moveTo = (status: TaskStatus) => app.client.call('tasks.move', { task_id: t.id, status, order: orderFor(columnTasks(app.tasks, status), t.id, null) });
 
   function addItem(e: KeyboardEvent) {
     if (e.key !== 'Enter' || !item.trim()) return;
@@ -48,18 +37,13 @@
     item = '';
   }
   const linkable = $derived(
-    scoped.sessions.filter((s) => s.state !== 'closed' && !t.links.includes(s.id)),
+    app.sessions.filter((s) => s.state !== 'closed' && !t.links.includes(s.id)),
   );
   async function remove() {
     if (!(await app.dialogs.confirm({ title: 'Delete task?', body: 'Linked sessions are kept.', ok: 'Delete', danger: true }))) return;
     if (await app.client.call('tasks.delete', { task_id: t.id })) onclose();
   }
 </script>
-
-{#snippet projectChip(id: string)}
-  {@const p = app.client.feed.projects.get(id)}
-  <span class="pdot" style:background={p?.color ?? 'var(--muted)'}></span>{p?.name ?? 'missing project'}
-{/snippet}
 
 <div class="td" aria-label="Task details" data-pane="task">
   <div class="th">
@@ -69,7 +53,6 @@
   <div class="meta">
     <Dropdown small label="Status" value={t.status} disabled={!online} options={TASK_COLUMNS.map((c) => ({ value: c.id, label: `${c.icon} ${c.label}` }))} onchange={(v) => moveTo(v as TaskStatus)} />
     <Dropdown small label="Priority" value={t.priority} disabled={!online} options={PRIORITIES.map((p) => ({ value: p, label: p.toUpperCase() }))} onchange={(v) => update({ priority: v as Priority })} />
-    <div class="projects"><TagInput label="Projects" bind:values={() => t.project_ids, setProjects} suggest={projectSuggest} chip={projectChip} placeholder="+ project" empty="No more projects" /></div>
   </div>
   <textarea data-doc rows="3" placeholder="Notes…" aria-label="Notes" bind:value={notes} onblur={() => notes !== t.notes && update({ notes })}></textarea>
   <div class="sec-h">Checklist</div>
@@ -87,12 +70,11 @@
     {#each r.sessions as s, i (s ? s.id : `missing-${i}`)}
       {@const link = t.links[i]}
       {#if s}
-        {@const w = primaryWorkspace(s)}
         <div class="s" class:on={!!app.view.current && app.view.current.id === s.id} class:unread={s.unread} role="button" tabindex="0" onclick={(e) => { if (!(e.target as HTMLElement).closest('button, input, textarea')) app.open(s); }} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(s); }}>
           <StatusIcon kind={statusKind(s)} />
           <div class="sm">
             <div class="sn">{displayName(s)}{#if s.todo} <span class="muted small">{s.todo.done}/{s.todo.total}</span>{/if}</div>
-            <div class="sp-l">{w ? wsLabel(w, app.client.feed.machines) : ''}{#if s.workspaces.length > 1} +{s.workspaces.length - 1}{/if}{#if s.preview} · {s.preview}{/if}</div>
+            {#if s.preview}<div class="sp-l">{s.preview}</div>{/if}
             {#each s.requests.filter((x) => x.state === 'pending') as req (req.id)}<RequestCard {req} {s} compact />{/each}
           </div>
           <button class="unlink" aria-label="Unlink {displayName(s)}" title="Unlink from this task" disabled={!online} onclick={() => app.client.call('tasks.unlink', { task_id: t.id, session_id: link })}>✕</button>
@@ -109,7 +91,7 @@
   </div>
   <div class="acts">
     <button class="btn sm primary" onclick={() => app.startTask(t)}>▶ Start session</button>
-    <Dropdown value="" placeholder="+ Link session…" label="Link existing session" disabled={!online} options={linkable.map((s) => ({ value: s.id, label: displayName(s), hint: app.client.feed.machines.get(primaryWorkspace(s)?.machine_id ?? '')?.name }))} onchange={(v) => void app.client.call('tasks.link', { task_id: t.id, session_id: v })} />
+    <Dropdown value="" placeholder="+ Link session…" label="Link existing session" disabled={!online} options={linkable.map((s) => ({ value: s.id, label: displayName(s) }))} onchange={(v) => void app.client.call('tasks.link', { task_id: t.id, session_id: v })} />
     <button class="btn sm ghost bad-t" disabled={!online} onclick={remove}>Delete task</button>
   </div>
 </div>
@@ -121,8 +103,6 @@
   .title { font-size: 18px; font-weight: 700; border-color: transparent; background: transparent; padding: 4px 6px; }
   .title:hover { border-color: var(--line); }
   .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .projects { flex: 1; min-width: 180px; }
-  .pdot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
   .check { display: flex; flex-direction: column; gap: 3px; }
   .ck { display: flex; align-items: center; gap: 6px; }
   .ck label { flex: 1; display: flex; gap: 8px; align-items: center; font-size: 13.5px; cursor: pointer; }

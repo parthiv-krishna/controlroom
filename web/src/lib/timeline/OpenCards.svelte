@@ -5,11 +5,11 @@
   import { openNotices, openRequests } from '../session/requests';
   import NoticeLine from '../session/NoticeLine.svelte';
   import RequestCard from '../session/RequestCard.svelte';
-  import type { FeedSession } from '../protocol';
+  import type { SessionSummary } from '../protocol';
   import type { Timeline } from '../state/timeline.svelte';
   import { useTimeline } from './context';
 
-  let { s, timeline }: { s: FeedSession; timeline: Timeline } = $props();
+  let { s, timeline }: { s: SessionSummary; timeline: Timeline } = $props();
   const ctx = useTimeline();
   const requests = $derived(openRequests(s, timeline.requests).filter((r) => !timeline.requests.has(r.id)));
   const notices = $derived(openNotices(s, timeline.notices).filter((n) => !timeline.notices.has(n.item_id)));

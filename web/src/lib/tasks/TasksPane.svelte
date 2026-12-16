@@ -1,14 +1,13 @@
 <script lang="ts">
-  // The tasks board with its filter and, when a task is open, the detail pane beside it. A scope
-  // without tasks is one line instead of empty columns.
+  // The tasks board with its filter and, when a task is open, the detail pane beside it. No tasks
+  // is one line instead of empty columns.
   import { useApp } from '../app/app.svelte';
-  import { hasTasks } from '../model/projects';
   import Board from './Board.svelte';
   import TaskDetail from './TaskDetail.svelte';
 
   const app = useApp();
   const open = $derived(app.view.openTask ? app.client.feed.tasks.get(app.view.openTask) : undefined);
-  const empty = $derived(!open && !hasTasks(app.ctx, app.scope));
+  const empty = $derived(!open && !app.tasks.length);
 </script>
 
 {#if empty}

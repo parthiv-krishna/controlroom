@@ -4,7 +4,7 @@ import { choose, login } from './helpers';
 // Web Push on a device. Headless Chromium has no push service offline and denies notifications,
 // so both are faked: notifications are granted, and `subscribe` returns a subscription (with a
 // real P-256 key) at the VM's mock push service, push.example.com. Pushes go out without a delay
-// from now on. The device then goes away; approvals.spec.ts checks that a new approval is held
+// from now on. The device then goes away; notices.spec.ts checks that an agent's warning is held
 // while a tab is in use and pushed to it once both tabs are hidden, and the test script checks
 // what reached the mock push service.
 test('push is enabled on a device', async ({ browser }) => {

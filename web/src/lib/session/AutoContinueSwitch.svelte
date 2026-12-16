@@ -4,10 +4,10 @@
   // track keeps a warning tint); turning it on resumes with a fresh budget, off disables it.
   import { useApp } from '../app/app.svelte';
   import { acSwitch } from '../model/autocontinue';
-  import type { AutoContinueInfo, FeedSession } from '../protocol';
+  import type { AutoContinueInfo, SessionSummary } from '../protocol';
   import { setAutoContinue } from './actions';
 
-  let { s, ac }: { s: FeedSession; ac: AutoContinueInfo } = $props();
+  let { s, ac }: { s: SessionSummary; ac: AutoContinueInfo } = $props();
   const app = useApp();
   const sw = $derived(acSwitch(ac));
   const whyId = $derived(`ac-why-${s.id}`);

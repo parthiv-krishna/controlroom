@@ -37,7 +37,7 @@ for (const v of VIEWPORTS) {
       // Nowhere as text: not on the attention line, its list, or the opened todo panel.
       await expect(page.getByText(/Auto-continue paused|Resume auto-continue/)).toHaveCount(0);
       await page.locator('[data-attention] .lead').click();
-      await expect(page.getByRole('dialog', { name: 'Needs attention' }).locator('[data-attention-item]')).toHaveCount(7);
+      await expect(page.getByRole('dialog', { name: 'Needs attention' }).locator('[data-attention-item]')).toHaveCount(6);
       await expect(page.getByText(/Auto-continue/)).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Resume auto-continue/ })).toHaveCount(0);
       await page.keyboard.press('Escape');

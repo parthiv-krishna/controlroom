@@ -4,11 +4,7 @@ import type { UiMethod } from '../protocol';
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 const SLOW: Partial<Record<UiMethod, number>> = {
-  'machines.add': 60_000,
-  'machines.add_confirm': 300_000,
-  'machines.upgrade': 300_000,
   'doctor.report': 120_000,
-  'fs.list': 60_000,
   // A sign-in's long poll answers within 20 s; a test or sign-in may wait for pi or the provider.
   'models.login_wait': 40_000,
   'models.login_start': 120_000,

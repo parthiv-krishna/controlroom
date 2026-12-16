@@ -1,13 +1,20 @@
 <script lang="ts">
   // Settings › General: theme, the account, the server's session settings (idle stop, retention:
-  // global, the agent daemon's), keyboard (pane navigation, vim keys, the shortcuts).
+  // global, the agent daemon's), the agent daemon's doctor report, keyboard (pane navigation, vim
+  // keys, the shortcuts).
   import { useApp } from '../app/app.svelte';
   import type { Theme } from '../app/prefs.svelte';
   import { SHORTCUTS } from '../keys/shortcuts';
+  import type { DoctorReport } from '../protocol';
+  import DoctorView from './DoctorView.svelte';
   import ServerSessions from './ServerSessions.svelte';
 
   const app = useApp();
   const THEMES: [Theme, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']];
+  let doctor = $state<DoctorReport | null>(null);
+  $effect(() => {
+    if (app.client.online) void app.client.call('doctor.report', {}).then((r) => (doctor = r ?? null));
+  });
 </script>
 
 <div class="row">
@@ -25,6 +32,8 @@
 {/if}
 <div class="sec-h">Sessions</div>
 <ServerSessions />
+<div class="sec-h">Agents</div>
+{#if doctor}<DoctorView {doctor} />{:else}<div class="small muted">Checking…</div>{/if}
 <div class="sec-h">Keyboard</div>
 <label class="check"><input type="checkbox" bind:checked={app.prefs.keyboard.navigator} /> <span><b>Pane navigation</b>{' '}<span class="muted">Ctrl-h/j/k/l</span></span></label>
 <label class="check"><input type="checkbox" bind:checked={app.prefs.keyboard.listVim} /> <span><b>Vim keys in lists</b></span></label>

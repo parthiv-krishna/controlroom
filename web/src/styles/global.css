@@ -118,13 +118,6 @@ input[type='file']::file-selector-button { font: inherit; color: var(--fg); back
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--muted); }
-.dot.connected { background: var(--ok); }
-.dot.unreachable { background: var(--bad); }
-.dot.incompatible { background: var(--warn); }
-.dot.connecting { background: var(--info); animation: pulse 1s infinite; }
-.dot.action_required { background: var(--accent); }
-@keyframes pulse { 50% { opacity: 0.3; } }
 
 .prio { font: 700 10px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--bg3); color: var(--muted); flex: none; }
 .prio.p0 { background: var(--bad); color: #fff; }

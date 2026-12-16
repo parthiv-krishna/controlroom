@@ -10,14 +10,14 @@
   import { useApp } from '../app/app.svelte';
   import { freshDividers } from '../model/fresh';
   import { HeightIndex, visibleRange } from '../model/heights';
-  import type { FeedSession, TimelineItem } from '../protocol';
+  import type { SessionSummary, TimelineItem } from '../protocol';
   import { Timeline } from '../state/timeline.svelte';
   import { provideTimeline } from './context';
   import ItemView from './ItemView.svelte';
   import OpenCards from './OpenCards.svelte';
   import RawView from './RawView.svelte';
 
-  let { s }: { s: FeedSession } = $props();
+  let { s }: { s: SessionSummary } = $props();
   const app = useApp();
   const key = $derived(s.id);
   const feed = $derived(app.client.sessions.get(s.id));

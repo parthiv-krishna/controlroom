@@ -2,7 +2,6 @@
   // Five columns with drag and drop: dropping a card before another card (or at the column's end)
   // sends tasks.move with a fractional order, so only the moved task changes.
   import { useApp } from '../app/app.svelte';
-  import { taskIn } from '../model/projects';
   import { TASK_COLUMNS, columnTasks, orderFor } from '../model/tasks';
   import type { Task, TaskStatus } from '../protocol';
   import TaskCard from './TaskCard.svelte';
@@ -12,11 +11,11 @@
 
   const tasks = $derived.by(() => {
     const q = app.view.boardQ.trim().toLowerCase();
-    return app.ctx.tasks.filter((t) => taskIn(t, app.scope) && (!q || t.title.toLowerCase().includes(q)));
+    return app.tasks.filter((t) => !q || t.title.toLowerCase().includes(q));
   });
 
   function move(t: Task, status: TaskStatus, before: string | null = null) {
-    const order = orderFor(columnTasks(app.ctx.tasks, status), t.id, before);
+    const order = orderFor(columnTasks(app.tasks, status), t.id, before);
     void app.client.call('tasks.move', { task_id: t.id, status, order });
   }
   function drop(e: DragEvent, status: TaskStatus) {

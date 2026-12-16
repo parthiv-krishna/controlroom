@@ -5,10 +5,10 @@
   import { onDestroy, untrack } from 'svelte';
   import { useApp } from '../app/app.svelte';
   import type { RawFocus } from '../app/view.svelte';
-  import type { FeedSession, RawFrame, RawStream } from '../protocol';
+  import type { SessionSummary, RawFrame, RawStream } from '../protocol';
   import type { SessionFeed } from '../state/session-feeds.svelte';
 
-  let { s, feed, focus }: { s: FeedSession; feed: SessionFeed; focus: RawFocus } = $props();
+  let { s, feed, focus }: { s: SessionSummary; feed: SessionFeed; focus: RawFocus } = $props();
   const app = useApp();
   const key = $derived(s.id);
   const raw = $derived(feed.timeline.raw);

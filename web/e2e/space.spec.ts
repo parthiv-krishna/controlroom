@@ -4,8 +4,8 @@ import { BUSY_ID } from '../src/lib/api/fixture-busy';
 import { calls, emitState, shownCount } from './helpers';
 
 // The space budget of a session (the busy-session scenario, `?busy`: three open requests, two
-// pinned warnings, a workspace on gpubox that a tool call waits for, a credential problem, a done
-// todo list with auto-continue paused, a schedule, a long reply): the transcript is prime space,
+// pinned warnings, a credential problem, a done todo list with auto-continue paused, a schedule, a
+// long reply): the transcript is prime space,
 // above it only the header and one attention line, and each fact shows once (the paused
 // auto-continue is the switch in the panel bar, not an attention item).
 const VIEWPORTS = [
@@ -48,37 +48,32 @@ for (const v of VIEWPORTS) {
 
     test('each fact shows once', async ({ page }) => {
       await openBusy(page);
-      // gpubox is away and a tool call waits for it: one item of the attention line (folded),
-      // a dot on the workspaces chip.
-      expect(await shownCount(page, 'gpubox')).toBeLessThanOrEqual(2);
-      expect(await shownCount(page, 'Backups on devbox failed once tonight')).toBeLessThanOrEqual(1);
+      expect(await shownCount(page, 'The integration suite failed once tonight')).toBeLessThanOrEqual(1);
       expect(await shownCount(page, 'The certificate for example.com expires')).toBeLessThanOrEqual(1);
       // Scrolled to the notices: each shows once, in the transcript.
       await timeline(page).locator('[data-notice="busy-notice-1"]').scrollIntoViewIfNeeded();
-      expect(await shownCount(page, 'Backups on devbox failed once tonight')).toBe(1);
+      expect(await shownCount(page, 'The integration suite failed once tonight')).toBe(1);
       expect(await shownCount(page, 'The certificate for example.com expires')).toBe(1);
-      expect(await shownCount(page, 'gpubox')).toBeLessThanOrEqual(2);
     });
 
     test('one attention line counts everything; expanded, each item acts', async ({ page }) => {
       await openBusy(page);
       await expect(line(page)).toHaveCount(1);
-      await expect(line(page).locator('.what')).toHaveText('Run systemctl restart backup.service?');
-      await expect(line(page).locator('.more')).toHaveText('+6');
+      await expect(line(page).locator('.what')).toHaveText('Run the database migration?');
+      await expect(line(page).locator('.more')).toHaveText('+5');
       expect((await line(page).boundingBox())!.height).toBeLessThanOrEqual(40);
       await line(page).locator('.lead').click();
       const items = page.getByRole('dialog', { name: 'Needs attention' }).locator('[data-attention-item]');
-      await expect(items).toHaveCount(7);
+      await expect(items).toHaveCount(6);
       expect(await items.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.attentionItem))).toEqual([
-        'request', 'request', 'request', 'credential', 'machine', 'notice', 'notice',
+        'request', 'request', 'credential', 'request', 'notice', 'notice',
       ]);
       for (const item of await items.all()) {
         await item.scrollIntoViewIfNeeded();
         await expect(item.getByRole('button').first()).toBeEnabled();
       }
-      await items.filter({ hasText: 'gpubox unreachable' }).getByRole('button', { name: 'Retry connecting to gpubox' }).click();
-      await items.filter({ hasText: 'Backups on devbox' }).getByRole('button', { name: 'Dismiss warning notice' }).click();
-      await expect.poll(async () => (await calls(page)).map((c) => c.method)).toEqual(expect.arrayContaining(['machines.reconnect', 'notice.dismiss']));
+      await items.filter({ hasText: 'The integration suite failed' }).getByRole('button', { name: 'Dismiss warning notice' }).click();
+      await expect.poll(async () => (await calls(page)).map((c) => c.method)).toEqual(expect.arrayContaining(['notice.dismiss']));
       // A request item points to its card in the transcript, where it is answered.
       await items.first().getByRole('button', { name: /^Show the request/ }).click();
       const card = timeline(page).locator('[data-request="busy-approval"]');
@@ -94,16 +89,14 @@ test('busy session with the notifications and tasks panes pinned: each fact once
   await page.addInitScript(() => localStorage.setItem('cr-prefs', JSON.stringify({ topPin: true, notesPin: true })));
   await openBusy(page);
   const panel = page.getByRole('complementary', { name: 'Notifications' });
-  // The open session's entries say only how many requests, or a notice's level; gpubox shows once there.
-  await expect(panel.locator('.card.k-blocking').filter({ hasText: 'nightly fleet check' }).locator('.tx')).toHaveText('3 requests');
-  expect(await shownCount(page, 'Run systemctl restart backup.service?')).toBe(1);
-  const notices = panel.locator('.card').filter({ hasText: 'nightly fleet check' }).locator('[data-notice]');
+  // The open session's entries say only how many requests, or a notice's level.
+  await expect(panel.locator('.card.k-blocking').filter({ hasText: 'nightly release check' }).locator('.tx')).toHaveText('2 requests');
+  expect(await shownCount(page, 'Run the database migration?')).toBe(1);
+  const notices = panel.locator('.card').filter({ hasText: 'nightly release check' }).locator('[data-notice]');
   await expect(notices).toHaveCount(2);
   await expect(notices).toHaveText([/Agent warning/, /Agent warning/]);
-  await expect(panel.locator('[data-blocked-machine="gpubox"]')).toBeVisible();
   await timeline(page).locator('[data-notice="busy-notice-2"]').scrollIntoViewIfNeeded();
   expect(await shownCount(page, 'The certificate for example.com expires')).toBe(1);
-  expect(await shownCount(page, 'gpubox')).toBeLessThanOrEqual(2);
 });
 
 test('a pinned tasks board without tasks is one line', async ({ page }) => {

@@ -2,7 +2,7 @@
   // One dot for the worst state, with its count: red = failed or stopped, yellow = needs you or an
   // open agent notice (a hollow ring when only non-blocking questions), green = finished and
   // unread; nothing when all is quiet. The tooltip lists every count.
-  import type { Health } from '../model/projects';
+  import type { Health } from '../model/health';
 
   let { h, row = false }: { h: Health; row?: boolean } = $props();
   const worst = $derived.by((): { tone: string; n: number } | null => {

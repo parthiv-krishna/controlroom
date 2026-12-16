@@ -1,11 +1,9 @@
-// Presentation of server-owned state: one icon language for sessions and machines (spec §13).
-// Nothing here computes session state or attention; it only maps the summary's fields to icons
-// and labels. Sessions never go stale: an unreachable machine only makes its workspaces
-// unavailable, which the tooltip names.
-import type { Attention, FeedSession, Machine, MachineId, SessionState } from '../protocol';
+// Presentation of server-owned state: one icon language for sessions (spec §13). Nothing here
+// computes session state or attention; it only maps the summary's fields to icons and labels.
+import type { Attention, SessionSummary, SessionState } from '../protocol';
 
-/** A session's or machine's icon (`notice`: an open agent warning or error). */
-export type StatusKind = 'working' | 'attention' | 'asking' | 'notice' | 'complete' | 'done' | 'stopped' | 'idle' | 'offline' | 'archived';
+/** A session's icon (`notice`: an open agent warning or error). */
+export type StatusKind = 'working' | 'attention' | 'asking' | 'notice' | 'complete' | 'done' | 'stopped' | 'idle' | 'archived';
 
 /** The session's attention as the UI counts it: none while closed. */
 export function attentionOf(s: { state: SessionState; attention: Attention | null }): Exclude<Attention, 'unknown'> | null {
@@ -19,7 +17,7 @@ export const busy = (s: { state: SessionState }): boolean =>
 
 const STOPPED_OUTCOMES = new Set(['cancelled', 'failed', 'max_tokens', 'refusal']);
 
-export function statusKind(s: FeedSession): StatusKind {
+export function statusKind(s: SessionSummary): StatusKind {
   if (s.state === 'closed') return 'archived';
   switch (s.state) {
     case 'awaiting_permission':
@@ -41,7 +39,7 @@ export function statusKind(s: FeedSession): StatusKind {
   return 'idle';
 }
 
-export function statusLabel(s: FeedSession): string {
+export function statusLabel(s: SessionSummary): string {
   switch (statusKind(s)) {
     case 'archived': return 'Archived';
     case 'attention': return s.state === 'awaiting_input' ? 'Needs answer' : 'Needs approval';
@@ -55,55 +53,6 @@ export function statusLabel(s: FeedSession): string {
     case 'complete': return 'Complete · unread';
     case 'done': return 'Complete';
     default: return s.state === 'dormant' ? 'Asleep' : 'Idle';
-  }
-}
-
-/** The tooltip: the status, plus the machines of workspaces that can't be reached. */
-export function statusTitle(s: FeedSession, machines: ReadonlyMap<MachineId, Machine>): string {
-  const away = s.workspaces
-    .filter((w) => w.availability.connectivity.state !== 'connected')
-    .map((w) => machines.get(w.machine_id))
-    .filter((m): m is Machine => !!m)
-    .map((m) => `${m.name} ${connLabel(m)}`);
-  return [statusLabel(s), ...new Set(away)].join(' · ');
-}
-
-// ---------------------------------------------------------------------------------------- machines
-
-export const isLive = (m: Machine | undefined): boolean => m?.connectivity.state === 'connected';
-
-/** A known daemon being replaced (connecting while installing or starting). */
-export const upgrading = (m: Machine): boolean =>
-  m.connectivity.state === 'connecting' && !!m.version && (m.bootstrap?.step === 'install' || m.bootstrap?.step === 'start');
-
-/** Short labels of the reasons a machine needs the user. */
-const ACTION_LABELS: Partial<Record<string, string>> = {
-  auth_failed: 'key rejected',
-  host_key_changed: 'host key changed',
-  host_key_unconfirmed: 'confirm host key',
-  controller_conflict: 'another server connected',
-};
-
-export function connLabel(m: Machine): string {
-  const c = m.connectivity;
-  switch (c.state) {
-    case 'connected': return 'connected';
-    case 'connecting': return upgrading(m) ? 'upgrading…' : m.bootstrap?.message ?? 'connecting…';
-    case 'unreachable': return 'unreachable';
-    case 'incompatible': return 'outdated';
-    case 'action_required': return ACTION_LABELS[c.reason] ?? 'needs attention';
-    default: return 'unknown';
-  }
-}
-
-/** The machine's icon: the flag only when the user must act. */
-export function connKind(m: Machine): StatusKind {
-  switch (m.connectivity.state) {
-    case 'connected': return 'complete';
-    case 'unreachable': return 'offline';
-    case 'incompatible':
-    case 'action_required': return 'attention';
-    default: return 'working';
   }
 }
 

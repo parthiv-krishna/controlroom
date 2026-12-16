@@ -101,17 +101,17 @@ describe('WebSocketTransport', () => {
     expect(t.auth).toEqual({ status: 'ok' });
     await handshake(t);
     expect(t.state).toBe('open');
-    const call = t.request('fs.list', { machine_id: 'm1', path: '~' });
+    const call = t.request('agents.list', {});
     const sent = JSON.parse(last().sent[1]);
-    expect(sent).toMatchObject({ jsonrpc: '2.0', method: 'fs.list', params: { machine_id: 'm1', path: '~' } });
-    last().answer('fs.list', { result: { agents: [] } });
+    expect(sent).toMatchObject({ jsonrpc: '2.0', method: 'agents.list', params: {} });
+    last().answer('agents.list', { result: { agents: [] } });
     await expect(call).resolves.toEqual({ agents: [] });
   });
 
   it('holds everything but the handshake until hello is answered', async () => {
     const t = make();
     await settle();
-    const early = t.request('keys.list', {});
+    const early = t.request('settings.get', {});
     last().open();
     const ping = t.request('ping', {});
     const hello = t.request('hello', HELLO);
@@ -120,8 +120,8 @@ describe('WebSocketTransport', () => {
     await ping;
     last().answer('hello', { result: {} });
     await hello;
-    expect(last().methods()).toEqual(['ping', 'hello', 'keys.list']);
-    last().answer('keys.list', { result: { keys: [] } });
+    expect(last().methods()).toEqual(['ping', 'hello', 'settings.get']);
+    last().answer('settings.get', { result: { keys: [] } });
     await expect(early).resolves.toEqual({ keys: [] });
   });
 
@@ -134,12 +134,12 @@ describe('WebSocketTransport', () => {
     last().push('state.events', { subscription_id: 's', changes: [] });
     expect(got).toEqual([{ subscription_id: 's', changes: [] }]);
 
-    const a = t.request('keys.list', {});
-    last().answer('keys.list', { error: { code: -32100, message: 'no', data: { kind: 'unauthenticated' } } });
+    const a = t.request('settings.get', {});
+    last().answer('settings.get', { error: { code: -32100, message: 'no', data: { kind: 'unauthenticated' } } });
     await expect(a).rejects.toMatchObject({ code: -32100, data: { kind: 'unauthenticated' } });
 
-    const b = t.request('keys.list', {});
-    last().answer('keys.list', { error: 'garbage' });
+    const b = t.request('settings.get', {});
+    last().answer('settings.get', { error: 'garbage' });
     await expect(b).rejects.toMatchObject({ data: { kind: 'unknown' } });
   });
 
@@ -149,20 +149,20 @@ describe('WebSocketTransport', () => {
     expect(t.auth).toEqual({ status: 'login', login_url: 'http://h/auth/login' });
     expect(FakeSocket.all).toHaveLength(0);
     expect(t.state).toBe('closed');
-    await expect(t.request('keys.list', {})).rejects.toMatchObject({ reason: 'closed' });
+    await expect(t.request('settings.get', {})).rejects.toMatchObject({ reason: 'closed' });
   });
 
   it('a call that never left fails with offline when its timeout ends', async () => {
     const t = make();
     await settle();
-    const quick = t.request('keys.list', {}, { timeoutMs: 50 });
+    const quick = t.request('settings.get', {}, { timeoutMs: 50 });
     const quickFailed = expect(quick).rejects.toMatchObject({ reason: 'offline' });
-    const slow = t.request('fs.list', { machine_id: 'm1', path: '~' }, { timeoutMs: 5_000 });
+    const slow = t.request('agents.list', {}, { timeoutMs: 5_000 });
     await vi.advanceTimersByTimeAsync(60);
     await quickFailed;
     await handshake(t);
-    expect(last().methods()).toEqual(['hello', 'fs.list']);
-    last().answer('fs.list', { result: { agents: [] } });
+    expect(last().methods()).toEqual(['hello', 'agents.list']);
+    last().answer('agents.list', { result: { agents: [] } });
     await expect(slow).resolves.toEqual({ agents: [] });
   });
 
@@ -170,22 +170,22 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const read = t.request('keys.list', {});
+    const read = t.request('settings.get', {});
     const command = t.request('session.mark_unread', { op_id: 'op-1', id: 's1' });
     const other = t.request('tasks.delete', { task_id: 't1' });
     const otherFailed = expect(other).rejects.toMatchObject({ reason: 'lost' });
-    expect(last().methods()).toEqual(['hello', 'keys.list', 'session.mark_unread', 'tasks.delete']);
+    expect(last().methods()).toEqual(['hello', 'settings.get', 'session.mark_unread', 'tasks.delete']);
     await reconnect();
     await otherFailed;
     expect(t.state).toBe('connecting');
     // Calls made meanwhile wait as well.
-    const meanwhile = t.request('fs.list', { machine_id: 'm1', path: '~' });
+    const meanwhile = t.request('agents.list', {});
     await handshake(t);
-    expect(last().methods()).toEqual(['hello', 'keys.list', 'session.mark_unread', 'fs.list']);
+    expect(last().methods()).toEqual(['hello', 'settings.get', 'session.mark_unread', 'agents.list']);
     expect(JSON.parse(last().sent[2]).params.op_id).toBe('op-1');
-    last().answer('keys.list', { result: { keys: [] } });
+    last().answer('settings.get', { result: { keys: [] } });
     last().answer('session.mark_unread', { result: { read_seq: 1, unread: true } });
-    last().answer('fs.list', { result: { agents: [] } });
+    last().answer('agents.list', { result: { agents: [] } });
     await expect(read).resolves.toEqual({ keys: [] });
     await expect(command).resolves.toEqual({ read_seq: 1, unread: true });
     await expect(meanwhile).resolves.toEqual({ agents: [] });
@@ -209,7 +209,7 @@ describe('WebSocketTransport', () => {
     expect(t.state).toBe('closed');
     await expect(t.request('client.focus', { device_id: 'd1', session_id: null, visible: true }, { queue: false })).rejects.toMatchObject({ reason: 'offline' });
     let settled = false;
-    void t.request('keys.list', {}).catch(() => (settled = true));
+    void t.request('settings.get', {}).catch(() => (settled = true));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(settled).toBe(false);
   });
@@ -219,13 +219,13 @@ describe('WebSocketTransport', () => {
     await settle();
     await handshake(t);
     const first = last();
-    const call = t.request('keys.list', {}, { timeoutMs: 100 });
+    const call = t.request('settings.get', {}, { timeoutMs: 100 });
     const timedOut = expect(call).rejects.toMatchObject({ data: { kind: 'timeout' } });
     await vi.advanceTimersByTimeAsync(100);
     await timedOut;
     expect(first.closed).toBe(true);
     expect(t.state).toBe('closed');
-    first.answer('keys.list', { result: {} }); // ignored
+    first.answer('settings.get', { result: {} }); // ignored
     await vi.advanceTimersByTimeAsync(10);
     await settle();
     expect(FakeSocket.all).toHaveLength(2);
@@ -289,7 +289,7 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const call = t.request('keys.list', {});
+    const call = t.request('settings.get', {});
     t.close();
     await expect(call).rejects.toMatchObject({ reason: 'closed' });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -300,17 +300,11 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const call = t.request('keys.list', {}, { timeoutMs: 50 });
-    last().answer('keys.list', { result: { keys: [] } });
+    const call = t.request('settings.get', {}, { timeoutMs: 50 });
+    last().answer('settings.get', { result: { keys: [] } });
     await expect(call).resolves.toEqual({ keys: [] });
     await vi.advanceTimersByTimeAsync(60);
     expect(t.state).toBe('open');
     expect(RpcError.timeout('x').data.kind).toBe('timeout');
-  });
-
-  it('builds file URLs for the reserved resource channel', () => {
-    const t = make();
-    expect(t.resourceUrl('m 1', '~/src/a b.md')).toBe('http://h/api/files/m%201/~/src/a%20b.md');
-    t.close();
   });
 });

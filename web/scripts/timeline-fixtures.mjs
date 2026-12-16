@@ -8,11 +8,9 @@
 // `session.subscribe` sends first); live chapters become scripted `session.events` steps, one per
 // folded record, played after the session is subscribed.
 //
-// Kinds pi never produces (todo, subagent, job, session_message, a withdrawn dialog, a child
-// actor, an unknown kind) are daemon-sourced; they are written by hand below (`synthetic`), as are
-// run triggers and user message origins the runtime fills in (devices, schedules, injections). The recordings ran pi's local tools; the
-// remote tools name files `machine:path`, so a tool's relative `path` gets the session's primary
-// machine (`notes.txt` → `devbox:notes.txt`).
+// Kinds pi never produces (todo, subagent, session_message, a withdrawn dialog, a child actor, an
+// unknown kind) are daemon-sourced; they are written by hand below (`synthetic`), as are run
+// triggers and user message origins the runtime fills in (devices, schedules, injections).
 //
 // Run from web/: node scripts/timeline-fixtures.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -55,20 +53,6 @@ const recording = (name) =>
 
 // ----------------------------------------------------------------------------------- rewriting
 
-/** A tool call's relative `path` (title and input) as `machine:path`. */
-function remotePath(it, machine) {
-  let input;
-  try {
-    input = JSON.parse(it.input ?? '');
-  } catch {
-    return it;
-  }
-  const p = input?.path;
-  if (typeof p !== 'string' || p.includes(':')) return it;
-  const remote = `${machine}:${p}`;
-  return { ...it, title: it.title.split(p).join(remote), input: JSON.stringify({ ...input, path: remote }, null, 2) };
-}
-
 /** The origin of a message that starts a run with `trigger` (the runtime records both together). */
 function originOf(trigger) {
   if (!trigger) return { kind: 'user', device: null };
@@ -89,11 +73,11 @@ function userOrigins(g, c) {
 }
 
 /** Shifts one chapter into its place in the session: seq offset, id prefix, time offset, origins. */
-function shifter({ seq, prefix, dt, trigger, origins, machine }) {
+function shifter({ seq, prefix, dt, trigger, origins }) {
   const id = (x) => (x == null ? x : prefix + x);
   const item = (it) => {
     let out = { ...it, id: id(it.id), seq_from: it.seq_from + seq, seq_to: it.seq_to + seq, ts: it.ts + dt };
-    if (it.kind === 'tool_call') out = remotePath({ ...out, tool_call_id: id(it.tool_call_id), parent_tool_call_id: id(it.parent_tool_call_id) }, machine);
+    if (it.kind === 'tool_call') out = { ...out, tool_call_id: id(it.tool_call_id), parent_tool_call_id: id(it.parent_tool_call_id) };
     if (it.kind === 'run' && trigger) out.trigger = trigger;
     if (it.kind === 'message' && it.role === 'user') out.origin = origins.get(it.id) ?? null;
     if (it.kind === 'request') {
@@ -148,7 +132,7 @@ function materialize(items, ops) {
  * `{ name, live?, trigger?, origins? }` (see `userOrigins`), or `{ synthetic: (seq, ts) => items }`. `withRaw: false` leaves out the
  * raw frames (the long timeline, to keep the fixture small).
  */
-function session(key, machine, chapters, endTs, withRaw = true) {
+function session(key, chapters, endTs, withRaw = true) {
   const items = new Map();
   const raw = [];
   const live = [];
@@ -166,7 +150,7 @@ function session(key, machine, chapters, endTs, withRaw = true) {
     const g = golden(c.name);
     const records = recording(c.name);
     const origins = userOrigins(g, c);
-    const shift = shifter({ seq: seqBase, prefix: n ? `c${n}.` : '', dt: startTs - records[0].ts, trigger: c.trigger, origins, machine });
+    const shift = shifter({ seq: seqBase, prefix: n ? `c${n}.` : '', dt: startTs - records[0].ts, trigger: c.trigger, origins });
     const frames = withRaw ? records.map(shift.frame) : [];
     if (!c.live) {
       materialize(items, g.folded.flatMap((f) => f.ops.map(shift.op)));
@@ -252,13 +236,7 @@ const coordinator = (s, ts) => {
       text: 'Yes, push them to `bench/results.json`.', reply_to: '01JAX000000000000000000901', expects_reply: false, outcome: 'delivered', late: false,
     },
     { ...base('k.future', s + 9, s + 9, ts + 2600), kind: 'unknown' },
-    // Input steered into the run: a workspace the user added, a peer's message, a child's
-    // report, the user's send-now.
-    userMsg(
-      'k.workspace', s + 10, ts + 2700,
-      '[controlroom] The user added the workspace buildbox:~/src/bench (shell "buildbox"); <workspaces> lists it from your next turn.',
-      inject('workspace', 'workspaces', '01JAW000000000000000000013'),
-    ),
+    // Input steered into the run: a peer's message, a child's report, the user's send-now.
     userMsg(
       'k.peer', s + 11, ts + 2750,
       '[controlroom] Message from session "migrate UI to Svelte 5 runes": heads-up, the benchmark page caches results for 10 minutes.',
@@ -275,73 +253,6 @@ const coordinator = (s, ts) => {
 };
 
 /**
- * Jobs on buildbox: one whose exit wakes the idle agent (one line, folded into the job's row), one
- * whose wake in the production shape (written before messages carried their origin) is steered
- * into the user's run and folds by the job its text names, and one still running.
- */
-const jobs = (s, ts) => {
-  const ws = fixture.snapshot.sessions.find((x) => x.id === sid(3)).workspaces[0];
-  const job = (id, name, command, status, exit, lines, ended) => ({
-    id, name, command, cwd: '/home/alice/src/controlroom', machine_id: ws.machine_id, workspace_id: ws.id,
-    status, exit, signal: status === 'killed' ? 'SIGKILL' : null,
-    started_at: ts, ended_at: ended, timeout_s: null, log_path: `/home/alice/src/controlroom/.controlroom/jobs/${id}.log`, lines, follow: null,
-  });
-  const PAAS = '01JAJ000000000000000000903';
-  return [
-    { ...base('j.tests', s + 1, s + 4, ts), kind: 'job', job: job('01JAJ000000000000000000901', 'tests', 'pnpm e2e --repeat-each 20', 'failed', 1, 2311, ts + 240_000) },
-    userMsg(
-      'j.wakeMsg', s + 5, ts + 240_500,
-      '[controlroom] Job 01JAJ000000000000000000901 "tests" exited with code 1 after 4m 00s; 2311 lines in buildbox:/home/alice/src/controlroom/.controlroom/jobs/01JAJ000000000000000000901.log.',
-      inject('job', 'job: tests (exit 1)', '01JAJ000000000000000000901'),
-    ),
-    run('j.wake', s + 6, s + 9, ts + 241_000, { kind: 'inject', origin: 'job', label: 'job: tests (exit 1)' }),
-    agentMsg('j.reply', s + 7, ts + 242_000, 'Two failures, both in `e2e/queue.spec.ts`: the send-now race again.'),
-    { ...base('j.lint', s + 10, s + 10, ts + 250_000), kind: 'job', job: job('01JAJ000000000000000000902', 'typecheck', 'pnpm check --watch', 'running', null, 48, null) },
-    { ...base('j.paas', s + 11, s + 11, ts + 260_000), kind: 'job', job: job(PAAS, 'Final PaaS validation', './validate.sh --final', 'failed', 1, 220, ts + 361_000) },
-    userMsg('j.user', s + 12, ts + 300_000, 'Meanwhile, tidy the release notes.', { kind: 'user', device: LAPTOP }),
-    run('j.userRun', s + 13, s + 17, ts + 300_500, { kind: 'user', device: LAPTOP }),
-    agentMsg('j.notes', s + 14, ts + 330_000, 'Tidying the release notes.'),
-    userMsg(
-      'j.paasWake', s + 15, ts + 361_500,
-      `[controlroom] Background job update:\n- job ${PAAS} \`Final PaaS validation\` exited with code 1 after 1m 41s; 220 lines in buildbox:/home/alice/src/controlroom/.controlroom/jobs/${PAAS}.log. Followed lines not reported yet: lines 81, 115, 186, 188-189, 216, 218. Logs are not in your context: read only what you need, e.g. \`read\` buildbox:/home/alice/src/controlroom/.controlroom/jobs/${PAAS}.log with an offset, \`grep\` in it, or \`tail -n 50 /home/alice/src/controlroom/.controlroom/jobs/${PAAS}.log\` / \`sed -n 'a,bp' /home/alice/src/controlroom/.controlroom/jobs/${PAAS}.log\` in a shell on buildbox.`,
-      null,
-    ),
-    agentMsg('j.paasReply', s + 16, ts + 362_000, 'The PaaS validation failed at line 81: a missing route. Fixing it next.'),
-  ];
-};
-
-/** File requests on devbox answered with "Always allow" and "Never" (made standing on the machine), then the sandbox turned off. */
-const fileDecisions = (s, ts) => {
-  const devbox = fixture.snapshot.machines.find((m) => m.name === 'devbox').id;
-  const request = (id, seq, at, path, access, option, label) => ({
-    ...base(id, seq, seq + 1, at),
-    kind: 'request',
-    request: {
-      id, kind: 'sandbox', blocking: true, state: 'answered', title: `${access === 'read' ? 'Read' : 'Write'} ${path}?`, detail: null,
-      body: { kind: 'path', path, access, in_workspace: false, machine_id: devbox, machine: 'devbox' },
-      options: [
-        { id: 'allow-session', label: 'Allow for this session', style: 'allow_always' },
-        { id: 'allow-always', label: 'Always allow (devbox)', style: 'allow_always' },
-        { id: 'deny', label: 'Deny', style: 'deny' },
-        { id: 'never', label: 'Never (devbox)', style: 'deny' },
-      ],
-      questions: [],
-      answer: { response: { kind: 'choice', option_id: option }, label, by: LAPTOP, at: at + 4000 },
-      origin_child: null, created_at: at,
-    },
-  });
-  return [
-    userMsg('f.user', s + 1, ts, 'Build the deploy bundle with nix.', { kind: 'user', device: LAPTOP }),
-    run('f.run', s + 2, s + 9, ts + 300, { kind: 'user', device: LAPTOP }),
-    request('f.always', s + 3, ts + 900, '/home/alice/.cache/nix/fetcher-cache-v4.sqlite', 'read_write', 'allow-always', 'Always allow (devbox)'),
-    request('f.never', s + 5, ts + 1800, '/home/alice/.bash_history', 'read', 'never', 'Never (devbox)'),
-    agentMsg('f.reply', s + 8, ts + 2600, 'The bundle is built.'),
-    // Then the user turned the session's sandbox off.
-    { ...base('f.sandbox', s + 10, s + 10, ts + 3000), kind: 'session_info', title: null, model: null, thinking: null, sandbox: 'off' },
-  ];
-};
-
-/**
  * A monitoring run's `notify_user` notices: an earlier warning dismissed on the phone, an info (only
  * in the timeline), then a warning and an error still open (the summary's `notices` in
  * controlroom.json name these items and times).
@@ -349,36 +260,24 @@ const fileDecisions = (s, ts) => {
 const agentNotices = (s, ts) => {
   const notice = (id, seq, at, level, text, extra = {}) => ({ ...base(id, seq, seq, at), kind: 'notice', level, text, ...extra });
   return [
-    notice('an.dismissed', s + 1, ts, 'warning', 'devbox rebooted overnight; every unit came back.', { pinned: true, dismissed: { by: PHONE, at: ts + 20_000 } }),
-    notice('an.info', s + 2, ts + 30_000, 'info', 'Checked 4 units on devbox.'),
-    notice('an.warning', s + 3, ts + 60_000, 'warning', 'devbox has a failed unit: `backup.service` exited with code 1 at 03:00.', { pinned: true }),
-    notice('an.error', s + 4, ts + 120_000, 'error', 'The **disk on devbox** is 97% full.', { pinned: true }),
+    notice('an.dismissed', s + 1, ts, 'warning', 'The server rebooted overnight; every service came back.', { pinned: true, dismissed: { by: PHONE, at: ts + 20_000 } }),
+    notice('an.info', s + 2, ts + 30_000, 'info', 'Checked 4 services.'),
+    notice('an.warning', s + 3, ts + 60_000, 'warning', 'The server has a failed service: `backup.service` exited with code 1 at 03:00.', { pinned: true }),
+    notice('an.error', s + 4, ts + 120_000, 'error', 'The **disk** is 97% full.', { pinned: true }),
   ];
 };
 
 /**
- * After the sandbox went off: notices that ride along into the user's next run (the sandbox level,
- * todo edits), a late tool result and an answered question that wake the agent.
+ * A notice that rides along into the user's next run (todo edits), and an answered question that
+ * wakes the agent.
  */
 const wakes = (s, ts) => {
-  const late = inject('tool_late', 'late result: bash `./deploy.sh --dry-run`', 'call_d41');
   const answered = inject('answer', 'answer: Which environment?', 'n.question');
   return [
     userMsg('n.user', s + 1, ts, 'Now run the deploy dry-run.', { kind: 'queue', device: LAPTOP }),
     run('n.run', s + 2, s + 6, ts + 300, { kind: 'queue', device: LAPTOP }),
-    userMsg(
-      'n.sandbox', s + 3, ts + 400,
-      '[controlroom] The user set the sandbox level to off (your shells, jobs and file tools on the hosts run unsandboxed). Your shells restart (their variables are lost); running jobs keep the old level.',
-      inject('workspace', 'sandbox level'),
-    ),
     userMsg('n.todo', s + 4, ts + 450, '[controlroom] The user changed your todo list:\n- added "check the rollback script"', inject('todo', 'todo edits')),
-    agentMsg('n.reply', s + 5, ts + 2000, 'The dry-run stalled: devbox stopped answering.'),
-    userMsg(
-      'n.late', s + 7, ts + 60_000,
-      '[controlroom] devbox is back. Your call call_d41 (bash `./deploy.sh --dry-run`), which failed while devbox was unreachable, ran once and ended with exit 0:\ndry-run ok',
-      late,
-    ),
-    run('n.lateRun', s + 8, s + 10, ts + 60_100, { kind: 'inject', origin: 'tool_late', label: late.label }),
+    agentMsg('n.reply', s + 5, ts + 2000, 'The dry-run passed. Which environment next?'),
     {
       ...base('n.question', s + 9, s + 12, ts + 60_500),
       kind: 'request',
@@ -402,11 +301,10 @@ const wakes = (s, ts) => {
 // --------------------------------------------------------------------------------------- build
 
 const sessions = new Map(fixture.snapshot.sessions.map((x) => [x.id, x]));
-const machineNames = new Map(fixture.snapshot.machines.map((m) => [m.id, m.name]));
 const build = (n, chapters, withRaw) => {
   const s = sessions.get(sid(n));
   if (!s) throw new Error(`unknown fixture session ${sid(n)}`);
-  return session(s.id, machineNames.get(s.workspaces[0].machine_id), chapters, s.updated_at, withRaw);
+  return session(s.id, chapters, s.updated_at, withRaw);
 };
 
 const LONG = ['plain-text', 'tool-calls', 'thinking', 'steer', 'nested-tool', 'retry-success', 'parallel-tools'];
@@ -432,7 +330,7 @@ const timelines = Object.fromEntries([
   // Dialogs answered, expired and withdrawn; then the agent was killed.
   build(8, ['extension-dialogs', 'extension-dialog-timeout', 'abort-dialog', { synthetic: withdrawnDialog }, 'crash-sigkill']),
   build(7, ['retry-success', { name: 'retry-exhausted', trigger: { kind: 'auto_continue' } }]),
-  build(3, [{ name: 'compact', origins: [{ kind: 'user', device: null }, { kind: 'queue', device: LAPTOP }] }, { synthetic: jobs }, 'length-stop']),
+  build(3, [{ name: 'compact', origins: [{ kind: 'user', device: null }, { kind: 'queue', device: LAPTOP }] }, 'length-stop']),
   build(2, [
     'abort-text',
     'abort-tool',
@@ -443,9 +341,8 @@ const timelines = Object.fromEntries([
   build(11, [{ synthetic: coordinator }, 'plain-text']),
   // Then the agent's notices: open ones are pinned above the composer.
   build(18, [{ name: 'plain-text', trigger: { kind: 'schedule', schedule_id: '01JAY000000000000000000001', name: 'Inbox triage' } }, 'sigterm-idle', { synthetic: agentNotices }]),
-  // File requests answered "Always allow" and "Never".
-  // Then notices, a late tool result and an answer (one of each injection the runtime writes).
-  build(15, [{ synthetic: fileDecisions }, { synthetic: wakes }]),
+  // A todo-edit notice and an answer (injections the runtime writes).
+  build(15, [{ synthetic: wakes }]),
   // A long timeline (windowing).
   build(6, Array.from({ length: 40 }, (_, i) => LONG[i % LONG.length]), false),
 ]);

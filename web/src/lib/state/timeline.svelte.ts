@@ -10,15 +10,13 @@
 // - Memory is bounded: at most MAX_ITEMS items (the oldest are trimmed) and MAX_RAW raw frames.
 // - The reading view stays quiet: retries fold into their run, a notice repeated verbatim (an
 //   extension's "ready" at each agent start; never a pinned one) shows once with a count, and a session-info item
-//   shows only the values that changed (the first ones are what the header already shows); a new
-//   sandbox level (the user changed it) always shows.
-// - Text the system wrote for the agent (a schedule's prompt, a job wake, a notice) is an event: a
-//   user message with such an origin shows as one line naming its source; the run it started then
+//   shows only the values that changed (the first ones are what the header already shows).
+// - Text the system wrote for the agent (a schedule's prompt, a notice) is an event: a user
+//   message with such an origin shows as one line naming its source; the run it started then
 //   shows only when it didn't end normally. A message without an origin (from before messages
-//   carried one) takes it from the run it started, else from its "[controlroom]" text; a job wake
-//   names its job either way, so it folds into the job's row like any other. A todo item knows the
-//   list before it, to show what changed.
-import type { MessageOrigin, RawFrame, Request, RunTrigger, SandboxLevel, Todo, TimelineItem, TimelineOp, ToolOutput } from '../protocol';
+//   carried one) takes it from the run it started, else from its "[controlroom]" text. A todo item
+//   knows the list before it, to show what changed.
+import type { MessageOrigin, RawFrame, Request, RunTrigger, Todo, TimelineItem, TimelineOp, ToolOutput } from '../protocol';
 
 /** Items kept per timeline; older ones are trimmed (the protocol has no paging yet). */
 export const MAX_ITEMS = 5000;
@@ -61,22 +59,13 @@ export function eventOrigin(origin: MessageOrigin | null): EventOrigin | null {
   return origin && (origin.kind === 'schedule' || origin.kind === 'inject' || origin.kind === 'auto_continue') ? origin : null;
 }
 
-/** A job id in a wake's text (`[controlroom] Job 01J… "build" exited …`, or the older `- job 01J… \`build\` exited …`). */
-const JOB_IN_WAKE = /\bjob ([0-9A-HJKMNP-TV-Z]{26})\b/gi;
-/** A wake's first line, either shape. */
-const WAKE_HEAD = /^\[controlroom\] (?:Background job updates?:|Jobs?\b)/;
-
 /**
  * The origin a user message without one implies by its text: the system's messages start with
- * "[controlroom]", and a job wake names its jobs (one job is its source). Null for anything else.
+ * "[controlroom]". Null for anything else.
  */
 export function textOrigin(item: ItemOf<'message'>): EventOrigin | null {
   const text = item.content.map((p) => (p.kind === 'text' ? p.text : '')).join('');
   if (!text.startsWith('[controlroom]')) return null;
-  if (WAKE_HEAD.test(text)) {
-    const jobs = [...new Set([...text.matchAll(JOB_IN_WAKE)].map((m) => m[1].toUpperCase()))];
-    return { kind: 'inject', origin: 'job', label: jobs.length > 1 ? 'Job wakes' : 'Job wake', source: jobs.length === 1 ? jobs[0] : null };
-  }
   const head = text.slice('[controlroom]'.length).trim().split('\n')[0];
   return { kind: 'inject', origin: 'unknown', label: head.length > 80 ? `${head.slice(0, 79)}…` : head, source: null };
 }
@@ -89,8 +78,8 @@ function triggerOrigin(t: RunTrigger): EventOrigin | null {
   return null;
 }
 
-/** The title, model and thinking level a session-info item reports, and a new sandbox level. */
-export type SessionInfo = Partial<Record<'title' | 'model' | 'thinking', string>> & { sandbox?: SandboxLevel };
+/** The title, model and thinking level a session-info item reports. */
+export type SessionInfo = Partial<Record<'title' | 'model' | 'thinking', string>>;
 const INFO_FIELDS = ['title', 'model', 'thinking'] as const;
 
 /** A request item's request; a subagent's (shown in its parent) is answered on the subagent. */
@@ -122,8 +111,6 @@ export class Timeline {
   events = $state.raw<ReadonlyMap<string, EventOrigin>>(new Map());
   /** Runs an event row already announces, by id (shown only when they don't end normally). */
   announced = $state.raw<ReadonlySet<string>>(new Set());
-  /** Job wakes folded into their job's row (the job item shows the outcome), by job id. */
-  wakes = $state.raw<ReadonlyMap<string, readonly ItemCell[]>>(new Map());
   /** The todo list before each todo item (empty for the first), by the item's id. */
   todosBefore = $state.raw<ReadonlyMap<string, readonly Todo[]>>(new Map());
   /** Raw transcript frames (only while a raw view asks for them). */
@@ -336,7 +323,6 @@ export class Timeline {
           if (before[f] !== undefined && before[f] !== v) changed[f] = v;
           now[f] = v;
         }
-        if (item.sandbox) changed.sandbox = item.sandbox;
         known.set(item.actor, now);
         if (!Object.keys(changed).length) {
           const host = rows.at(-1);
@@ -347,24 +333,9 @@ export class Timeline {
       }
       rows.push(cell);
     }
-    // A job wake whose job has a row of its own folds into it.
-    const jobs = new Map<string, ItemCell>();
-    for (const cell of rows) if (cell.item.kind === 'job') jobs.set(cell.item.job.id, cell);
-    const wakes = new Map<string, ItemCell[]>();
-    const shown = rows.filter((cell) => {
-      const ev = events.get(cell.id);
-      const job = ev?.kind === 'inject' && ev.origin === 'job' && ev.source ? jobs.get(ev.source) : undefined;
-      if (!job || !ev || ev.kind !== 'inject' || !ev.source) return true;
-      const list = wakes.get(ev.source);
-      if (list) list.push(cell);
-      else wakes.set(ev.source, [cell]);
-      hosts.set(cell.id, job);
-      return false;
-    });
-    this.wakes = wakes;
     this.tools = tools;
     this.hosts = hosts;
-    this.rows = shown;
+    this.rows = rows;
     this.children = children;
     this.requests = requests;
     this.notices = pinned;

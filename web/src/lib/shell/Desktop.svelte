@@ -7,7 +7,7 @@
   // is pinned.
   import { useApp } from '../app/app.svelte';
   import SessionList from '../list/SessionList.svelte';
-  import { hasTasks, health } from '../model/projects';
+  import { health } from '../model/health';
   import NotificationsPanel from '../notifications/NotificationsPanel.svelte';
   import SessionHeader from '../session/SessionHeader.svelte';
   import SessionPane from '../session/SessionPane.svelte';
@@ -20,10 +20,10 @@
   const { view, prefs } = app;
   const cur = $derived(app.current);
   const detail = $derived(cur ? app.detail(cur) : null);
-  const h = $derived(health(app.notesCtx, app.scope));
+  const h = $derived(health(app.sessions));
   const notesShown = $derived(prefs.notesPin || view.notesOpen);
   /** A pinned board without tasks is one line high. */
-  const boardEmpty = $derived(!view.openTask && !hasTasks(app.ctx, app.scope));
+  const boardEmpty = $derived(!view.openTask && !app.tasks.length);
 
   // ---- peek on hover (unpinned panes only)
   type Side = 'l' | 't' | 'r';

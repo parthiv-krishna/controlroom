@@ -1,10 +1,9 @@
 <script lang="ts">
-  // Search, the two-pane Filter menu (State, Task, Machine), Group by, active filter chips, and
+  // Search, the two-pane Filter menu (State, Task), Group by, active filter chips, and
   // "+ Session".
   import { useApp } from '../app/app.svelte';
   import { FACETS, STATES, filterCount, type FacetKey } from '../model/filters';
   import { GROUPS } from '../model/grouping';
-  import { taskIn } from '../model/projects';
   import { dismissable } from '../ui/actions';
   import Icon from '../ui/Icon.svelte';
 
@@ -18,20 +17,15 @@
     value: string;
     label: string;
     depth: number;
-    /** A machine's connectivity dot. */
-    dot?: string;
   }
   const options = $derived.by((): Opt[] => {
-    const ctx = app.ctx;
     switch (view.filterSection) {
       case 'state':
         return STATES.map(([value, label]) => ({ value, label, depth: 0 }));
       case 'task':
-        return ctx.tasks
-          .filter((t) => taskIn(t, app.scope) && (t.status !== 'done' || view.filters.task.includes(t.id)))
+        return app.tasks
+          .filter((t) => t.status !== 'done' || view.filters.task.includes(t.id))
           .map((t) => ({ value: t.id, label: t.title, depth: 0 }));
-      case 'machine':
-        return ctx.machineList.map((m) => ({ value: m.id, label: m.name, depth: 0, dot: m.connectivity.state }));
       default:
         return [];
     }
@@ -49,7 +43,6 @@
   function chipLabel(k: FacetKey, v: string): string {
     switch (k) {
       case 'task': return app.client.feed.tasks.get(v)?.title ?? v;
-      case 'machine': return app.client.feed.machines.get(v)?.name ?? v;
       case 'state': return STATES.find(([s]) => s === v)?.[1] ?? v;
       default: return v;
     }
@@ -84,7 +77,6 @@
         {#each options as o (o.value)}
           <label style:padding-left="{7 + o.depth * 16}px">
             <input type="checkbox" checked={view.filters[view.filterSection].includes(o.value)} onchange={(e) => toggle(o.value, e.currentTarget.checked)} />
-            {#if o.dot}<span class="dot {o.dot}"></span>{/if}
             <span>{o.label}</span>
           </label>
         {:else}

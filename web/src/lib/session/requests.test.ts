@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FeedSession, OpenNotice, Request } from '../protocol';
+import type { SessionSummary, OpenNotice, Request } from '../protocol';
 import type { ItemOf } from '../state/timeline.svelte';
 import { openNotices, openRequests } from './requests';
 
@@ -11,7 +11,7 @@ const item = (id: string, ts: number, dismissed = false, actor = 'root'): ItemOf
   id, ts, actor, seq_from: 1, seq_to: 1, streaming: false, kind: 'notice', level: 'error', text: id, pinned: true,
   dismissed: dismissed ? { by: null, at: ts + 1 } : null,
 });
-const session = (requests: Request[], notices: OpenNotice[] = []) => ({ requests, notices }) as unknown as FeedSession;
+const session = (requests: Request[], notices: OpenNotice[] = []) => ({ requests, notices }) as unknown as SessionSummary;
 const ids = (rs: Request[]) => rs.map((r) => r.id);
 
 describe('openRequests', () => {

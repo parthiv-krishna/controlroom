@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 // E2E_BASE_URL, E2E_TOKEN_FILE (the dev token), E2E_GATES (step files), E2E_OUTPUT (traces).
 export default defineConfig({
   testDir: '.',
-  // A scenario includes SSH bootstraps, pi starts under nono and a network timeout.
+  // A scenario includes pi starts and an agent daemon restart.
   timeout: 10 * 60_000,
   expect: { timeout: 60_000 },
   workers: 1,

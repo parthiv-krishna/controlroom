@@ -7,7 +7,6 @@ const detail = (n: number): SessionDetail => ({
   queue: [],
   todos: [],
   auto_continue: { status: 'off', reason: null, runs_used: n, budget: 0 },
-  jobs: [],
   peers: [],
 });
 

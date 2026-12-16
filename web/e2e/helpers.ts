@@ -3,16 +3,10 @@ import type { ChangeBody, RecordedCall } from '../src/lib/api/fixture';
 import type { SessionDetail, TimelineOp } from '../src/lib/protocol';
 
 /** Fixture ids (web/fixtures/controlroom.json). */
-export const M = { devbox: '01JAM000000000000000000001', buildbox: '01JAM000000000000000000002' };
-/**
- * Profile ids: the committed fixture's only profile, and the three of `?profiles=3`
- * (web/fixtures/profiles.json: Orchard is the only one, Lantern shares devbox, Quill is private).
- */
-export const P = { only: '01JAF000000000000000000001', orchard: '01JAF000000000000000000001', lantern: '01JAF000000000000000000002', quill: '01JAF000000000000000000003' };
 export const S = {
   auth: '01JAS000000000000000000001',
   flaky: '01JAS000000000000000000002',
-  jobs: '01JAS000000000000000000003',
+  flake: '01JAS000000000000000000003',
   release: '01JAS000000000000000000004',
   blog: '01JAS000000000000000000006',
   coord: '01JAS000000000000000000011',

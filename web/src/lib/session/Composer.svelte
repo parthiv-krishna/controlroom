@@ -6,9 +6,9 @@
   import { onSession } from '../app/app.svelte';
   import { textContent } from '../model/misc';
   import { busy } from '../model/status';
-  import type { FeedSession } from '../protocol';
+  import type { SessionSummary } from '../protocol';
 
-  let { s }: { s: FeedSession } = $props();
+  let { s }: { s: SessionSummary } = $props();
   const app = useApp();
   const key = $derived(s.id);
   const isBusy = $derived(busy(s));

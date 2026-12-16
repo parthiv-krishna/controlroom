@@ -20,11 +20,10 @@ export function guessDeviceName(ua: string): string {
   return os ? `${browser} on ${os}` : browser;
 }
 
-/** `#/s/<session>?n=<name>&m=<machine name>&st=<state>`: a push notification's link. */
+/** `#/s/<session>?n=<name>&st=<state>`: a push notification's link. */
 export interface DeepLink {
   id: string;
   name: string | null;
-  machine: string | null;
   state: string | null;
 }
 
@@ -33,7 +32,7 @@ export function parseDeepLink(hash: string): DeepLink | null {
   if (!m) return null;
   const q = new URLSearchParams(m[2] ?? '');
   try {
-    return { id: decodeURIComponent(m[1]), name: q.get('n'), machine: q.get('m'), state: q.get('st') };
+    return { id: decodeURIComponent(m[1]), name: q.get('n'), state: q.get('st') };
   } catch {
     return null;
   }

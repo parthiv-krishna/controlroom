@@ -1,6 +1,6 @@
 <script lang="ts">
   // Shown until the first sync. A deep link from a push notification renders from its payload
-  // (session name, machine, state) before any connection exists; the transport keeps retrying.
+  // (session name, state) before any connection exists; the transport keeps retrying.
   import { useApp } from '../app/app.svelte';
   import type { DeepLink } from '../model/misc';
   import { ago } from '../model/status';
@@ -20,7 +20,7 @@
     <div class="card">
       <div class="small muted">Notification</div>
       <h2>{link.name ?? 'Session'}</h2>
-      <div class="muted">{[link.state, link.machine && `on ${link.machine}`].filter(Boolean).join(' ')}</div>
+      {#if link.state}<div class="muted">{link.state}</div>{/if}
     </div>
   {/if}
   <div class="msg">

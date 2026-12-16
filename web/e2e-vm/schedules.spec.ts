@@ -6,7 +6,7 @@ import { sessionAction, login, openSession, timeline } from './helpers';
 // shows it as an event row. It is disabled at the end, so it never fires during later scenarios.
 test('a schedule runs now, shows as an event, and is disabled from its row', async ({ page }) => {
   await login(page, 'Laptop');
-  await openSession(page, 'two');
+  await openSession(page, 'build');
   await sessionAction(page, /^Schedules/);
   const panel = page.locator('[data-pane="schedules"]');
   await panel.getByRole('button', { name: '+ Schedule' }).click();

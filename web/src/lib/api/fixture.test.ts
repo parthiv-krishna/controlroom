@@ -31,30 +31,30 @@ describe('FixtureTransport', () => {
 
   it('fails methods it has no result for', async () => {
     const fixture = loadFixture();
-    delete fixture.responses['keys.list'];
+    delete fixture.responses['models.accounts'];
     const t = new FixtureTransport(fixture, { autoplay: false });
     await open(t);
-    await expect(t.request('keys.list', {})).rejects.toMatchObject({ data: { kind: 'unsupported' } });
+    await expect(t.request('models.accounts', {})).rejects.toMatchObject({ data: { kind: 'unsupported' } });
   });
 
   it("answers a call with a test's queued result or error, in order", async () => {
     const t = new FixtureTransport(loadFixture(), { autoplay: false });
     await open(t);
-    const denied = { kind: 'policy_denied', profile_id: 'p', reason: 'Not available in Orchard' } as const;
-    t.fail('session.workspace_remove', 'denied', denied);
-    await expect(t.request('session.workspace_remove', { op_id: 'o', id: 's', workspace_id: 'w' })).rejects.toMatchObject({ data: denied });
-    await expect(t.request('session.workspace_remove', { op_id: 'o2', id: 's', workspace_id: 'w' })).resolves.toEqual({});
+    const busy = { kind: 'busy' } as const;
+    t.fail('session.update', 'busy', busy);
+    await expect(t.request('session.update', { op_id: 'o', id: 's', name: 'x' })).rejects.toMatchObject({ data: busy });
+    await expect(t.request('session.update', { op_id: 'o2', id: 's', name: 'x' })).resolves.toEqual({});
   });
 
   it("answers every later call with a test's standing answer, after its queued results", async () => {
     const t = new FixtureTransport(loadFixture(), { autoplay: false });
     await open(t);
-    const queued = { path: '~/q', entries: [] };
-    t.reply('fs.list', queued);
-    t.respond('fs.list', ({ path }) => ({ path, entries: [{ name: 'src', kind: 'dir', size: null, mtime: null }] }));
-    await expect(t.request('fs.list', { machine_id: 'm', path: '~/a' })).resolves.toEqual(queued);
-    for (const path of ['~/a', '~/b']) {
-      await expect(t.request('fs.list', { machine_id: 'm', path })).resolves.toMatchObject({ path, entries: [{ name: 'src' }] });
+    const queued = { device_id: 'd', label: 'queued', created_at: 1, last_seen: 1, push: false };
+    t.reply('devices.rename', queued);
+    t.respond('devices.rename', ({ device_id, label }) => ({ device_id, label, created_at: 1, last_seen: 1, push: false }));
+    await expect(t.request('devices.rename', { device_id: 'd', label: 'a' })).resolves.toEqual(queued);
+    for (const label of ['a', 'b']) {
+      await expect(t.request('devices.rename', { device_id: 'd', label })).resolves.toMatchObject({ device_id: 'd', label });
     }
   });
 
@@ -93,7 +93,7 @@ describe('FixtureTransport', () => {
     t.subscribe('state.events', (p) => revs.push(...p.changes.map((c) => c.rev)));
     await t.request('state.subscribe', { since: null });
     t.step();
-    t.emitState([{ kind: 'profile_removed', profile_id: fixture.snapshot.profiles[0].id }]);
+    t.emitState([{ kind: 'task_removed', task_id: fixture.snapshot.tasks[0].id }]);
     const first = (fixture.script[0].params as { changes: { rev: number }[] }).changes[0].rev;
     expect(revs).toEqual([first, first + 1]);
   });
@@ -134,29 +134,12 @@ describe('FixtureTransport', () => {
 
 describe('the development fixture', () => {
   const f = loadFixture();
-  const machines = new Set(f.snapshot.machines.map((m) => m.id));
   const sessions = new Set(f.snapshot.sessions.map((s) => s.id));
 
-  it('references only known machines, sessions and projects', () => {
-    for (const s of f.snapshot.sessions) for (const w of s.workspaces) expect(machines).toContain(w.machine_id);
-    for (const s of f.snapshot.sessions) for (const sh of s.shells) expect(s.workspaces.map((w) => w.id)).toContain(sh.workspace_id);
+  it('references only known sessions', () => {
     for (const key of Object.keys(f.details)) expect(sessions).toContain(key);
     for (const key of Object.keys(f.timelines ?? {})) expect(sessions).toContain(key);
-    const projects = new Set(f.snapshot.projects.map((p) => p.id));
-    for (const t of f.snapshot.tasks) for (const p of t.project_ids) expect(projects).toContain(p);
     for (const x of f.snapshot.schedules) expect(sessions).toContain(x.session_id);
-    for (const o of f.snapshot.overlaps) {
-      expect(machines).toContain(o.machine_id);
-      for (const id of o.session_ids) expect(sessions).toContain(id);
-    }
-  });
-
-  it("derives every session's projects from the tasks that link it", () => {
-    const order = f.snapshot.projects.map((p) => p.id);
-    for (const s of f.snapshot.sessions) {
-      const linked = new Set(f.snapshot.tasks.filter((t) => t.links.includes(s.id)).flatMap((t) => t.project_ids));
-      expect(s.project_ids).toEqual(order.filter((id) => linked.has(id)));
-    }
   });
 
   it('continues the feed from the cursor', () => {
@@ -164,9 +147,6 @@ describe('the development fixture', () => {
     revs.forEach((rev, i) => expect(rev).toBe(f.cursor.rev + i + 1));
   });
 
-  it('contains no real host names', () => {
-    for (const m of f.snapshot.machines) expect(m.host).toMatch(/\.example\.com$/);
-  });
   it('has consistent recorded timelines', () => {
     for (const [key, t] of Object.entries(f.timelines ?? {})) {
       expect(sessions).toContain(key);

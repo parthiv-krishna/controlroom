@@ -3,9 +3,7 @@
 // the list shortcuts when no field, dialog or modal has the keyboard.
 import type { App } from '../app/app.svelte';
 import { displayName } from '../model/filters';
-import { primaryWorkspace, wsLabel } from '../model/workspaces';
 import { moveFocus } from './navigator';
-import { terminalTakesKeys } from '../term/keys';
 
 const inField = (t: EventTarget | null): t is HTMLElement =>
   t instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable);
@@ -22,8 +20,6 @@ export function onCaptureKey(app: App, e: KeyboardEvent): void {
   }
   if (!app.prefs.keyboard.navigator || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !'hjkl'.includes(k) || k.length !== 1) return;
   if (app.view.palette !== null || app.view.modal || app.view.settings) return;
-  // A terminal running a pass-through program (or after Ctrl-\) takes the keys itself.
-  if (terminalTakesKeys(document.activeElement)) return;
   e.preventDefault();
   e.stopPropagation();
   moveFocus(k as 'h' | 'j' | 'k' | 'l');
@@ -43,14 +39,7 @@ export function onKey(app: App, e: KeyboardEvent): void {
   const cur = app.current;
   if (e.key === '?') return void (e.preventDefault(), (view.help = !view.help));
   if (e.key === ':' && vim) return void (e.preventDefault(), (view.palette = ':'));
-  if (e.altKey) {
-    if (/^[0-9]$/.test(e.key)) {
-      // The current profile's ∗ and projects.
-      const p = [null, ...app.ctx.projects][Number(e.key)];
-      if (p !== undefined) app.openProject(p?.id ?? null);
-    }
-    return;
-  }
+  if (e.altKey) return;
   if (vim && pendingG && Date.now() - pendingG < 800) {
     pendingG = 0;
     if (e.key === 'g') return first(app);
@@ -77,11 +66,6 @@ export function onKey(app: App, e: KeyboardEvent): void {
       if (vim && view.lastSearch) return nextMatch(app, e.key === 'n' ? 1 : -1);
       if (e.key === 'n') app.toggleNotes();
       return;
-    case 'y': {
-      const w = cur && primaryWorkspace(cur);
-      if (vim && w) void app.copy(wsLabel(w, app.client.feed.machines));
-      return;
-    }
     case '/': {
       e.preventDefault();
       document.getElementById('session-search')?.focus();
