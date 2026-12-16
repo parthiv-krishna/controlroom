@@ -54,6 +54,9 @@ pub struct Tuning {
     /// pushed on connect and after Settings › Models changes too; the agent ignores one that
     /// changes nothing).
     pub configure_every: Duration,
+    /// How long Settings › Models waits for the agent's catalog (its pi's models and the
+    /// accounts' usage) before answering without it.
+    pub catalog_timeout: Duration,
     /// How long the scheduler waits before delivering a due schedule again after the agent
     /// daemon couldn't be reached (it also retries as soon as it connects).
     pub schedule_retry: Duration,
@@ -74,6 +77,7 @@ impl Default for Tuning {
             clock: Clock::system(),
             schedule_retry: Duration::from_secs(30),
             configure_every: Duration::from_secs(60),
+            catalog_timeout: Duration::from_secs(3),
         }
     }
 }

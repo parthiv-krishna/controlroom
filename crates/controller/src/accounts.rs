@@ -3,13 +3,15 @@
 //!
 //! - **Calls:** one connection, opened on first use and again after it is lost; the UI's
 //!   `models.*` calls pass through it unchanged (`crate::rpc::passthrough`).
-//! - **Configuration:** on every (re)connect to the agent and after every Settings › Models
-//!   change, the controller asks for the configuration of the accounts the agent declares
-//!   (`models.configuration`) and pushes it (`models.configure`); the agent ignores one that
-//!   changes nothing.
+//! - **Configuration:** on every (re)connect to the agent, after every Settings › Models change
+//!   and every minute, the controller asks for the configuration of the accounts the agent
+//!   declares (`models.configuration`) and pushes it (`models.configure`); the agent ignores one
+//!   that changes nothing. Pushes go one at a time, across every owner's hub, from the question
+//!   through the push, so an older configuration can't land after a newer one.
 //! - **Catalog:** the models pi offers come from the agent's own pi (`models.catalog`), and so
 //!   does each account's usage: the controller puts them into the Settings › Models state the
-//!   accounts service answers with.
+//!   accounts service answers with. A stalled agent doesn't hold up Settings › Models: its
+//!   catalog gets [`crate::Tuning::catalog_timeout`].
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -30,6 +32,8 @@ pub(crate) struct Accounts {
     socket: PathBuf,
     call_timeout: Duration,
     client: tokio::sync::Mutex<Option<DaemonClient>>,
+    /// Held from `models.configuration` through `models.configure` (see the module docs).
+    push: tokio::sync::Mutex<()>,
 }
 
 impl Accounts {
@@ -39,6 +43,7 @@ impl Accounts {
             socket,
             call_timeout,
             client: tokio::sync::Mutex::new(None),
+            push: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -89,12 +94,13 @@ impl Accounts {
     }
 }
 
-/// Pushes the agent's model configuration to its daemon on `agentd`. Without an accounts
-/// service there is nothing to push.
+/// Pushes the agent's model configuration to its daemon on `agentd`, after any push under way.
+/// Without an accounts service there is nothing to push.
 pub(crate) async fn push_configuration(hub: &Hub, agentd: &DaemonClient) -> Result<(), String> {
     let (Some(accounts), Some(agent)) = (&hub.services.accounts, &hub.services.agent) else {
         return Ok(());
     };
+    let _one_at_a_time = accounts.push.lock().await;
     let params = serde_json::to_value(ModelsConfigurationParams {
         accounts: agent.accounts.clone(),
     })
@@ -129,7 +135,13 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
     let catalog = match hub.agentd_client() {
         None => Err("Can't reach the agent".to_owned()),
         Some(agentd) => agentd
-            .call::<ModelsCatalogGet>(&NoParams {})
+            .call_with::<ModelsCatalogGet>(
+                &NoParams {},
+                CallOptions {
+                    timeout: CallTimeout::After(hub.services.tuning.catalog_timeout),
+                    ..CallOptions::default()
+                },
+            )
             .await
             .map_err(|e| format!("the agent's models: {e}")),
     };

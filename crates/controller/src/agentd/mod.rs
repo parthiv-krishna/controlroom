@@ -29,6 +29,7 @@ use controlroom_protocol::{RpcNotification, RpcOutcome, RpcResponse};
 use controlroom_vsock::{AGENTD_PORT, hybrid};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use tokio::task::JoinSet;
 
 use self::client::{CallOptions, ClientOptions, DaemonClient, ResponseHook};
 use self::handshake::agentd_hello;
@@ -46,15 +47,28 @@ pub(crate) async fn run(hub: Weak<Hub>, agent: ManifestAgent) {
             Ok(client) => {
                 attempt = 0;
                 drop(strong);
+                // The periodic push runs on its own task, so a slow one doesn't keep this loop
+                // from seeing the connection close; a push still under way skips a tick.
+                // Dropping the set (the connection is lost, the hub stops) aborts it.
+                let mut periodic = JoinSet::new();
                 let reason = loop {
                     tokio::select! {
                         reason = client.closed() => break reason,
                         () = tokio::time::sleep(every) => {
-                            let Some(strong) = hub.upgrade() else { return };
-                            crate::accounts::reconfigure(&strong).await;
+                            while periodic.try_join_next().is_some() {}
+                            if !periodic.is_empty() {
+                                continue;
+                            }
+                            let hub = hub.clone();
+                            periodic.spawn(async move {
+                                if let Some(hub) = hub.upgrade() {
+                                    crate::accounts::reconfigure(&hub).await;
+                                }
+                            });
                         }
                     }
                 };
+                drop(periodic);
                 tracing::info!(%reason, "agent daemon connection lost");
                 let Some(strong) = hub.upgrade() else { return };
                 strong.agentd_disconnected(&client);

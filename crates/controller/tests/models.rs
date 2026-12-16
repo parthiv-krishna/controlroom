@@ -8,8 +8,9 @@ mod support;
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use controlroom_controller::test_support::{FakeAccounts, FakeAgentd};
+use controlroom_controller::test_support::{FakeAccounts, FakeAgentd, wait_until};
 use serde_json::json;
 use support::{config, ui};
 
@@ -183,4 +184,133 @@ async fn settings_answer_while_the_agent_is_away() {
     let state = laptop.ok("models.list", json!({})).await;
     assert_eq!(state["models"], json!([]));
     assert_eq!(state["models_error"], "Can't reach the agent");
+}
+
+/// A configuration with only `model` as the default (to tell pushes apart).
+fn configuration(model: &str) -> serde_json::Value {
+    json!({"providers": [], "defaults": {"provider": null, "model": model, "thinking": null}})
+}
+
+/// Pushes of the agent's configuration go one at a time, from the question to the accounts
+/// service through the push: a push that got the configuration before a change can't land
+/// after the push of the change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn configuration_pushes_land_in_order() {
+    let agentd = FakeAgentd::start().await;
+    let accounts = FakeAccounts::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(agentd.manifest());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    let mut phone = ui(&controller, "phone").await;
+    agentd.wait_connected(1).await;
+    assert_eq!(
+        agentd.calls("models.configure").len(),
+        1,
+        "the push on connect"
+    );
+
+    // The laptop's change: its push gets the configuration, then stalls.
+    accounts.answer_with("models.configuration", configuration("old"));
+    let stalled = accounts.hold("models.configuration");
+    let first = laptop
+        .send(
+            "models.set_key",
+            json!({"provider": "anthropic", "key": KEY}),
+        )
+        .await;
+    wait_until("the first push's question", || {
+        accounts.calls("models.configuration").len() == 2
+    })
+    .await;
+    // The phone's change, with a newer configuration: its push waits for the first one (a
+    // negative check over a moment).
+    accounts.answer_with("models.configuration", configuration("new"));
+    let second = phone
+        .send(
+            "models.set_key",
+            json!({"provider": "anthropic", "key": KEY}),
+        )
+        .await;
+    wait_until("the second change", || {
+        accounts.calls("models.set_key").len() == 2
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(accounts.calls("models.configuration").len(), 2);
+    assert_eq!(agentd.calls("models.configure").len(), 1);
+
+    stalled.release();
+    laptop.response(first).await;
+    phone.response(second).await;
+    let models: Vec<_> = agentd
+        .calls("models.configure")
+        .iter()
+        .map(|c| c["defaults"]["model"].clone())
+        .collect();
+    assert_eq!(models[1..], [json!("old"), json!("new")]);
+}
+
+/// A stalled agent doesn't hold up Settings › Models: without the agent's catalog in time, the
+/// state comes without it, saying why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn settings_answer_without_a_stalled_agents_models() {
+    let agentd = FakeAgentd::start().await;
+    let accounts = FakeAccounts::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(agentd.manifest());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    config.tuning.catalog_timeout = Duration::from_millis(200);
+    let call_timeout = config.tuning.call_timeout;
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    agentd.wait_connected(1).await;
+
+    let _stalled = agentd.hold("models.catalog");
+    let asked = Instant::now();
+    let state = laptop.ok("models.list", json!({})).await;
+    assert!(asked.elapsed() < call_timeout / 2, "{:?}", asked.elapsed());
+    assert_eq!(agentd.calls("models.catalog").len(), 1);
+    assert_eq!(state["providers"][0]["id"], "anthropic");
+    assert_eq!(state["models"], json!([]));
+    let error = state["models_error"].as_str().unwrap();
+    assert!(
+        error.starts_with("the agent's models: no answer"),
+        "{error}"
+    );
+}
+
+/// A stalled periodic push doesn't keep the controller from seeing the agent go away, and it is
+/// dropped with the connection, so the push on reconnect doesn't wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stalled_periodic_push_doesnt_hold_up_the_agent_link() {
+    let agentd = FakeAgentd::start().await;
+    let accounts = FakeAccounts::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
+    config.agents_manifest = Some(agentd.manifest());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    config.tuning.configure_every = Duration::from_millis(50);
+    let call_timeout = config.tuning.call_timeout;
+    let controller = controlroom_controller::Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    agentd.wait_connected(1).await;
+    let _stalled = accounts.hold("models.configuration");
+    let asked = accounts.calls("models.configuration").len();
+    wait_until("a periodic push", || {
+        accounts.calls("models.configuration").len() > asked
+    })
+    .await;
+
+    let since = Instant::now();
+    agentd.set_down(true);
+    laptop
+        .wait("the agent is away", |m| m.agent["reachable"] == false)
+        .await;
+    agentd.set_down(false);
+    agentd.wait_connected(2).await;
+    assert!(since.elapsed() < call_timeout / 2, "{:?}", since.elapsed());
 }

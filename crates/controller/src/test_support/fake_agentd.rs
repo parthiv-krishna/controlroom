@@ -21,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::wait_until;
-use super::wire::{Peer, serve};
+use super::wire::{Hold, Holds, Peer, serve};
 
 #[derive(Default)]
 struct State {
@@ -42,6 +42,7 @@ struct State {
     errors: HashMap<String, RpcError>,
     /// Refusing connections.
     down: bool,
+    held: Holds,
 }
 
 /// The fake agent daemon. Dropping it stops listening and closes its connection.
@@ -81,7 +82,14 @@ impl FakeAgentd {
                     let st = state.clone();
                     let peer = serve(stream, move |peer, method, params| {
                         let st = st.clone();
-                        async move { handle(&st, peer, &method, params) }
+                        async move {
+                            let result = handle(&st, peer, &method, params);
+                            let held = st.lock().unwrap().held.take(&method);
+                            if let Some(held) = held {
+                                let _ = held.await;
+                            }
+                            result
+                        }
                     });
                     // One controller at a time: a new connection replaces the old one.
                     if let Some(old) = state.lock().unwrap().peer.replace(peer) {
@@ -126,6 +134,12 @@ impl FakeAgentd {
             st.hellos >= n && st.sessions_sub.is_some()
         })
         .await;
+    }
+
+    /// Holds the next call of `method`, once recorded and answered, until the [`Hold`] is
+    /// released.
+    pub fn hold(&self, method: &str) -> Hold {
+        self.lock().held.hold(method)
     }
 
     /// Drops the controller's connection (it reconnects).

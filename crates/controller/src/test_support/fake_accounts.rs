@@ -10,12 +10,13 @@ use controlroom_protocol::RpcError;
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
-use super::wire::serve;
+use super::wire::{Hold, Holds, serve};
 
 #[derive(Default)]
 struct State {
     calls: Vec<(String, Value)>,
     results: HashMap<String, Value>,
+    held: Holds,
 }
 
 /// The fake accounts service. Dropping it stops listening.
@@ -49,7 +50,14 @@ impl FakeAccounts {
                     let state = state.clone();
                     serve(stream, move |_, method, params| {
                         let state = state.clone();
-                        async move { handle(&state, &method, params) }
+                        async move {
+                            let result = handle(&state, &method, params);
+                            let held = state.lock().unwrap().held.take(&method);
+                            if let Some(held) = held {
+                                let _ = held.await;
+                            }
+                            result
+                        }
                     });
                 }
             }
@@ -77,6 +85,12 @@ impl FakeAccounts {
             .filter(|(m, _)| m == method)
             .map(|(_, p)| p.clone())
             .collect()
+    }
+
+    /// Holds the next call of `method`, once recorded and its answer chosen, until the [`Hold`]
+    /// is released.
+    pub fn hold(&self, method: &str) -> Hold {
+        self.state.lock().unwrap().held.hold(method)
     }
 
     /// Answers every later call of `method` with `result`.

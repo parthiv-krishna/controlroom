@@ -23,6 +23,7 @@ mod wire;
 
 pub use fake_accounts::FakeAccounts;
 pub use fake_agentd::{FakeAgentd, session_summary};
+pub use wire::Hold;
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;

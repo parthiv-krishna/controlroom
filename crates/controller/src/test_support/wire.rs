@@ -84,3 +84,32 @@ where
     *task.lock().unwrap() = Some(run);
     peer
 }
+
+/// Calls the test holds before they are answered, by method: the next call of a method is held
+/// (after it is recorded) until its [`Hold`] is released or dropped.
+#[derive(Default)]
+pub(super) struct Holds(std::collections::HashMap<String, tokio::sync::oneshot::Receiver<()>>);
+
+impl Holds {
+    /// Holds the next call of `method`.
+    pub(super) fn hold(&mut self, method: &str) -> Hold {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.0.insert(method.to_owned(), rx);
+        Hold(tx)
+    }
+
+    /// The hold on this call of `method`, if any.
+    pub(super) fn take(&mut self, method: &str) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        self.0.remove(method)
+    }
+}
+
+/// A held call: answered once this is released or dropped.
+pub struct Hold(tokio::sync::oneshot::Sender<()>);
+
+impl Hold {
+    /// Lets the call be answered.
+    pub fn release(self) {
+        let _ = self.0.send(());
+    }
+}
