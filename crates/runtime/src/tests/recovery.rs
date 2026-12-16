@@ -11,6 +11,7 @@ use controlroom_protocol::ids::{OpId, Seq, SessionId};
 use controlroom_protocol::session::{
     PromptOrigin, RequestKind, Response, RunOutcome, SessionState, StartedBy,
 };
+use controlroom_protocol::timeline::ItemBody;
 use controlroom_transcript::Body;
 
 use super::{Harness, text};
@@ -183,8 +184,11 @@ async fn a_run_cut_off_before_it_started_is_interrupted() {
     }
 }
 
+/// A reboot (the agent's VM restarted): the run it cut off is delivered again to a relaunched
+/// agent, with one notice, as a heal would; an idle session stays dormant. A second reboot
+/// within the heal interval leaves the run interrupted.
 #[tokio::test]
-async fn reboot_leaves_interrupted_or_dormant_sessions() {
+async fn a_reboot_delivers_the_run_it_cut_off_again() {
     let mut h = Harness::new(script()).await;
     let busy = h.create().await;
     let idle = h.create().await;
@@ -196,13 +200,39 @@ async fn reboot_leaves_interrupted_or_dormant_sessions() {
             host.kill_supervisor(idle);
         })
         .await;
-    assert_eq!(h.summary(busy).state, SessionState::Interrupted);
     assert_eq!(h.summary(idle).state, SessionState::Dormant);
-    // A second restart finds the same and changes nothing.
+    h.host
+        .wait("the prompt again, to a new agent", |host| {
+            host.prompts(busy) == ["slow", "slow"]
+        })
+        .await;
+    assert_eq!(h.host.launches(busy), 2);
+    let notices: Vec<_> = h
+        .timeline(busy)
+        .await
+        .into_iter()
+        .filter_map(|i| match i.body {
+            ItemBody::Notice { text, detail, .. } => Some((text, detail)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].0, "Agent restarted: its VM restarted");
+    assert!(
+        notices[0]
+            .1
+            .as_ref()
+            .is_some_and(|d| d.contains("sent again"))
+    );
+
+    // Another reboot cuts the second run off: within the heal interval, nothing is sent again.
+    let h = h.restart_after(|host| host.kill_supervisor(busy)).await;
+    assert_eq!(h.summary(busy).state, SessionState::Interrupted);
     let end = h.summary(busy).last_turn_end_seq;
     let h = h.restart().await;
     assert_eq!(h.summary(busy).state, SessionState::Interrupted);
     assert_eq!(h.summary(busy).last_turn_end_seq, end);
+    assert_eq!(h.host.prompts(busy), ["slow", "slow"]);
 }
 
 #[tokio::test]

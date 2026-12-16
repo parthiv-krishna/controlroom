@@ -22,6 +22,12 @@
 //! least [`HEAL_MIN_AGE_MS`] old: otherwise (a fresh agent failing the same way) nothing is retried and the
 //! summary carries one problem, `model_unreachable`, until a run completes or the user restarts
 //! the agent.
+//!
+//! **Restarts** of the agent's VM cut runs off (the controller restarts an agent at a safe point,
+//! but not always: a guest it can't talk to, a crash). When recovery finds a run's agent gone
+//! without a supervisor, the prompt that started the run is delivered again the same way, with
+//! a notice that the VM restarted, under the same limit of one per session in
+//! [`HEAL_INTERVAL_MS`].
 
 use controlroom_drivers::{LineTag, MODEL_OPTION, THINKING_OPTION};
 use controlroom_protocol::Seq;
@@ -271,23 +277,59 @@ impl Core {
         data.last_outcome = None;
         data.last_error = None;
         let resent = prompt.is_some();
-        match prompt {
-            Some(Prompt::Queue(entry)) => {
-                let front = data.front();
-                data.queue.insert(front, redelivery(entry));
-            }
-            Some(Prompt::Injection(injection)) => {
-                let front = data.injections.iter().position(|i| i.delivery.is_none());
-                let front = front.unwrap_or(data.injections.len());
-                data.injections.insert(front, reinjection(injection));
-            }
-            None => {}
+        if let Some(prompt) = prompt {
+            put_back(data, prompt);
         }
         let item = ItemId::new(format!("heal-{}", at.0));
         if let Err(e) = self.put_item_at(id, item, notice(detail(&error, resent)), seq, at) {
             tracing::warn!("session {id}: the restart notice: {e}");
         }
         true
+    }
+
+    /// Recovery found the agent gone mid-run without a supervisor: its VM restarted (or the
+    /// supervisor died while the agent daemon was down). As in a heal, the prompt that started
+    /// the run is put back in front for a relaunched agent, with one notice; at most once per
+    /// [`HEAL_INTERVAL_MS`] per session. Otherwise the session stays interrupted.
+    pub(crate) fn redeliver_cut_off_run(&mut self, id: SessionId) {
+        let at = self.clock.now();
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return;
+        };
+        let seq = session.live.processed_seq;
+        let prompt = session.data.heal.take_run_prompt();
+        let recent = session
+            .data
+            .heal
+            .restarted_at
+            .is_some_and(|last| at.0 - last.0 < HEAL_INTERVAL_MS);
+        let allowed = !recent && session.resumable() && !session.data.closed();
+        let Some(prompt) = prompt.filter(|_| allowed) else {
+            return;
+        };
+        tracing::info!("session {id}: a restart cut a run off; sending its prompt again");
+        let data = &mut session.data;
+        data.heal.restarted_at = Some(at);
+        data.last_error = None;
+        put_back(data, prompt);
+        let notice = ItemBody::Notice {
+            level: NoticeLevel::Info,
+            text: "Agent restarted: its VM restarted".into(),
+            pinned: false,
+            dismissed: None,
+            detail: Some(
+                "The agent's VM restarted during a run, which cut the run off.\n\
+                 Its prompt is sent again to the restarted agent."
+                    .into(),
+            ),
+        };
+        let item = ItemId::new(format!("restart-{}", at.0));
+        if let Err(e) = self.put_item_at(id, item, notice, seq, at) {
+            tracing::warn!("session {id}: the restart notice: {e}");
+        }
+        if let Err(e) = self.request_start(id, StartedBy::Resume) {
+            tracing::warn!("session {id}: relaunching after a restart: {e}");
+        }
     }
 
     /// `session.restart`: the user takes over, so the problem ends.
@@ -339,6 +381,21 @@ fn run_due(session: &Session) -> bool {
         .iter()
         .any(|i| i.delivery.is_none() && (i.wake || i.no_steer || !steer));
     queue || inject
+}
+
+/// Puts a prompt the agent took back in front, to be sent again.
+fn put_back(data: &mut crate::model::SessionData, prompt: Prompt) {
+    match prompt {
+        Prompt::Queue(entry) => {
+            let front = data.front();
+            data.queue.insert(front, redelivery(entry));
+        }
+        Prompt::Injection(injection) => {
+            let front = data.injections.iter().position(|i| i.delivery.is_none());
+            let front = front.unwrap_or(data.injections.len());
+            data.injections.insert(front, reinjection(injection));
+        }
+    }
 }
 
 /// A queue item sent again: first, past a paused queue, under new tags.

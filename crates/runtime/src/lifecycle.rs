@@ -155,15 +155,21 @@ impl Core {
     }
 
     /// Recovery found no supervisor for the session (a reboot, or it died while the daemon was
-    /// down).
+    /// down). A run it cut off is delivered again (see `heal`).
     pub(crate) fn no_supervisor(&mut self, id: SessionId) -> Result<(), RpcError> {
         let session = self.session_mut(id)?;
         session.live.loading = false;
+        let view = session.view();
+        let cut_off = session.derived.process.live && view.run_active;
         let unfinished_start = session.data.pending_start.is_some();
         if unfinished_start && !session.data.closed() {
             session.live.relaunch = true;
         }
-        self.after_process(id)
+        self.after_process(id)?;
+        if cut_off {
+            self.redeliver_cut_off_run(id);
+        }
+        Ok(())
     }
 
     fn after_process(&mut self, id: SessionId) -> Result<(), RpcError> {
