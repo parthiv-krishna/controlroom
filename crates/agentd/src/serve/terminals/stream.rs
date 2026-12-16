@@ -115,7 +115,10 @@ async fn attach(shared: &Shared, request: RpcRequest<Value>) -> Result<Attached,
     };
     let reader = Client::connect(&socket, false).await.map_err(gone)?;
     let typist = Client::connect(&socket, false).await.map_err(gone)?;
-    let records = reader.read(0).await.map_err(gone)?;
+    let records = reader
+        .read_with_queue(0, super::RECORD_QUEUE)
+        .await
+        .map_err(gone)?;
     Ok(Attached {
         _reader: reader,
         records,

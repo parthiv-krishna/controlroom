@@ -23,7 +23,9 @@ use controlroom_credentials::fsutil::{create_private_dir, write_private};
 use controlroom_protocol::agentd::{TERMINAL_NAME_MAX, Terminal, TerminalList, TerminalOpenParams};
 use controlroom_protocol::ids::{RemotePath, TerminalId, UnixMillis};
 use controlroom_protocol::{ErrorData, Resource, RpcError};
-use controlroom_supervisor::{Client, LaunchRequest, Paths, SpawnSpec};
+use controlroom_supervisor::{
+    Client, ClientError, ErrorBody, ErrorCode, LaunchRequest, Paths, SpawnSpec,
+};
 use controlroom_transcript::{Body, ProcessKind};
 use tokio::sync::Mutex;
 use tokio::time::Duration;
@@ -37,6 +39,10 @@ pub const MAX_TERMINALS: usize = 32;
 /// How long closing a terminal waits for it to end: the supervisor's grace before SIGKILL,
 /// and some.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Records of a terminal's supervisor queued for one reader: output chunks of at most 64 KiB
+/// (a pty read, usually far less), so at most 4 MiB wait ahead of a stream's connection.
+pub(crate) const RECORD_QUEUE: usize = 64;
 
 /// The terminal a user gets without naming a directory.
 const HOME: &str = "~";
@@ -192,24 +198,16 @@ impl Terminals {
     }
 
     /// Closes a terminal: SIGHUP to its shell's process group, SIGKILL after a grace; answers
-    /// once it ended (or [`CLOSE_TIMEOUT`] passed) and is forgotten. An unknown one is
-    /// `not_found`.
+    /// once it ended and is forgotten. An unknown one is `not_found`; one that can't be ended
+    /// now (another close holds its supervisor, or it didn't end within [`CLOSE_TIMEOUT`]) is
+    /// `busy` or `internal_error`, and stays open.
     pub async fn close(&self, id: TerminalId) -> Result<(), RpcError> {
         let socket = self.socket(id).await?;
-        if let Ok(client) = Client::connect(&socket, true).await
-            && let Ok(mut records) = client.read(0).await
+        if let Err(e) = end(id, &socket).await
+            && alive(&socket).await
         {
-            let _ = client.terminate(None).await;
-            let ended = async {
-                while let Some(record) = records.next().await {
-                    if matches!(record.body, Body::Exit(_)) {
-                        return;
-                    }
-                }
-            };
-            if tokio::time::timeout(CLOSE_TIMEOUT, ended).await.is_err() {
-                tracing::warn!(%id, "the terminal didn't end in time");
-            }
+            tracing::warn!(%id, "closing the terminal: {}", e.message);
+            return Err(e);
         }
         self.open.lock().await.remove(&id);
         remove(self.launcher.dirs.terminal(&id.to_string()).as_path()).await;
@@ -253,6 +251,42 @@ impl Terminals {
 /// `<state>/run/<id>.sock`.
 fn socket_of(dirs: &Dirs, id: TerminalId) -> PathBuf {
     dirs.supervisor_socket(&id.to_string()).as_path().to_owned()
+}
+
+/// Ends terminal `id` through its supervisor at `socket`: terminates it and waits for its exit
+/// record.
+async fn end(id: TerminalId, socket: &Path) -> Result<(), RpcError> {
+    let failed = |e: ClientError| internal(format!("closing terminal {id}: {e}"));
+    let client = Client::connect(socket, true).await.map_err(|e| match e {
+        ClientError::Remote(ErrorBody {
+            code: ErrorCode::WriterBusy,
+            ..
+        }) => RpcError::new(ErrorData::Busy, format!("terminal {id} is being closed")),
+        e => failed(e),
+    })?;
+    let mut records = client
+        .read_with_queue(0, RECORD_QUEUE)
+        .await
+        .map_err(failed)?;
+    client.terminate(None).await.map_err(failed)?;
+    let ended = async {
+        while let Some(record) = records.next().await {
+            if matches!(record.body, Body::Exit(_)) {
+                return true;
+            }
+        }
+        false
+    };
+    match tokio::time::timeout(CLOSE_TIMEOUT, ended).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(internal(format!(
+            "closing terminal {id}: its supervisor went away"
+        ))),
+        Err(_) => Err(internal(format!(
+            "terminal {id} didn't end within {}s",
+            CLOSE_TIMEOUT.as_secs()
+        ))),
+    }
 }
 
 /// Whether a supervisor answers on `socket`.

@@ -1,7 +1,8 @@
 //! Terminals: `terminal.open|list|close` on the API, and a terminal's stream on a connection of
 //! its own (hello with the `terminal` role, `terminal.attach`, then frames): input, resize,
 //! replay on reattach (also across a daemon restart), the bounded scrollback, job control, exit
-//! and close, and the role that never takes the controller's place.
+//! and close (a close that can't end the terminal now leaves it open), and the role that never
+//! takes the controller's place.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
@@ -389,4 +390,38 @@ fn a_stream_that_falls_behind_resets_to_the_recent_output() {
     let resets = slow.wait("the screen", |s| Some(s.resets));
     assert!(resets >= 1, "a stream that fell behind starts over");
     assert!(text.len() < 32 << 20, "it skipped what was dropped");
+}
+
+#[test]
+fn a_terminal_that_cant_be_closed_now_stays_open() {
+    let env = Env::with(texts(&[]));
+    let client = env.client();
+    let id = client.call("terminal.open", json!({}))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let dir = env.state().join("terminals").join(&id);
+    let term = attach(&env, &id);
+    term.wait_text("$ ");
+
+    // Another close holds the terminal's supervisor: this one is busy, and nothing is lost.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let socket = env.state().join("run").join(format!("{id}.sock"));
+    let holder = runtime
+        .block_on(controlroom_supervisor::Client::connect(&socket, true))
+        .unwrap();
+    client.call_err("terminal.close", json!({"id": id}), "busy");
+    assert_eq!(terminals(&env).len(), 1);
+    assert!(dir.exists());
+    term.type_("echo open-$((2*3))\r");
+    term.wait_text("open-6");
+
+    // Once it lets go, the close goes through.
+    drop(holder);
+    wait_until("the close", || {
+        client.try_call("terminal.close", json!({"id": id})).is_ok()
+    });
+    assert_eq!(term.wait_exit().signal, Some(1));
+    assert!(terminals(&env).is_empty());
+    assert!(!dir.exists());
 }
