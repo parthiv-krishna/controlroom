@@ -1,9 +1,10 @@
 //! Routes one UI request to its handler after validating its params against the method's type,
 //! so malformed params are `invalid_params` before anything happens.
 //!
-//! Session commands pass through to the agent daemon ([`passthrough`]); `session.create`
-//! does more (attribution, task links); `doctor.report` goes to the agent daemon with a longer
-//! timeout.
+//! Session commands pass through to the daemon of the session's agent ([`passthrough`]);
+//! `session.create` does more (the agent, attribution, task links); `doctor.report` goes to the
+//! named agent's daemon with a longer timeout; `agent.*` start, stop and restart agents
+//! (`crate::agents`).
 
 use std::sync::Arc;
 
@@ -11,14 +12,16 @@ use controlroom_protocol::agentd::DoctorReport;
 use controlroom_protocol::agentd::SessionCreateResult;
 use controlroom_protocol::agentd::methods::{DoctorReportMethod, SessionCreate};
 use controlroom_protocol::error::Resource;
+use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::session::PromptOrigin;
-use controlroom_protocol::ui::{TaskStatus, UiRequest, UiSessionCreateParams};
+use controlroom_protocol::ui::{TaskLink, TaskStatus, UiRequest, UiSessionCreateParams};
 use controlroom_protocol::{Ack, NoParams, RpcError, RpcRequest};
 use serde_json::Value;
 
 use super::{Conn, Reply, board, passthrough, people, reply, schedules, state, subscriptions};
 use crate::agentd::client::{CallOptions, CallTimeout};
-use crate::errors::{internal, not_found, store_error};
+use crate::agents::Verb;
+use crate::errors::{internal, invalid_params, not_found, store_error};
 use crate::hub::Focus;
 
 pub(super) async fn dispatch(
@@ -83,17 +86,22 @@ pub(super) async fn dispatch(
         UiRequest::SchedulesDelete(p) => reply(schedules::delete(conn, p)?),
         UiRequest::SchedulesRunNow(p) => reply(schedules::run_now(conn, p).await?),
 
-        UiRequest::DoctorReportMethod(_) => reply(doctor(conn).await?),
+        UiRequest::DoctorReportMethod(p) => reply(doctor(conn, &p.agent).await?),
+        UiRequest::AgentStart(p) => reply(lifecycle(conn, &p.agent, Verb::Start).await?),
+        UiRequest::AgentStop(p) => reply(lifecycle(conn, &p.agent, Verb::Stop).await?),
+        UiRequest::AgentRestart(p) => reply(lifecycle(conn, &p.agent, Verb::Restart).await?),
 
         // Everything else is in the pass-through table (checked above).
         other => Err(internal(format!("{} is not dispatched", other.method()))),
     }
 }
 
-/// `session.create`: the agent daemon creates the session with its first prompt (atomically,
+/// `session.create`: the agent's daemon creates the session with its first prompt (atomically,
 /// under the `op_id`), then the controller links it to the tasks, moving tasks in `backlog` or
 /// `todo` to `doing`. The controller fills in the prompt's origin (this connection's device),
-/// replacing whatever a client sent. Links are set-like, so a retry is safe.
+/// replacing whatever a client sent. A subagent's parent must be the agent's. The new session
+/// is the agent's from here on (it came over the agent's link). Links are set-like, so a retry
+/// is safe.
 async fn create(
     conn: &Arc<Conn>,
     p: UiSessionCreateParams,
@@ -108,17 +116,36 @@ async fn create(
             device: conn.device_ref(),
         };
     }
+    if let Some(parent) = create.parent_id
+        && hub.session_agent(parent)? != p.agent
+    {
+        return Err(invalid_params(format!(
+            "session {parent} doesn't run on agent {}",
+            p.agent
+        )));
+    }
     let created = hub
-        .agentd()?
+        .agent_client(&p.agent)?
         .call::<SessionCreate>(&create)
         .await
-        .map_err(passthrough::agentd_error)?;
+        .map_err(|e| passthrough::agentd_error(&p.agent, e))?;
     let session = created.session.id;
+    hub.session_created(&p.agent, &created.session);
+    if hub.session_agent(session)? != p.agent {
+        return Err(internal(format!(
+            "agent {} answered with session {session}, another agent's",
+            p.agent
+        )));
+    }
+    let link = TaskLink {
+        agent: p.agent.clone(),
+        session_id: session,
+    };
     for task in &p.task_ids {
         let mut st = hub.lock();
         let repo = hub.repo();
         let tasks = repo.tasks();
-        if !tasks.link(*task, session).map_err(store_error)? {
+        if !tasks.link(*task, &link).map_err(store_error)? {
             return Err(not_found(Resource::Task, task));
         }
         tasks
@@ -134,17 +161,24 @@ async fn create(
     Ok(created)
 }
 
-/// `doctor.report`: the agent daemon's checks.
-async fn doctor(conn: &Conn) -> Result<DoctorReport, RpcError> {
+/// `doctor.report`: the checks of `agent`'s daemon.
+async fn doctor(conn: &Conn, agent: &AgentId) -> Result<DoctorReport, RpcError> {
     let hub = &conn.hub;
     let options = CallOptions {
         timeout: CallTimeout::After(hub.services.tuning.slow_call_timeout),
         ..CallOptions::default()
     };
-    hub.agentd()?
+    hub.agent_client(agent)?
         .call_with::<DoctorReportMethod>(&NoParams {}, options)
         .await
-        .map_err(passthrough::agentd_error)
+        .map_err(|e| passthrough::agentd_error(agent, e))
+}
+
+/// `agent.start`, `agent.stop` and `agent.restart`, logged with the device.
+async fn lifecycle(conn: &Conn, agent: &AgentId, verb: Verb) -> Result<Ack, RpcError> {
+    crate::agents::act(&conn.hub, agent, verb).await?;
+    tracing::info!(%agent, ?verb, device = %passthrough::device(conn), "agent lifecycle");
+    Ok(Ack {})
 }
 
 #[cfg(test)]
@@ -162,6 +196,9 @@ mod tests {
             "unsubscribe",
             "session.create",
             "doctor.report",
+            "agent.start",
+            "agent.stop",
+            "agent.restart",
         ];
         let namespaces = [
             "tasks.",

@@ -1,6 +1,6 @@
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{DeviceId, SessionId};
-use controlroom_protocol::ui::{AuthMode, ContactScope, Priority, Task, TaskStatus};
+use controlroom_protocol::ids::{AgentId, DeviceId, SessionId};
+use controlroom_protocol::ui::{AuthMode, ContactScope, Priority, Task, TaskLink, TaskStatus};
 
 use super::*;
 
@@ -69,6 +69,10 @@ fn tasks_with_checklist_and_dangling_links() {
     let (store, owner) = store();
     let repo = store.owner(&owner);
     let (s1, s2) = (SessionId::generate(), SessionId::generate());
+    let link = |session_id| TaskLink {
+        agent: AgentId::new("agent-alpha"),
+        session_id,
+    };
     let task = repo
         .tasks()
         .insert(tasks::NewTask {
@@ -78,10 +82,10 @@ fn tasks_with_checklist_and_dangling_links() {
             priority: Priority::P1,
             notes: String::new(),
             checklist: vec!["a".into(), "c".into()],
-            links: vec![s1, s2],
+            links: vec![link(s1), link(s2)],
         })
         .unwrap();
-    assert_eq!(task.links, [s1, s2]);
+    assert_eq!(task.links, [link(s1), link(s2)]);
     let texts = |t: &Task| {
         t.checklist
             .iter()
@@ -241,15 +245,54 @@ fn auth_sessions_slide_and_expire() {
 fn contact_grants_are_listed_and_revoked() {
     let (store, owner) = store();
     let repo = store.owner(&owner);
-    let a = SessionId::generate();
+    let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
+    let (a, b, c) = (
+        SessionId::generate(),
+        SessionId::generate(),
+        SessionId::generate(),
+    );
+    for (session, agent) in [(a, &alpha), (b, &alpha), (c, &beta)] {
+        assert_eq!(
+            repo.session_agents().claim(session, agent).unwrap(),
+            Claim::Granted
+        );
+    }
     let contact_grant = repo
         .contact_grants()
-        .insert(a, a, ContactScope::Pair, None)
+        .insert(a, b, ContactScope::Pair, None)
         .unwrap();
+    assert_eq!(contact_grant.agent, alpha);
+    // Contact never crosses agents, nor reaches a session no agent has.
+    for (from, to) in [(a, c), (c, b), (a, SessionId::generate())] {
+        let refused = repo
+            .contact_grants()
+            .insert(from, to, ContactScope::Once, None);
+        assert!(
+            matches!(refused, Err(StoreError::Conflict(_))),
+            "{refused:?}"
+        );
+    }
     assert_eq!(
         repo.contact_grants().list().unwrap(),
         std::slice::from_ref(&contact_grant)
     );
     assert!(repo.contact_grants().delete(contact_grant.id).unwrap());
     assert!(!repo.contact_grants().delete(contact_grant.id).unwrap());
+}
+
+#[test]
+fn a_session_id_is_its_first_agents_while_it_exists() {
+    let (store, owner) = store();
+    let repo = store.owner(&owner);
+    let ids = repo.session_agents();
+    let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
+    let s = SessionId::generate();
+    assert_eq!(ids.claim(s, &alpha).unwrap(), Claim::Granted);
+    assert_eq!(ids.claim(s, &alpha).unwrap(), Claim::Granted);
+    assert_eq!(ids.claim(s, &beta).unwrap(), Claim::Taken(alpha.clone()));
+    // Only its agent releases it.
+    ids.release(s, &beta).unwrap();
+    assert_eq!(ids.list().unwrap(), [(s, alpha.clone())]);
+    ids.release(s, &alpha).unwrap();
+    assert_eq!(ids.claim(s, &beta).unwrap(), Claim::Granted);
 }

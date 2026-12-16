@@ -1,7 +1,7 @@
 //! Schedules (`schedules.*`, spec §8.1). Edits validate the spec and time zone and reset the
 //! timing when the spec, zone or `enabled` changes; the scheduler (`crate::schedules`) fires
-//! them at the agent daemon. A schedule can't be enabled on a session that is known to be
-//! closed.
+//! them at the daemon of the session's agent (fixed when the schedule is created). A
+//! schedule can't be enabled on a session that is known to be closed.
 //!
 //! Every write happens under the hub lock, like the scheduler's, so edits and the scheduler
 //! never interleave.
@@ -49,7 +49,7 @@ fn check_text(name: &str, message: &str) -> Result<(), RpcError> {
 
 /// Refuses enabling a schedule on a closed session (closing disables them).
 fn check_open(st: &HubState, session: SessionId) -> Result<(), RpcError> {
-    let state = st.global.sessions.get(&session).map(|s| s.state);
+    let state = st.sessions.get(session).map(|s| s.summary.state);
     if state == Some(SessionState::Closed) {
         return Err(invalid_params(
             "the session is closed; reopen it to enable its schedules",
@@ -71,6 +71,7 @@ fn get(conn: &Conn, id: ScheduleId) -> Result<Schedule, RpcError> {
 pub(super) fn create(conn: &Conn, p: Create) -> Result<Schedule, RpcError> {
     let r = recurrence(&p.spec, &p.timezone)?;
     check_text(&p.name, &p.message)?;
+    let agent = conn.hub.session_agent(p.session_id)?;
     let enabled = p.enabled.unwrap_or(true);
     let now = conn.hub.services.tuning.clock.now();
     let schedule = {
@@ -83,6 +84,7 @@ pub(super) fn create(conn: &Conn, p: Create) -> Result<Schedule, RpcError> {
             .repo()
             .schedules()
             .insert(NewSchedule {
+                agent,
                 session_id: p.session_id,
                 name: p.name,
                 spec: p.spec,

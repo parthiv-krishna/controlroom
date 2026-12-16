@@ -1,15 +1,14 @@
 //! The [`Controller`] handle the web shell drives.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use controlroom_protocol::ids::DeviceId;
-use controlroom_protocol::manifest::{Manifest, ManifestAgent};
 use controlroom_protocol::ui::AuthMode;
 use controlroom_protocol::{RpcError, UnixMillis};
 
 use crate::accounts::Accounts;
+use crate::agents::Systemctl;
 use crate::auth::{
     AuthError, Authenticated, Identity, NewLogin, Principal, random_token, token_hash,
 };
@@ -43,33 +42,6 @@ pub struct Controller {
     hubs: Arc<Mutex<HashMap<OwnerId, Arc<Hub>>>>,
 }
 
-/// The agent of the manifest at `path` that sessions run on: its only agent, or with several the
-/// first by name (the others wait for the agent manager). A manifest that can't be read leaves
-/// the controller without an agent, as one without agents does; both are logged.
-fn manifest_agent(path: &Path) -> Option<ManifestAgent> {
-    let manifest = std::fs::read_to_string(path)
-        .map_err(|e| e.to_string())
-        .and_then(|text| Manifest::parse(&text).map_err(|e| e.to_string()));
-    let mut agents = match manifest {
-        Ok(manifest) => manifest.agents,
-        Err(e) => {
-            tracing::error!(manifest = %path.display(), "no agent: {e}");
-            return None;
-        }
-    };
-    agents.sort_by(|a, b| a.name.cmp(&b.name));
-    match agents.len() {
-        0 => tracing::warn!(manifest = %path.display(), "no agent declared: sessions can't run"),
-        1 => {}
-        n => tracing::warn!(
-            manifest = %path.display(),
-            "{n} agents declared; sessions run on {} (the others wait for the agent manager)",
-            agents[0].name
-        ),
-    }
-    agents.into_iter().next()
-}
-
 impl Controller {
     /// Opens the store and starts every owner's hub. Must run inside a Tokio runtime.
     pub fn start(config: ControllerConfig) -> Result<Self, StartError> {
@@ -81,7 +53,8 @@ impl Controller {
             controller_id,
             auth: config.auth,
             push: config.push,
-            agent: config.agents_manifest.as_deref().and_then(manifest_agent),
+            agents_manifest: config.agents_manifest,
+            systemctl: config.systemctl.map(Systemctl::new),
             accounts: config
                 .accounts_socket
                 .map(|socket| Accounts::new(socket, config.tuning.call_timeout)),

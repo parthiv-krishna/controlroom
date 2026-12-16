@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use controlroom_protocol::ids::ControllerId;
-use controlroom_protocol::manifest::ManifestAgent;
 
+use crate::agents::Systemctl;
 use crate::auth::AuthPolicy;
+use crate::limits::Rate;
 use crate::notify::PushConfig;
 use crate::schedules::Clock;
 use crate::store::Store;
@@ -22,8 +23,14 @@ pub struct ControllerConfig {
     /// Web Push; `None` disables it.
     pub push: Option<PushConfig>,
     /// The agent manifest (`/etc/controlroom/agents.json` in a deployment): sessions run on its
-    /// agent. `None` runs without one (no sessions).
+    /// agents. Read at start and again every [`Tuning::agent_poll`]. `None` runs without agents
+    /// (no sessions).
     pub agents_manifest: Option<PathBuf>,
+    /// `systemctl`, which starts, stops and restarts the agents' VM units (polkit allows the
+    /// controller's user exactly those) and reports their state. `None`: the agents' lifecycle
+    /// isn't the controller's (`agent.*` are unsupported, an unreachable agent shows as
+    /// starting).
+    pub systemctl: Option<PathBuf>,
     /// The accounts service's models API socket (Settings › Models, and what the agent's pi
     /// gets); `None` runs without one.
     pub accounts_socket: Option<PathBuf>,
@@ -50,7 +57,7 @@ pub struct Tuning {
     pub auth_session_ttl: Duration,
     /// The scheduler's clock (the system clock by default; tests use a manual one).
     pub clock: Clock,
-    /// How often the agent's model configuration is pushed again while it is connected (it is
+    /// How often an agent's model configuration is pushed again while it is connected (it is
     /// pushed on connect and after Settings › Models changes too; the agent ignores one that
     /// changes nothing).
     pub configure_every: Duration,
@@ -60,6 +67,16 @@ pub struct Tuning {
     /// How long the scheduler waits before delivering a due schedule again after the agent
     /// daemon couldn't be reached (it also retries as soon as it connects).
     pub schedule_retry: Duration,
+    /// How often the manifest, the agents' VM units and their configuration links are looked
+    /// at (also right after a lifecycle action).
+    pub agent_poll: Duration,
+    /// Each agent's sessions feed: summaries applied to the state feed, coalesced per session
+    /// beyond it.
+    pub feed_rate: Rate,
+    /// Each agent's Web Push: pushes sent; beyond it they are dropped.
+    pub push_rate: Rate,
+    /// Sessions one agent may have; the controller ignores more.
+    pub max_sessions_per_agent: usize,
 }
 
 impl Default for Tuning {
@@ -78,6 +95,16 @@ impl Default for Tuning {
             schedule_retry: Duration::from_secs(30),
             configure_every: Duration::from_secs(60),
             catalog_timeout: Duration::from_secs(3),
+            agent_poll: Duration::from_secs(5),
+            feed_rate: Rate {
+                burst: 200,
+                per_second: 50.0,
+            },
+            push_rate: Rate {
+                burst: 10,
+                per_second: 1.0 / 60.0,
+            },
+            max_sessions_per_agent: 10_000,
         }
     }
 }
@@ -107,8 +134,10 @@ pub(crate) struct Services {
     pub controller_id: ControllerId,
     pub auth: AuthPolicy,
     pub push: Option<PushConfig>,
-    /// The agent sessions run on (the manifest's; one until the agent manager).
-    pub agent: Option<ManifestAgent>,
+    /// The agent manifest.
+    pub agents_manifest: Option<PathBuf>,
+    /// The agents' lifecycle, when the controller has it.
+    pub systemctl: Option<Systemctl>,
     /// The accounts service, when configured.
     pub accounts: Option<crate::accounts::Accounts>,
     pub tuning: Tuning,

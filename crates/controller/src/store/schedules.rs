@@ -4,7 +4,7 @@
 
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::agentd::IfBusy;
-use controlroom_protocol::ids::{ScheduleId, SessionId};
+use controlroom_protocol::ids::{AgentId, ScheduleId, SessionId};
 use controlroom_protocol::ui::{
     MissedPolicy, Schedule, ScheduleRun, ScheduleSpec, SchedulesUpdateParams,
 };
@@ -15,6 +15,8 @@ use super::{OwnerId, Store, StoreResult, enum_col, enum_str, json_col, parsed_co
 /// The fields of a new schedule.
 #[derive(Debug, Clone)]
 pub struct NewSchedule {
+    /// The session's agent.
+    pub agent: AgentId,
     /// The session.
     pub session_id: SessionId,
     /// Display name.
@@ -51,26 +53,27 @@ pub struct Schedules<'a> {
     owner: &'a OwnerId,
 }
 
-const COLUMNS: &str = "id, session_id, name, spec, timezone, message, enabled, if_busy, missed, \
-                       next_run, pending_run, recent_runs, created_at";
+const COLUMNS: &str = "id, agent_id, session_id, name, spec, timezone, message, enabled, if_busy, \
+                       missed, next_run, pending_run, recent_runs, created_at";
 
 fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Schedule> {
     let millis =
         |idx| -> rusqlite::Result<_> { Ok(row.get::<_, Option<i64>>(idx)?.map(UnixMillis)) };
     Ok(Schedule {
         id: parsed_col(row, 0)?,
-        session_id: parsed_col(row, 1)?,
-        name: row.get(2)?,
-        spec: json_col(row, 3)?,
-        timezone: row.get(4)?,
-        message: row.get(5)?,
-        enabled: row.get(6)?,
-        if_busy: enum_col(row, 7)?,
-        missed: enum_col(row, 8)?,
-        next_run: millis(9)?,
-        pending_run: millis(10)?,
-        recent_runs: json_col(row, 11)?,
-        created_at: UnixMillis(row.get(12)?),
+        agent: AgentId::new(row.get::<_, String>(1)?),
+        session_id: parsed_col(row, 2)?,
+        name: row.get(3)?,
+        spec: json_col(row, 4)?,
+        timezone: row.get(5)?,
+        message: row.get(6)?,
+        enabled: row.get(7)?,
+        if_busy: enum_col(row, 8)?,
+        missed: enum_col(row, 9)?,
+        next_run: millis(10)?,
+        pending_run: millis(11)?,
+        recent_runs: json_col(row, 12)?,
+        created_at: UnixMillis(row.get(13)?),
     })
 }
 
@@ -83,12 +86,14 @@ impl<'a> Schedules<'a> {
     pub fn insert(&self, s: NewSchedule) -> StoreResult<Schedule> {
         let id = ScheduleId::generate();
         self.store.lock().execute(
-            "INSERT INTO schedules (id, owner_id, session_id, name, spec, timezone, message,
-                                    enabled, if_busy, missed, next_run, recent_runs, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, '[]', ?12)",
+            "INSERT INTO schedules (id, owner_id, agent_id, session_id, name, spec, timezone,
+                                    message, enabled, if_busy, missed, next_run, recent_runs,
+                                    created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '[]', ?13)",
             rusqlite::params![
                 id.to_string(),
                 self.owner.as_str(),
+                s.agent.as_str(),
                 s.session_id.to_string(),
                 s.name,
                 to_json(&s.spec)?,

@@ -42,6 +42,7 @@ pub fn config(store_path: &Path, push: Option<PushConfig>) -> ControllerConfig {
         },
         push,
         agents_manifest: None,
+        systemctl: None,
         accounts_socket: None,
         tuning: tuning(),
     }

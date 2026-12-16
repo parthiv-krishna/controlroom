@@ -20,6 +20,7 @@ mod prefs;
 mod push;
 mod schedules;
 mod schema;
+mod session_agents;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,7 @@ pub use devices::Devices;
 pub use prefs::Prefs;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
 pub use schedules::{NewSchedule, Schedules, Timing};
+pub use session_agents::{Claim, SessionAgents};
 pub use tasks::{NewTask, Tasks};
 
 /// Errors from the client store.
@@ -213,6 +215,11 @@ pub struct OwnerRepo<'s> {
 }
 
 impl OwnerRepo<'_> {
+    /// Which agent each session runs on.
+    pub fn session_agents(&self) -> SessionAgents<'_> {
+        SessionAgents::new(self.store, &self.owner)
+    }
+
     /// Tasks, their checklists and session links.
     pub fn tasks(&self) -> Tasks<'_> {
         Tasks::new(self.store, &self.owner)

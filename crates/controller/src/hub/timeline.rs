@@ -18,16 +18,18 @@ use std::collections::BTreeMap;
 
 use controlroom_protocol::Seq;
 use controlroom_protocol::agentd::SessionEventsParams;
-use controlroom_protocol::ids::{SessionId, SubscriptionId};
+use controlroom_protocol::ids::{AgentId, SessionId, SubscriptionId};
 use controlroom_protocol::session::SessionDetail;
 use controlroom_protocol::timeline::{RawFrame, TimelineOp};
 
 use super::clients::ClientId;
 
-/// Identifies a fanout: a session, whether it carries the timeline, and the owning UI
+/// Identifies a fanout: an agent's session, whether it carries the timeline, and the owning UI
 /// subscription for raw-frame fanouts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct TimelineKey {
+    /// The session's agent: its daemon serves the subscription.
+    pub agent: AgentId,
     pub session_id: SessionId,
     /// `Some` for a dedicated raw-frame fanout.
     pub raw_owner: Option<SubscriptionId>,

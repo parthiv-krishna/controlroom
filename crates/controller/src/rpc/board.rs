@@ -4,8 +4,8 @@
 use controlroom_protocol::error::Resource;
 use controlroom_protocol::ids::{SessionId, TaskId};
 use controlroom_protocol::ui::{
-    ChecklistAddParams, ChecklistRemoveParams, ChecklistUpdateParams, Priority, Task, TaskRef,
-    TaskStatus, TasksCreateParams, TasksMoveParams, TasksUpdateParams,
+    ChecklistAddParams, ChecklistRemoveParams, ChecklistUpdateParams, Priority, Task, TaskLink,
+    TaskRef, TaskStatus, TasksCreateParams, TasksMoveParams, TasksUpdateParams,
 };
 use controlroom_protocol::{Ack, RpcError};
 
@@ -39,6 +39,11 @@ fn edit_task(
 }
 
 pub(super) fn tasks_create(conn: &Conn, p: TasksCreateParams) -> Result<Task, RpcError> {
+    let links = p
+        .links
+        .into_iter()
+        .map(|session| link_of(conn, session))
+        .collect::<Result<_, _>>()?;
     let task = NewTask {
         title: p.title,
         status: p.status.unwrap_or(TaskStatus::Backlog),
@@ -46,7 +51,7 @@ pub(super) fn tasks_create(conn: &Conn, p: TasksCreateParams) -> Result<Task, Rp
         priority: p.priority.unwrap_or(Priority::P2),
         notes: p.notes,
         checklist: p.checklist,
-        links: p.links,
+        links,
     };
     let mut st = conn.hub.lock();
     let task = conn.hub.repo().tasks().insert(task).map_err(store_error)?;
@@ -87,9 +92,18 @@ pub(super) fn tasks_delete(conn: &Conn, p: TaskRef) -> Result<Ack, RpcError> {
     Ok(Ack {})
 }
 
-/// Links can dangle: the session need not exist.
+/// A link to `session` with its agent; `unknown_session` when no agent has it.
+fn link_of(conn: &Conn, session: SessionId) -> Result<TaskLink, RpcError> {
+    Ok(TaskLink {
+        agent: conn.hub.session_agent(session)?,
+        session_id: session,
+    })
+}
+
+/// Links a session an agent has; the link stays when the session is deleted.
 pub(super) fn tasks_link(conn: &Conn, task: TaskId, session: SessionId) -> Result<Task, RpcError> {
-    edit_task(conn, task, |tasks| tasks.link(task, session))
+    let link = link_of(conn, session)?;
+    edit_task(conn, task, |tasks| tasks.link(task, &link))
 }
 
 pub(super) fn tasks_unlink(

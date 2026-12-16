@@ -1,5 +1,6 @@
 //! UI session subscriptions over the shared agent daemon subscriptions of the hub's fanouts:
-//! subscribing, resubscribing after a reconnect, and ending them.
+//! subscribing (on the daemon of the session's agent), resubscribing after an agent reconnects,
+//! and ending them.
 
 use std::sync::{Arc, Mutex};
 
@@ -9,7 +10,7 @@ use controlroom_protocol::agentd::{
     SessionSubscribeParams, SessionSubscribeResult, UnsubscribeParams,
 };
 use controlroom_protocol::error::Resource;
-use controlroom_protocol::ids::SubscriptionId;
+use controlroom_protocol::ids::{AgentId, SubscriptionId};
 use controlroom_protocol::{Ack, RpcError, RpcOutcome, Seq};
 
 use super::{Conn, Reply, reply};
@@ -28,7 +29,7 @@ async fn open(
 ) -> Result<SessionSubscribeResult, RpcError> {
     // The subscription the hook displaced (or orphaned), to end once the call returns.
     let ended: Arc<Mutex<Option<SubscriptionId>>> = Arc::default();
-    let (hook_hub, hook_ended) = (hub.clone(), ended.clone());
+    let (hook_hub, hook_ended, hook_key) = (hub.clone(), ended.clone(), key.clone());
     let options = CallOptions {
         on_response: Some(Box::new(move |response| {
             let RpcOutcome::Result(value) = &response.outcome else {
@@ -38,7 +39,7 @@ async fn open(
                 return;
             };
             let mut st = hook_hub.lock();
-            let displaced = match st.timelines.get_mut(&key) {
+            let displaced = match st.timelines.get_mut(&hook_key) {
                 Some(fanout) => fanout.subscribed(r.subscription_id, r.head_seq, r.detail),
                 // Every subscriber left meanwhile.
                 None => Some(r.subscription_id),
@@ -56,9 +57,9 @@ async fn open(
     let result = daemon
         .call_with::<SessionSubscribe>(&params, options)
         .await
-        .map_err(agentd_error)?;
+        .map_err(|e| agentd_error(&key.agent, e))?;
     if let Some(old) = ended.lock().unwrap_or_else(|p| p.into_inner()).take() {
-        hub.unsubscribe(old);
+        hub.unsubscribe(&key.agent, old);
     }
     Ok(result)
 }
@@ -72,9 +73,10 @@ pub(super) async fn subscribe(
 ) -> Result<Reply, RpcError> {
     let hub = &conn.hub;
     let _guard = hub.agentd_sub_lock.lock().await;
-    let daemon = hub.agentd()?;
+    let (agent, daemon) = hub.session_client(p.id)?;
     let ui_sub = SubscriptionId::generate();
     let key = TimelineKey {
+        agent,
         session_id: p.id,
         raw_owner: p.raw_since.map(|_| ui_sub),
         timeline: p.timeline,
@@ -85,14 +87,14 @@ pub(super) async fn subscribe(
         if !st.clients.contains_key(&conn.client) {
             return Err(client_gone());
         }
-        let fanout = st.timelines.entry(key).or_default();
+        let fanout = st.timelines.entry(key.clone()).or_default();
         let plan = fanout.add(ui_sub, conn.client, p.since_seq, p.raw_since, key.timeline);
         (plan, fanout.snapshot())
     };
     let (head_seq, detail) = match plan {
         JoinPlan::Join => (joined.0, joined.1),
         JoinPlan::Subscribe { since, raw_since } => {
-            match open(hub, &daemon, key, since, raw_since).await {
+            match open(hub, &daemon, key.clone(), since, raw_since).await {
                 Ok(r) => (r.head_seq, Some(r.detail)),
                 Err(e) => {
                     let mut st = hub.lock();
@@ -121,7 +123,7 @@ pub(super) async fn subscribe(
             .get_mut(&key)
             .map(|f| f.activate(&ui_sub))
             .unwrap_or_default();
-        st.send_timeline(key, deliveries);
+        st.send_timeline(&key, deliveries);
     }));
     Ok(reply)
 }
@@ -143,7 +145,7 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
         st.timelines
             .iter()
             .find(|(_, f)| f.has_subscriber(&sub, conn.client))
-            .map(|(key, _)| *key)
+            .map(|(key, _)| key.clone())
     };
     let Some(key) = found else {
         return Err(not_found(Resource::Subscription, sub));
@@ -159,29 +161,30 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
         }
     };
     if let Some(daemon_sub) = ended {
-        hub.unsubscribe(daemon_sub);
+        hub.unsubscribe(&key.agent, daemon_sub);
     }
     Ok(Ack {})
 }
 
-/// After the agent daemon reconnected: resumes every session subscription from the lowest seq
-/// its subscribers have, so they get exactly what they missed.
-pub(crate) async fn resubscribe(hub: &Arc<Hub>, daemon: &DaemonClient) {
+/// After `agent`'s daemon reconnected: resumes every subscription to the agent's sessions from
+/// the lowest seq its subscribers have, so they get exactly what they missed.
+pub(crate) async fn resubscribe(hub: &Arc<Hub>, agent: &AgentId, daemon: &DaemonClient) {
     let _guard = hub.agentd_sub_lock.lock().await;
     let wanted: Vec<_> = {
         let st = hub.lock();
         st.timelines
             .iter()
-            .filter(|(_, f)| f.daemon_sub().is_none())
-            .filter_map(|(k, f)| Some((*k, f.resume_plan()?)))
+            .filter(|(k, f)| k.agent == *agent && f.daemon_sub().is_none())
+            .filter_map(|(k, f)| Some((k.clone(), f.resume_plan()?)))
             .collect()
     };
     for (key, plan) in wanted {
         let JoinPlan::Subscribe { since, raw_since } = plan else {
             continue;
         };
+        let session = key.session_id;
         if let Err(e) = open(hub, daemon, key, since, raw_since).await {
-            tracing::warn!(session = %key.session_id, error = %e.message, "resubscribing a session");
+            tracing::warn!(%agent, %session, error = %e.message, "resubscribing a session");
         }
     }
 }

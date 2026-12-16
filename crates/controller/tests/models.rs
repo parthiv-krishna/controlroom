@@ -174,12 +174,15 @@ async fn settings_answer_while_the_agent_is_away() {
     let mut laptop = ui(&controller, "laptop").await;
     agentd.wait_connected(1).await;
     laptop
-        .wait("the agent is reached", |m| m.agent["reachable"] == true)
+        .wait("the agent runs", |m| {
+            m.agent_state("agent-alpha") == "running"
+        })
         .await;
-    assert_eq!(laptop.mirror.agent["name"], "agent-alpha");
     agentd.set_down(true);
     laptop
-        .wait("the agent is away", |m| m.agent["reachable"] == false)
+        .wait("the agent is away", |m| {
+            m.agent_state("agent-alpha") == "starting"
+        })
         .await;
     let state = laptop.ok("models.list", json!({})).await;
     assert_eq!(state["models"], json!([]));
@@ -308,7 +311,9 @@ async fn a_stalled_periodic_push_doesnt_hold_up_the_agent_link() {
     let since = Instant::now();
     agentd.set_down(true);
     laptop
-        .wait("the agent is away", |m| m.agent["reachable"] == false)
+        .wait("the agent is away", |m| {
+            m.agent_state("agent-alpha") == "starting"
+        })
         .await;
     agentd.set_down(false);
     agentd.wait_connected(2).await;

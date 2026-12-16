@@ -1,5 +1,7 @@
-//! Table-driven pass-through: session-scoped methods to the agent daemon, Settings › Models
-//! (`models.*`) to the accounts service.
+//! Table-driven pass-through: session-scoped methods to the daemon of the session's agent (the
+//! one the session arrived from, never another), the agent-scoped ones (`agent` names the agent,
+//! and is taken out) to that agent's daemon, Settings › Models (`models.*`) to the accounts
+//! service.
 //!
 //! The params are the callee's, unchanged. The controller fills in what only it knows
 //! (per [`Fill`]) and forwards the call unchanged otherwise: `op_id`s pass through as they
@@ -16,6 +18,7 @@
 use std::sync::Arc;
 
 use controlroom_protocol::accounts::{LoginState, LoginStep, ModelsState};
+use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::session::PromptOrigin;
 use controlroom_protocol::{ErrorData, RpcError};
 use serde_json::{Map, Value};
@@ -23,7 +26,6 @@ use serde_json::{Map, Value};
 use super::{Conn, Reply};
 use crate::agentd::client::{CallError, CallOptions, CallTimeout};
 use crate::errors::{internal, invalid_params};
-use crate::hub::agentd_unavailable;
 
 /// What the controller fills in before forwarding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +42,10 @@ pub(crate) enum Fill {
 /// Who answers a passed-through method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum To {
-    /// The agent daemon.
-    Agentd,
+    /// The daemon of the agent of the session in `id`.
+    Session,
+    /// The daemon of the agent in `agent`.
+    Agent,
     /// The accounts service, with what to do after (see [`Models`]).
     Accounts(Models),
 }
@@ -73,7 +77,7 @@ struct Entry {
 const fn plain(method: &'static str) -> Entry {
     Entry {
         method,
-        to: To::Agentd,
+        to: To::Session,
         fill: Fill::None,
         slow: false,
         audit: Audit::None,
@@ -83,6 +87,14 @@ const fn plain(method: &'static str) -> Entry {
 const fn fill(method: &'static str, fill: Fill) -> Entry {
     Entry {
         fill,
+        ..plain(method)
+    }
+}
+
+/// A call to an agent's daemon about the agent, not a session.
+const fn agent(method: &'static str) -> Entry {
+    Entry {
+        to: To::Agent,
         ..plain(method)
     }
 }
@@ -145,9 +157,9 @@ const TABLE: &[Entry] = &[
     fill("todo.update", Fill::Responder),
     fill("todo.remove", Fill::Responder),
     fill("todo.reorder", Fill::Responder),
-    plain("agents.list"),
-    plain("settings.get"),
-    plain("settings.set"),
+    agent("agents.list"),
+    agent("settings.get"),
+    agent("settings.set"),
     models_read("models.list", Models::State),
     models_change("models.set_key", false, Models::Change),
     models_change("models.set_gateway", false, Models::Change),
@@ -164,7 +176,7 @@ const TABLE: &[Entry] = &[
     models_read("models.accounts", Models::Other),
 ];
 
-/// Whether `method` is passed through to the agent daemon.
+/// Whether `method` is passed through.
 pub(crate) fn is_passed_through(method: &str) -> bool {
     TABLE.iter().any(|e| e.method == method)
 }
@@ -183,16 +195,19 @@ fn object(params: Value) -> Result<Map<String, Value>, RpcError> {
     }
 }
 
-/// A failed agent daemon call, for the UI: its errors pass through unchanged; a lost
+/// A failed call to `agent`'s daemon, for the UI: its errors pass through unchanged; a lost
 /// connection is `timeout`, as while it can't be reached.
-pub(crate) fn agentd_error(e: CallError) -> RpcError {
+pub(crate) fn agentd_error(agent: &AgentId, e: CallError) -> RpcError {
     match e {
         CallError::Rpc(e) => e,
         CallError::Timeout(after) => RpcError::new(
             ErrorData::Timeout,
-            format!("the agent daemon didn't answer within {after:?}"),
+            format!("agent {agent} didn't answer within {after:?}"),
         ),
-        CallError::Closed(_) => agentd_unavailable(),
+        CallError::Closed(_) => RpcError::new(
+            ErrorData::Timeout,
+            format!("agent {agent} can't be reached"),
+        ),
         CallError::Encode(e) => internal(e),
     }
 }
@@ -226,20 +241,34 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
     } else {
         CallTimeout::Default
     };
+    let options = CallOptions {
+        timeout,
+        ..CallOptions::default()
+    };
     let value = match entry.to {
-        To::Agentd => conn
-            .hub
-            .agentd()?
-            .call_raw_with(
-                method,
-                Value::Object(params),
-                CallOptions {
-                    timeout,
-                    ..CallOptions::default()
-                },
-            )
-            .await
-            .map_err(agentd_error)?,
+        To::Session => {
+            let id: SessionId = params
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse().ok())
+                .ok_or_else(|| invalid_params("the session `id` is missing"))?;
+            let (agent, daemon) = conn.hub.session_client(id)?;
+            daemon
+                .call_raw_with(method, Value::Object(params), options)
+                .await
+                .map_err(|e| agentd_error(&agent, e))?
+        }
+        To::Agent => {
+            let agent = params
+                .remove("agent")
+                .and_then(|a| a.as_str().map(AgentId::new))
+                .ok_or_else(|| invalid_params("the `agent` is missing"))?;
+            conn.hub
+                .agent_client(&agent)?
+                .call_raw_with(method, Value::Object(params), options)
+                .await
+                .map_err(|e| agentd_error(&agent, e))?
+        }
         To::Accounts(after) => {
             let accounts = conn.hub.services.accounts.as_ref().ok_or_else(|| {
                 RpcError::new(ErrorData::Unsupported, "no accounts service is configured")
@@ -259,7 +288,7 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
 }
 
 /// The connection's device, for the log.
-fn device(conn: &Conn) -> String {
+pub(super) fn device(conn: &Conn) -> String {
     conn.device_ref().map_or_else(
         || "an unregistered device".to_owned(),
         |d| format!("{} ({})", d.label, d.device_id),

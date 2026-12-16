@@ -44,7 +44,8 @@ async fn the_feed_shows_the_agent_daemons_sessions() {
             json!({"task_id": task["id"], "session_id": a}),
         )
         .await;
-    assert_eq!(linked["links"], json!([a]));
+    let link = json!([{"agent": "agent-alpha", "session_id": a}]);
+    assert_eq!(linked["links"], link);
 
     // Another tab sees the same sessions and tasks.
     phone
@@ -52,7 +53,7 @@ async fn the_feed_shows_the_agent_daemons_sessions() {
             m.sessions.len() == 3
                 && m.tasks
                     .get(task["id"].as_str().unwrap())
-                    .is_some_and(|t| t["links"] == json!([a]))
+                    .is_some_and(|t| t["links"] == link)
         })
         .await;
 
@@ -84,6 +85,7 @@ async fn sessions_are_created_and_driven_through_the_agent_daemon() {
     // The controller fills the prompt's origin, then links the task.
     let params = json!({
         "op_id": op(),
+        "agent": "agent-alpha",
         "name": "triage",
         "prompt": {"content": text("hi"), "origin": {"kind": "user", "device": {"device_id": "evil", "label": "x"}}},
         "task_ids": [task["id"]],
@@ -93,10 +95,11 @@ async fn sessions_are_created_and_driven_through_the_agent_daemon() {
     let sent = &agentd.calls("session.create")[0];
     assert_eq!(sent["name"], "triage");
     assert_eq!(sent["prompt"]["origin"]["device"]["device_id"], "laptop");
-    assert!(sent.get("task_ids").is_none());
+    assert!(sent.get("task_ids").is_none() && sent.get("agent").is_none());
     next.wait("the task is linked and in progress", |m| {
         let t = &m.tasks[task["id"].as_str().unwrap()];
-        t["links"] == json!([session]) && t["status"] == "doing"
+        t["links"] == json!([{"agent": "agent-alpha", "session_id": session}])
+            && t["status"] == "doing"
     })
     .await;
     next.wait("the session is in the feed", |m| {

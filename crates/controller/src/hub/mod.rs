@@ -1,18 +1,25 @@
-//! One owner's live state: the agent daemon's sessions, the UI state feed, session
-//! subscription fan-out, connected UI clients and their focus, and the event bus.
+//! One owner's live state: every agent's sessions, the declared agents, the UI state feed,
+//! session subscription fan-out, connected UI clients and their focus, and the event bus.
 //!
 //! The state sits behind one `std::sync::Mutex` that is never held across an `.await`. Store
 //! writes that produce feed events run under it too (lock order: hub, then store), so the feed
 //! order matches the store's. Subsystems react to changes through the [`bus`] instead of
 //! adding state here.
+//!
+//! Everything about a session is keyed by its agent too: the agent comes from the link the
+//! session arrived on ([`sessions`]), and calls about a session go to that agent's link only.
 
+mod agents;
 mod bus;
 mod clients;
+mod credentials;
 mod feed;
-mod global;
+mod sessions;
+#[cfg(test)]
+pub(crate) mod tests;
 mod timeline;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -20,38 +27,37 @@ use std::time::Duration;
 use controlroom_protocol::agentd::SessionEventsParams;
 use controlroom_protocol::error::Resource;
 use controlroom_protocol::ids::{
-    ContactGrantId, DeviceId, ScheduleId, SessionId, SubscriptionId, TaskId,
+    AgentId, ContactGrantId, DeviceId, ScheduleId, SessionId, SubscriptionId, TaskId,
 };
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::ui::notifications::{SessionEvents, StateEvents};
 use controlroom_protocol::ui::{
-    AgentLink, Device, Schedule, StateChange, StateEvent, StateEventsParams, StateSnapshot, Task,
+    Device, Schedule, StateChange, StateEvent, StateEventsParams, StateSnapshot, Task,
 };
 use controlroom_protocol::{ErrorData, RpcError};
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast};
 use tokio::time::Instant;
 
+pub(crate) use agents::Agents;
 pub(crate) use bus::BusEvent;
 pub use clients::CloseReason;
 pub(crate) use clients::{ClientEntry, ClientId, ClientSink, Credentials, Focus};
-pub(crate) use global::GlobalSessions;
+pub(crate) use sessions::{SessionChange, SessionEntry, Sessions};
 pub(crate) use timeline::{Delivery, Fanout, JoinPlan, TimelineKey};
 
 use crate::agentd::client::DaemonClient;
 use crate::config::Services;
-use crate::errors::{internal, not_found, store_error};
+use crate::errors::{internal, invalid_params, not_found, store_error};
 use crate::store::{OwnerId, OwnerRepo};
 
 /// The hub's mutable state.
 pub(crate) struct HubState {
     /// The UI state feed.
     pub feed: feed::StateFeed,
-    /// The agent daemon's sessions.
-    pub global: GlobalSessions,
-    /// The connection to the agent daemon, while it is up.
-    pub agentd: Option<DaemonClient>,
-    /// The agent sessions run on, and whether its daemon is reached.
-    pub agent: AgentLink,
+    /// Every agent's sessions.
+    pub sessions: Sessions,
+    /// The declared agents, by name.
+    pub agents: Agents,
     pub clients: HashMap<ClientId, ClientEntry>,
     pub timelines: HashMap<TimelineKey, Fanout>,
     bus: broadcast::Sender<BusEvent>,
@@ -62,37 +68,42 @@ pub(crate) struct Hub {
     pub owner: OwnerId,
     pub services: Arc<Services>,
     state: Mutex<HubState>,
-    /// Serializes session subscription changes on the agent daemon.
+    /// Serializes session subscription changes on the agents' daemons.
     pub agentd_sub_lock: Arc<tokio::sync::Mutex<()>>,
     /// Fires the owner's schedules.
     pub scheduler: crate::schedules::Scheduler,
-    /// The agent daemon link task.
+    /// Makes the agent manager look at the agents now.
+    pub agents_wake: Arc<Notify>,
+    /// The agent manager task.
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     next_client: AtomicU64,
 }
 
 impl Hub {
-    /// Starts the notifier, the scheduler and the agent daemon link.
+    /// Starts the notifier, the scheduler and the agent manager.
     pub(crate) fn start(services: Arc<Services>, owner: OwnerId) -> Result<Arc<Self>, RpcError> {
         services.store.ensure_owner(&owner).map_err(store_error)?;
+        let owners = services
+            .store
+            .owner(&owner)
+            .session_agents()
+            .list()
+            .map_err(store_error)?;
         let (bus, _) = broadcast::channel(bus::BUS_CAPACITY);
         let hub = Arc::new(Self {
             owner,
             services: services.clone(),
             state: Mutex::new(HubState {
                 feed: feed::StateFeed::new(feed::RETAINED_CHANGES),
-                global: GlobalSessions::default(),
-                agentd: None,
-                agent: AgentLink {
-                    name: services.agent.as_ref().map(|a| a.name.clone()),
-                    reachable: false,
-                },
+                sessions: Sessions::new(owners),
+                agents: BTreeMap::new(),
                 clients: HashMap::new(),
                 timelines: HashMap::new(),
                 bus,
             }),
             agentd_sub_lock: Arc::default(),
             scheduler: crate::schedules::Scheduler::default(),
+            agents_wake: Arc::default(),
             tasks: Mutex::new(Vec::new()),
             next_client: AtomicU64::new(1),
         });
@@ -101,14 +112,8 @@ impl Hub {
             tokio::spawn(crate::notify::run(Arc::downgrade(&hub), push, events));
         }
         hub.scheduler.start(&hub);
-        let mut tasks = Vec::new();
-        if let Some(agent) = services.agent.clone() {
-            tasks.push(tokio::spawn(crate::agentd::run(
-                Arc::downgrade(&hub),
-                agent,
-            )));
-        }
-        *hub.tasks.lock().unwrap_or_else(|p| p.into_inner()) = tasks;
+        let manager = tokio::spawn(crate::agents::run(Arc::downgrade(&hub)));
+        *hub.tasks.lock().unwrap_or_else(|p| p.into_inner()) = vec![manager];
         Ok(hub)
     }
 
@@ -126,7 +131,8 @@ impl Hub {
         self.lock().bus.subscribe()
     }
 
-    /// Stops the scheduler and the agent daemon link, and closes every UI client.
+    /// Stops the scheduler and the agent manager (and with it the links), and closes every UI
+    /// client.
     pub(crate) async fn shutdown(&self) {
         self.scheduler.stop().await;
         for task in self
@@ -141,72 +147,145 @@ impl Hub {
         for client in st.clients.values() {
             client.sink.close(CloseReason::Shutdown);
         }
-        if let Some(agentd) = st.agentd.take() {
-            agentd.close();
+        for agent in st.agents.values_mut() {
+            if let Some(client) = agent.client.take() {
+                client.close();
+            }
         }
     }
 
-    /// A cached session summary.
-    pub(crate) fn session(&self, session: SessionId) -> Option<SessionSummary> {
-        self.lock().global.sessions.get(&session).cloned()
+    /// A cached session with its agent.
+    pub(crate) fn session(&self, session: SessionId) -> Option<SessionEntry> {
+        self.lock().sessions.get(session).cloned()
     }
 
-    /// Routes a session subscription's events to its fanout.
-    pub(crate) fn timeline_events(&self, p: &SessionEventsParams) {
+    /// Applies a batch of `agent`'s session changes (from its intake).
+    pub(crate) fn apply_sessions(&self, agent: &AgentId, changes: Vec<(SessionId, SessionChange)>) {
+        let max = self.services.tuning.max_sessions_per_agent;
+        self.lock()
+            .apply_sessions(&self.repo(), max, agent, changes);
+    }
+
+    /// A session `agent`'s daemon just created (its answer to `session.create`): the agent's
+    /// from now on, unless its feed brought it first.
+    pub(crate) fn session_created(&self, agent: &AgentId, summary: &SessionSummary) {
+        if self.lock().sessions.get(summary.id).is_none() {
+            let change = SessionChange::Upsert(Box::new(summary.clone()));
+            self.apply_sessions(agent, vec![(summary.id, change)]);
+        }
+    }
+
+    /// Routes `agent`'s session subscription events to its fanout.
+    pub(crate) fn timeline_events(&self, agent: &AgentId, p: &SessionEventsParams) {
         let st = &mut *self.lock();
         let key = st
             .timelines
             .iter()
-            .find(|(_, f)| f.daemon_sub() == Some(p.subscription_id))
-            .map(|(k, _)| *k);
+            .find(|(k, f)| k.agent == *agent && f.daemon_sub() == Some(p.subscription_id))
+            .map(|(k, _)| k.clone());
         if let Some(key) = key {
             let deliveries = st
                 .timelines
                 .get_mut(&key)
                 .map(|f| f.deliver(p))
                 .unwrap_or_default();
-            st.send_timeline(key, deliveries);
+            st.send_timeline(&key, deliveries);
         }
     }
 
-    // --- The agent daemon -------------------------------------------------------------------
+    // --- Agents -------------------------------------------------------------------------------
 
-    /// The agent daemon said hello.
-    pub(crate) fn agentd_connected(&self, client: DaemonClient) {
+    /// `agent`'s daemon said hello.
+    pub(crate) fn agent_connected(&self, agent: &AgentId, client: DaemonClient) {
         let mut st = self.lock();
-        st.agentd = Some(client);
-        st.set_reachable(true);
-        let _ = st.bus.send(BusEvent::Agentd { connected: true });
+        let Some(entry) = st.agents.get_mut(agent) else {
+            client.close();
+            return;
+        };
+        entry.client = Some(client);
+        entry.incompatible = None;
+        st.refresh_agent(agent);
+        let _ = st.bus.send(BusEvent::Agent { connected: true });
     }
 
-    /// The agent daemon connection `client` is gone (a newer one is left alone).
-    pub(crate) fn agentd_disconnected(&self, client: &DaemonClient) {
+    /// `agent`'s daemon connection `client` is gone (a newer one is left alone).
+    pub(crate) fn agent_disconnected(&self, agent: &AgentId, client: &DaemonClient) {
         let mut st = self.lock();
-        let current = st
-            .agentd
+        let Some(entry) = st.agents.get_mut(agent) else {
+            return;
+        };
+        if !entry
+            .client
             .as_ref()
-            .is_some_and(|c| c.same_connection(client));
-        if !current {
+            .is_some_and(|c| c.same_connection(client))
+        {
             return;
         }
-        st.agentd = None;
-        st.global.sub = None;
-        for fanout in st.timelines.values_mut() {
-            fanout.disconnected();
+        entry.client = None;
+        for (key, fanout) in st.timelines.iter_mut() {
+            if key.agent == *agent {
+                fanout.disconnected();
+            }
         }
-        st.set_reachable(false);
-        let _ = st.bus.send(BusEvent::Agentd { connected: false });
+        st.refresh_agent(agent);
+        let _ = st.bus.send(BusEvent::Agent { connected: false });
     }
 
-    /// The agent daemon connection, or `timeout` (the protocol's answer while it can't be
-    /// reached).
-    pub(crate) fn agentd(&self) -> Result<DaemonClient, RpcError> {
-        self.agentd_client().ok_or_else(agentd_unavailable)
+    /// `agent`'s daemon refused this controller's protocol: the agent is failed until it
+    /// connects, and the manager looks at it now (a newer configuration restarts it).
+    pub(crate) fn agent_incompatible(&self, agent: &AgentId, why: String) {
+        let mut st = self.lock();
+        if let Some(entry) = st.agents.get_mut(agent) {
+            if entry.incompatible.as_ref() != Some(&why) {
+                tracing::warn!(%agent, "{why}");
+            }
+            entry.incompatible = Some(why);
+            st.refresh_agent(agent);
+        }
+        self.agents_wake.notify_one();
     }
 
-    /// The agent daemon connection, while it is up.
-    pub(crate) fn agentd_client(&self) -> Option<DaemonClient> {
-        self.lock().agentd.clone()
+    /// `agent`'s daemon connection, or why a call to the agent can't go through (an agent that
+    /// isn't declared is `invalid_params`).
+    pub(crate) fn agent_client(&self, agent: &AgentId) -> Result<DaemonClient, RpcError> {
+        self.lock()
+            .agents
+            .get(agent)
+            .ok_or_else(|| invalid_params(format!("no agent {agent} is declared")))?
+            .connection()
+    }
+
+    /// The agent a session runs on, or `unknown_session`.
+    pub(crate) fn session_agent(&self, session: SessionId) -> Result<AgentId, RpcError> {
+        self.lock()
+            .sessions
+            .agent_of(session)
+            .cloned()
+            .ok_or_else(|| {
+                RpcError::new(
+                    ErrorData::UnknownSession { id: session },
+                    format!("no agent has session {session}"),
+                )
+            })
+    }
+
+    /// The connection to the daemon of the agent a session runs on.
+    pub(crate) fn session_client(
+        &self,
+        session: SessionId,
+    ) -> Result<(AgentId, DaemonClient), RpcError> {
+        let agent = self.session_agent(session)?;
+        let client = self.agent_client(&agent)?;
+        Ok((agent, client))
+    }
+
+    /// Every agent's daemon connection that is up.
+    pub(crate) fn connected_agents(&self) -> Vec<(AgentId, DaemonClient)> {
+        self.lock()
+            .agents
+            .iter()
+            .filter_map(|(name, a)| Some((name.clone(), a.client.clone()?)))
+            .collect()
     }
 
     // --- UI clients ---------------------------------------------------------------------
@@ -240,9 +319,9 @@ impl Hub {
                 let _ = st.bus.send(BusEvent::PresenceChanged);
             }
             let mut ended = Vec::new();
-            st.timelines.retain(|_, fanout| {
+            st.timelines.retain(|key, fanout| {
                 if fanout.remove_client(id) {
-                    ended.extend(fanout.daemon_sub());
+                    ended.extend(fanout.daemon_sub().map(|sub| (key.agent.clone(), sub)));
                     false
                 } else {
                     true
@@ -250,14 +329,14 @@ impl Hub {
             });
             ended
         };
-        for sub in ended {
-            self.unsubscribe(sub);
+        for (agent, sub) in ended {
+            self.unsubscribe(&agent, sub);
         }
     }
 
-    /// Ends a session subscription on the agent daemon in the background.
-    pub(crate) fn unsubscribe(&self, sub: SubscriptionId) {
-        if let Ok(daemon) = self.agentd() {
+    /// Ends a session subscription on `agent`'s daemon in the background.
+    pub(crate) fn unsubscribe(&self, agent: &AgentId, sub: SubscriptionId) {
+        if let Ok(daemon) = self.agent_client(agent) {
             tokio::spawn(async move {
                 let params = controlroom_protocol::agentd::UnsubscribeParams {
                     subscription_id: sub,
@@ -333,12 +412,12 @@ impl Hub {
     pub(crate) fn snapshot(&self, st: &HubState) -> Result<StateSnapshot, RpcError> {
         let repo = self.repo();
         Ok(StateSnapshot {
-            sessions: st.global.feed(),
+            sessions: st.sessions.feed(),
             tasks: repo.tasks().list().map_err(store_error)?,
             contact_grants: repo.contact_grants().list().map_err(store_error)?,
             schedules: repo.schedules().list().map_err(store_error)?,
             devices: repo.devices().list().map_err(store_error)?,
-            agent: st.agent.clone(),
+            agents: st.agents_info(),
         })
     }
 
@@ -364,21 +443,7 @@ impl Hub {
     }
 }
 
-/// The error while the agent daemon can't be reached.
-pub(crate) fn agentd_unavailable() -> RpcError {
-    RpcError::new(ErrorData::Timeout, "the agent daemon can't be reached")
-}
-
 impl HubState {
-    /// Records whether the agent's daemon is reached, emitting the change.
-    fn set_reachable(&mut self, reachable: bool) {
-        if self.agent.reachable != reachable {
-            self.agent.reachable = reachable;
-            let agent = self.agent.clone();
-            self.emit(StateEvent::AgentChanged { agent });
-        }
-    }
-
     /// Records a change of the state feed and fans it out to its subscriptions.
     pub(crate) fn emit(&mut self, event: StateEvent) {
         let change: StateChange = self.feed.push(event);
@@ -425,7 +490,7 @@ impl HubState {
     }
 
     /// Sends timeline deliveries to their clients.
-    pub(crate) fn send_timeline(&self, key: TimelineKey, deliveries: Vec<Delivery>) {
+    pub(crate) fn send_timeline(&self, key: &TimelineKey, deliveries: Vec<Delivery>) {
         for d in deliveries {
             let Some(client) = self.clients.get(&d.client) else {
                 continue;

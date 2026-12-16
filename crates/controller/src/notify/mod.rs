@@ -12,6 +12,9 @@
 //!   the store before sending (released again if the send fails, so a later change retries).
 //! - **Focus:** a device with a visible client showing the session is skipped.
 //! - **Restarts:** waiting pushes are rebuilt from current attention (`pending`).
+//! - **Per agent:** an agent has a bounded number of pushes waiting (`pending`) and sends at
+//!   most [`crate::Tuning::push_rate`]; beyond it its pushes are dropped (and logged), so one
+//!   agent can't flood the phone.
 //! - **What pushes:** approvals and problems, the agent's warning and error notices (or errors
 //!   only), and, if opted in, questions and finished runs (`prefs`).
 //! - **Payloads** ([`PushPayload`]) carry metadata only: the session id and name, the
@@ -30,11 +33,12 @@ pub(crate) mod prefs;
 mod tests;
 mod webpush;
 
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{DeviceId, SessionId};
+use controlroom_protocol::ids::{AgentId, DeviceId, SessionId};
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::timeline::NoticeLevel;
 use controlroom_protocol::ui::{NoticePush, NotificationPreferences, PushPayload};
@@ -46,8 +50,12 @@ pub use webpush::{VapidKey, VapidKeyError, WebPushSender};
 
 use crate::attention::{self, AttentionEvent, AttentionKind};
 use crate::hub::{BusEvent, Hub};
+use crate::limits::Bucket;
 use crate::store::{Delivery, PushSubscriptionRow, StoreResult};
 use pending::Queue;
+
+/// Each agent's push rate.
+type Buckets = HashMap<AgentId, Bucket>;
 
 /// How long the dedup log remembers a delivery.
 const DEDUP_RETENTION: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -157,6 +165,7 @@ pub(crate) async fn run(
     mut bus: broadcast::Receiver<BusEvent>,
 ) {
     let mut queue = Queue::default();
+    let mut buckets = Buckets::default();
     loop {
         let wake = queue.next_wake();
         let event = tokio::select! {
@@ -172,7 +181,7 @@ pub(crate) async fn run(
             Some(Err(broadcast::error::RecvError::Closed)) => return,
             None => {}
         }
-        flush(&hub, &config, &mut queue).await;
+        flush(&hub, &config, &mut queue, &mut buckets).await;
     }
 }
 
@@ -187,7 +196,11 @@ async fn sleep_until(at: Option<Instant>) {
 /// Queues a session's new occurrences (if they push at all) and drops the ones dealt with.
 fn observe(hub: &Hub, queue: &mut Queue, event: BusEvent) {
     match event {
-        BusEvent::Session { previous, current } => {
+        BusEvent::Session {
+            agent,
+            previous,
+            current,
+        } => {
             queue.retain_session(current.id, |e| e.still_pending(&current));
             let events = attention::detect(previous.as_deref(), &current);
             if events.is_empty() {
@@ -202,7 +215,9 @@ fn observe(hub: &Hub, queue: &mut Queue, event: BusEvent) {
             };
             let due = Instant::now() + Duration::from_secs(prefs.delay_s.into());
             for event in events.into_iter().filter(|e| wanted(&prefs, e.kind)) {
-                queue.add(current.id, event, due);
+                if !queue.add(&agent, current.id, event, due) {
+                    tracing::warn!(%agent, "too many pushes of one agent waiting; dropped one");
+                }
             }
         }
         BusEvent::SessionRemoved { session_id } => {
@@ -216,7 +231,7 @@ fn observe(hub: &Hub, queue: &mut Queue, event: BusEvent) {
 }
 
 /// Sends the due pushes unless the owner is active (then they wait until the user leaves).
-async fn flush(hub: &Hub, config: &PushConfig, queue: &mut Queue) {
+async fn flush(hub: &Hub, config: &PushConfig, queue: &mut Queue, buckets: &mut Buckets) {
     let now = Instant::now();
     if !queue.any_due(now) {
         return;
@@ -238,8 +253,11 @@ async fn flush(hub: &Hub, config: &PushConfig, queue: &mut Queue) {
     if held.is_some() {
         return;
     }
-    for (session, event) in queue.take_due(now) {
-        if let Err(e) = deliver(hub, config, &prefs, session, &event).await {
+    for (agent, session, event) in queue.take_due(now) {
+        let bucket = buckets
+            .entry(agent.clone())
+            .or_insert_with(|| Bucket::new(hub.services.tuning.push_rate));
+        if let Err(e) = deliver(hub, config, &prefs, (&agent, bucket), session, &event).await {
             tracing::warn!(error = %e, "delivering a notification");
         }
     }
@@ -250,16 +268,24 @@ async fn deliver(
     hub: &Hub,
     config: &PushConfig,
     prefs: &NotificationPreferences,
+    (agent, bucket): (&AgentId, &mut Bucket),
     session_id: SessionId,
     event: &AttentionEvent,
 ) -> StoreResult<()> {
     if !wanted(prefs, event.kind) {
         return Ok(());
     }
-    let Some(session) = hub.session(session_id).filter(|s| event.still_pending(s)) else {
+    let Some(session) = hub
+        .session(session_id)
+        .filter(|s| s.agent == *agent && event.still_pending(&s.summary))
+    else {
         return Ok(());
     };
-    let subject = Subject::of(&session);
+    if bucket.take(1) == 0 {
+        tracing::warn!(%agent, session = %session_id, "an agent pushes too often; dropped a push");
+        return Ok(());
+    }
+    let subject = Subject::of(&session.summary);
     let body = serde_json::to_vec(&subject.payload(event.kind))?;
     let urgent = event.kind == AttentionKind::Approval;
     let event_key = event.event_key();

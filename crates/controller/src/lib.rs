@@ -1,13 +1,13 @@
-//! The controller: client store, hub and event bus, the agent daemon link, UI API, attention
-//! and push. The web shell (`crates/web`) wraps it in HTTP.
+//! The controller: client store, hub and event bus, the agent manager and the links to the
+//! agents' daemons, UI API, attention and push. The web shell (`crates/web`) wraps it in HTTP.
 //!
 //! # Shell-facing API
 //!
 //! **Start and stop.** [`Controller::start`] with a [`ControllerConfig`]: the SQLite store
 //! path, the server version, the [`AuthPolicy`] (mode plus OIDC allow-list), optional Web Push
-//! ([`PushConfig::web_push`] with the VAPID key credential file), the agent daemon's socket and
-//! [`Tuning`]. It must run inside a Tokio runtime. [`Controller::shutdown`] closes every
-//! connection.
+//! ([`PushConfig::web_push`] with the VAPID key credential file), the agent manifest, `systemctl`,
+//! the accounts service's socket and [`Tuning`]. It must run inside a Tokio runtime.
+//! [`Controller::shutdown`] closes every connection.
 //!
 //! **Authentication.** The shell verifies the login (OIDC callback, or the dev token on
 //! loopback) and passes an [`Identity`] to [`Controller::resolve`], which applies the
@@ -42,7 +42,9 @@
 //! - [`store`]: the owner-scoped SQLite client store, with column-targeted writes;
 //! - `hub`: one owner's live state (session cache, state feed, session fan-out, UI clients)
 //!   and its event bus;
-//! - `agentd`: the link to the agent daemon and its JSON-RPC client;
+//! - `agents`: the agent manager (the manifest, the agents' VM units, lifecycle, upgrades);
+//! - `agentd`: the links to the agents' daemons and their JSON-RPC client;
+//! - `limits`: what one agent may cost the controller (bounds and rates);
 //! - `rpc`: the UI API (connection handling, ordering contract, handlers by namespace,
 //!   table-driven pass-through);
 //! - `attention` and `notify`: server-owned attention and Web Push delivery;
@@ -51,12 +53,14 @@
 
 mod accounts;
 mod agentd;
+mod agents;
 mod attention;
 mod auth;
 mod config;
 mod controller;
 mod errors;
 mod hub;
+mod limits;
 mod notify;
 mod rpc;
 mod schedules;
@@ -70,6 +74,7 @@ pub use auth::{
 pub use config::{Backoff, ControllerConfig, Tuning};
 pub use controller::{Controller, StartError};
 pub use hub::CloseReason;
+pub use limits::Rate;
 pub use notify::{PushConfig, PushOutcome, PushSender, VapidKey, VapidKeyError, WebPushSender};
 pub use rpc::{Closed, UiClient, UiReceiver, UiSender};
 pub use schedules::{Clock, ManualClock};

@@ -4,11 +4,11 @@
 //! applies [`plan::step`], records misses, claims due times, and starts a delivery for each
 //! pending due time that isn't being delivered or waiting to retry. Deliveries run
 //! concurrently, so a slow delivery never holds up another schedule. A delivery that can't
-//! reach the agent daemon is retried when it connects, or after
+//! reach the schedule's agent is retried when an agent connects, or after
 //! [`Tuning::schedule_retry`](crate::Tuning), until the due time's deadline.
 //!
 //! Passes run when a time is due, when a schedule changes ([`Scheduler::wake`]), when a
-//! delivery ends, and on bus events that matter: the agent daemon connecting, a session
+//! delivery ends, and on bus events that matter: an agent's daemon connecting, a session
 //! closing or being removed. The first pass after a start applies each schedule's `missed`
 //! policy to the due times that passed while the controller was down.
 //!
@@ -90,12 +90,12 @@ struct Task {
     wake: Arc<Notify>,
     /// Schedules with a delivery running.
     in_flight: HashSet<ScheduleId>,
-    /// After a failed delivery: retry at this time, or when the agent daemon connects.
+    /// After a failed delivery: retry at this time, or when an agent daemon connects.
     retry_at: HashMap<ScheduleId, UnixMillis>,
     /// Notes for claimed due times, added to their run entry.
     notes: HashMap<(ScheduleId, UnixMillis), String>,
     attempts: JoinSet<Attempt>,
-    /// How often the agent daemon connected. A delivery that fails after a connect that
+    /// How often an agent daemon connected. A delivery that fails after a connect that
     /// happened while it ran retries at once: that connect's retry already passed it by.
     connects: u64,
 }
@@ -144,7 +144,7 @@ impl Task {
     /// Whether a bus event needs a pass.
     fn on_bus(&mut self, event: BusEvent) -> bool {
         match event {
-            BusEvent::Agentd { connected: true } => {
+            BusEvent::Agent { connected: true } => {
                 self.connects += 1;
                 self.retry_at.clear();
                 true
@@ -160,7 +160,7 @@ impl Task {
                 }
                 false
             }
-            BusEvent::Agentd { connected: false } | BusEvent::PresenceChanged => false,
+            BusEvent::Agent { connected: false } | BusEvent::PresenceChanged => false,
         }
     }
 
@@ -308,10 +308,9 @@ fn retry_time(hub: &Hub, now: UnixMillis) -> UnixMillis {
 
 /// The schedule's session is closed.
 fn gone(st: &HubState, s: &Schedule) -> bool {
-    st.global
-        .sessions
-        .get(&s.session_id)
-        .is_some_and(|session| session.state == SessionState::Closed)
+    st.sessions
+        .get(s.session_id)
+        .is_some_and(|e| e.summary.state == SessionState::Closed)
 }
 
 fn disable(hub: &Hub, id: ScheduleId) {

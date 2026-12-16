@@ -47,10 +47,11 @@ struct State {
 
 /// The fake agent daemon. Dropping it stops listening and closes its connection.
 pub struct FakeAgentd {
+    name: String,
     path: PathBuf,
     state: Arc<Mutex<State>>,
     accept: tokio::task::JoinHandle<()>,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 impl Drop for FakeAgentd {
@@ -63,8 +64,13 @@ impl Drop for FakeAgentd {
 }
 
 impl FakeAgentd {
-    /// Listens on a fresh socket.
+    /// The agent `agent-alpha`, listening on a fresh socket.
     pub async fn start() -> Self {
+        Self::named("agent-alpha").await
+    }
+
+    /// The agent `name`, listening on a fresh socket.
+    pub async fn named(name: &str) -> Self {
         let dir = tempfile::Builder::new()
             .prefix("cragentd")
             .tempdir()
@@ -99,22 +105,40 @@ impl FakeAgentd {
             }
         });
         Self {
+            name: name.to_owned(),
             path,
             state,
             accept,
-            _dir: dir,
+            dir,
         }
     }
 
-    /// A manifest naming this fake as the agent `agent-alpha` (its vsock socket) with the
-    /// account `mock`, for `ControllerConfig::agents_manifest`.
+    /// The agent's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The agent's VM state directory, where tests put microvm.nix's `current` and `booted`
+    /// links.
+    pub fn vm_state_dir(&self) -> PathBuf {
+        self.dir.path().to_owned()
+    }
+
+    /// The agent's manifest entry: its vsock socket, its VM unit `microvm@<name>.service` and
+    /// state directory, the account `mock`.
+    pub fn manifest_entry(&self) -> Value {
+        json!({
+            "name": self.name, "vsock_socket": self.path,
+            "vm_unit": format!("microvm@{}.service", self.name),
+            "vm_state_dir": self.vm_state_dir(),
+            "egress_user": format!("cr-egress-{}", self.name), "accounts": ["mock"]
+        })
+    }
+
+    /// A manifest declaring this fake alone, for `ControllerConfig::agents_manifest`.
     pub fn manifest(&self) -> PathBuf {
         let manifest = self.path.with_file_name("agents.json");
-        let agents = json!({"version": 1, "agents": [{
-            "name": "agent-alpha", "vsock_socket": self.path,
-            "egress_user": "cr-egress-agent-alpha", "accounts": ["mock"]
-        }]});
-        std::fs::write(&manifest, agents.to_string()).unwrap();
+        super::write_manifest(&manifest, &[self]);
         manifest
     }
 

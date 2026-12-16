@@ -1,12 +1,14 @@
 //! The client store schema. Edited in place until the first release (spec §2 "Compatibility"):
-//! bump [`VERSION`] on every change; an existing database with another version is refused
-//! (delete it to start over). There are no upgrades.
+//! [`VERSION`] stays 1 until then, and versions start counting at the first release, after which
+//! every change bumps it. An existing database with another version is refused (delete it to
+//! start over); there are no upgrades.
 //!
 //! Every table except `owners` and `installation` carries a non-null `owner_id`. Child tables
 //! reference their parents through composite `(id, owner_id)` keys, so a row can never point at
 //! another owner's row. Task links and contact grants deliberately have no foreign key to
-//! sessions: they survive session purges and render as "missing session". Sessions are the
-//! agent daemon's, so they are named by id alone.
+//! sessions: they survive session purges and render as "missing session". Sessions are the agent
+//! daemons'; `session_agents` records which agent each session id belongs to (the first agent
+//! that reported it), and every row naming a session names its agent too.
 
 use rusqlite::Connection;
 
@@ -51,9 +53,18 @@ CREATE TABLE task_checklist (
 ) STRICT;
 CREATE INDEX task_checklist_task ON task_checklist (owner_id, task_id, position);
 
+-- Which agent each session id belongs to: the first agent that reported it, while it exists.
+CREATE TABLE session_agents (
+    owner_id    TEXT NOT NULL REFERENCES owners(id),
+    session_id  TEXT NOT NULL,
+    agent_id    TEXT NOT NULL,
+    PRIMARY KEY (owner_id, session_id)
+) STRICT;
+
 CREATE TABLE task_links (
     owner_id    TEXT NOT NULL REFERENCES owners(id),
     task_id     TEXT NOT NULL,
+    agent_id    TEXT NOT NULL,
     session_id  TEXT NOT NULL,
     created_at  INTEGER NOT NULL,
     PRIMARY KEY (task_id, session_id),
@@ -64,6 +75,7 @@ CREATE INDEX task_links_session ON task_links (owner_id, session_id);
 CREATE TABLE contact_grants (
     id            TEXT PRIMARY KEY NOT NULL,
     owner_id      TEXT NOT NULL REFERENCES owners(id),
+    agent_id      TEXT NOT NULL,
     from_session  TEXT NOT NULL,
     to_session    TEXT NOT NULL,
     scope         TEXT NOT NULL,
@@ -128,6 +140,7 @@ CREATE INDEX push_deliveries_age ON push_deliveries (sent_at);
 CREATE TABLE schedules (
     id           TEXT PRIMARY KEY NOT NULL,
     owner_id     TEXT NOT NULL REFERENCES owners(id),
+    agent_id     TEXT NOT NULL,
     session_id   TEXT NOT NULL,
     name         TEXT NOT NULL,
     spec         TEXT NOT NULL,

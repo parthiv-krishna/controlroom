@@ -1,0 +1,154 @@
+//! The declared agents as a hub sees them: each one's manifest entry, the connection to its
+//! agent daemon, its VM unit's state and configuration links, and the state the UI shows
+//! ([`Agent`]). The agent manager (`crate::agents`) and the links (`crate::agentd`) fill it in.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
+
+use controlroom_protocol::ids::AgentId;
+use controlroom_protocol::manifest::ManifestAgent;
+use controlroom_protocol::ui::{Agent, AgentState, StateEvent};
+use controlroom_protocol::{ErrorData, RpcError};
+
+use super::HubState;
+use crate::agentd::client::DaemonClient;
+use crate::agents::{ConfigLinks, UnitState};
+
+/// One declared agent.
+pub(crate) struct AgentEntry {
+    /// Its declaration.
+    pub manifest: ManifestAgent,
+    /// The connection to its agent daemon, while it is up.
+    pub client: Option<DaemonClient>,
+    /// Its VM unit's state.
+    pub unit: UnitState,
+    /// Its VM's configuration links.
+    pub links: ConfigLinks,
+    /// Why its agent daemon can't serve this controller (another protocol major at `hello`).
+    pub incompatible: Option<String>,
+    /// The declared configuration a restart was asked for; not asked again for the same one.
+    pub restarted_for: Option<PathBuf>,
+    /// What the UI was last told.
+    shown: Option<Agent>,
+}
+
+impl AgentEntry {
+    fn new(manifest: ManifestAgent) -> Self {
+        Self {
+            manifest,
+            client: None,
+            unit: UnitState::Unknown,
+            links: ConfigLinks::default(),
+            incompatible: None,
+            restarted_for: None,
+            shown: None,
+        }
+    }
+
+    /// The agent as the UI sees it.
+    pub(crate) fn info(&self) -> Agent {
+        let (state, error) = if self.client.is_some() {
+            (AgentState::Running, None)
+        } else {
+            match (self.unit, &self.incompatible) {
+                (UnitState::Inactive, _) => (AgentState::Stopped, None),
+                (UnitState::Failed, _) => {
+                    (AgentState::Failed, Some("its VM's unit failed".to_owned()))
+                }
+                (_, Some(why)) => (AgentState::Failed, Some(why.clone())),
+                (_, None) => (AgentState::Starting, None),
+            }
+        };
+        Agent {
+            name: self.manifest.name.clone(),
+            state,
+            config_changed: self.links.changed(),
+            error,
+        }
+    }
+
+    /// The connection to its agent daemon, or why a call to the agent can't go through:
+    /// `agent_stopped` while it is stopped or failed, `timeout` while it starts.
+    pub(crate) fn connection(&self) -> Result<DaemonClient, RpcError> {
+        if let Some(client) = &self.client {
+            return Ok(client.clone());
+        }
+        let name = &self.manifest.name;
+        match self.info().state {
+            AgentState::Stopped | AgentState::Failed => Err(RpcError::new(
+                ErrorData::AgentStopped {
+                    agent: name.clone(),
+                },
+                format!("agent {name} is stopped"),
+            )),
+            _ => Err(RpcError::new(
+                ErrorData::Timeout,
+                format!("agent {name} can't be reached"),
+            )),
+        }
+    }
+}
+
+impl HubState {
+    /// Emits the agent's state if it changed.
+    pub(crate) fn refresh_agent(&mut self, name: &AgentId) {
+        let Some(entry) = self.agents.get_mut(name) else {
+            return;
+        };
+        let info = entry.info();
+        if entry.shown.as_ref() == Some(&info) {
+            return;
+        }
+        entry.shown = Some(info.clone());
+        self.emit(StateEvent::AgentChanged { agent: info });
+    }
+
+    /// Takes the manifest's agents: new ones are added, gone ones removed with their sessions
+    /// (from the feed only: their ids stay theirs), changed declarations replaced. Returns the
+    /// agents whose link must (re)start: new ones and those whose vsock socket moved.
+    pub(crate) fn set_agents(&mut self, declared: Vec<ManifestAgent>) -> Vec<AgentId> {
+        let names: HashSet<AgentId> = declared.iter().map(|a| a.name.clone()).collect();
+        let gone: Vec<AgentId> = self
+            .agents
+            .keys()
+            .filter(|name| !names.contains(*name))
+            .cloned()
+            .collect();
+        for name in gone {
+            tracing::info!(agent = %name, "agent no longer declared");
+            if let Some(client) = self.agents.remove(&name).and_then(|e| e.client) {
+                client.close();
+            }
+            self.drop_agent_sessions(&name);
+            self.emit(StateEvent::AgentRemoved { name });
+        }
+        let mut relink = Vec::new();
+        for manifest in declared {
+            let name = manifest.name.clone();
+            match self.agents.get_mut(&name) {
+                Some(entry) if entry.manifest == manifest => continue,
+                Some(entry) => {
+                    if entry.manifest.vsock_socket != manifest.vsock_socket {
+                        relink.push(name.clone());
+                    }
+                    entry.manifest = manifest;
+                }
+                None => {
+                    tracing::info!(agent = %name, "agent declared");
+                    self.agents.insert(name.clone(), AgentEntry::new(manifest));
+                    relink.push(name.clone());
+                }
+            }
+            self.refresh_agent(&name);
+        }
+        relink
+    }
+
+    /// Every agent as the UI sees it, by name.
+    pub(crate) fn agents_info(&self) -> Vec<Agent> {
+        self.agents.values().map(AgentEntry::info).collect()
+    }
+}
+
+/// The hub's agents, by name.
+pub(crate) type Agents = BTreeMap<AgentId, AgentEntry>;

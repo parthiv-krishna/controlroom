@@ -3,7 +3,9 @@
 //! tests.
 //!
 //! - [`FakeAgentd`] is an in-process agent daemon behind a fake hybrid vsock socket, with a
-//!   manifest naming it.
+//!   manifest naming it ([`write_manifest`] declares several).
+//! - [`FakeSystemctl`] stands in for `systemctl`: it records the lifecycle actions and keeps the
+//!   units' states in files.
 //! - [`FakeAccounts`] is an in-process accounts service on a unix socket.
 //! - [`UiDriver`] speaks the UI API over a [`UiClient`] and mirrors the state feed.
 //!
@@ -107,6 +109,85 @@ pub fn write_executable(path: &Path, content: &[u8]) {
     );
 }
 
+/// Writes a manifest declaring `agents`.
+pub fn write_manifest(path: &Path, agents: &[&FakeAgentd]) {
+    let agents: Vec<Value> = agents.iter().map(|a| a.manifest_entry()).collect();
+    let manifest = json!({"version": 1, "agents": agents});
+    std::fs::write(path, manifest.to_string()).unwrap();
+}
+
+/// A `systemctl` for the controller's lifecycle calls: `show` reports each unit's state from a
+/// file (inactive when there is none); `start`, `stop` and `restart` record the call and set
+/// the state. What the unit runs (a [`FakeAgentd`]) is the test's to start or stop.
+pub struct FakeSystemctl {
+    dir: tempfile::TempDir,
+}
+
+impl FakeSystemctl {
+    /// A fresh fake.
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let script = format!(
+            r#"#!/bin/sh
+state={state}
+verb=
+units=
+for arg in "$@"; do
+  case $arg in
+    -*) ;;
+    *) if [ -z "$verb" ]; then verb=$arg; else units="$units $arg"; fi ;;
+  esac
+done
+[ "$verb" = show ] && echo show >> "$state/shows"
+for unit in $units; do
+  case $verb in
+    show) printf 'Id=%s\nActiveState=%s\n\n' "$unit" "$(cat "$state/$unit" 2>/dev/null || echo inactive)" ;;
+    start|restart) echo "$verb $unit" >> "$state/calls"; echo active > "$state/$unit" ;;
+    stop) echo "$verb $unit" >> "$state/calls"; echo inactive > "$state/$unit" ;;
+    *) echo "unknown verb $verb" >&2; exit 1 ;;
+  esac
+done
+"#,
+            state = dir.path().display()
+        );
+        write_executable(&dir.path().join("systemctl"), script.as_bytes());
+        Self { dir }
+    }
+
+    /// The program, for `ControllerConfig::systemctl`.
+    pub fn program(&self) -> PathBuf {
+        self.dir.path().join("systemctl")
+    }
+
+    /// Sets a unit's state (`active`, `inactive`, `failed`).
+    pub fn set(&self, unit: &str, state: &str) {
+        std::fs::write(self.dir.path().join(unit), format!("{state}\n")).unwrap();
+    }
+
+    /// How often the units' states were asked for: one look of the agent manager each.
+    pub fn shows(&self) -> usize {
+        std::fs::read_to_string(self.dir.path().join("shows"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    /// Every lifecycle call, `<verb> <unit>`, in order.
+    pub fn calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+}
+
+impl Default for FakeSystemctl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Polls `cond` until it holds, failing after [`TIMEOUT`].
 pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     let deadline = Instant::now() + TIMEOUT;
@@ -129,14 +210,23 @@ pub struct Mirror {
     pub schedules: HashMap<String, Value>,
     /// Contact grants.
     pub contact_grants: HashMap<String, Value>,
-    /// The agent link.
-    pub agent: Value,
+    /// Agents, by name.
+    pub agents: HashMap<String, Value>,
+    /// How many `session_upserted` events each session got.
+    pub upserts: HashMap<String, usize>,
 }
 
 impl Mirror {
     /// A session, or `null`.
     pub fn session(&self, id: &str) -> Value {
         self.sessions.get(id).cloned().unwrap_or(Value::Null)
+    }
+
+    /// An agent's state (`stopped`, `starting`, `running`, `failed`), or `null`.
+    pub fn agent_state(&self, name: &str) -> Value {
+        self.agents
+            .get(name)
+            .map_or(Value::Null, |a| a["state"].clone())
     }
 
     fn apply_snapshot(&mut self, snapshot: &Value) {
@@ -148,6 +238,7 @@ impl Mirror {
                     let id = v["id"]
                         .as_str()
                         .or(v["device_id"].as_str())
+                        .or(v["name"].as_str())
                         .unwrap_or_default();
                     (id.to_owned(), v.clone())
                 })
@@ -158,7 +249,7 @@ impl Mirror {
         self.devices = index(&snapshot["devices"]);
         self.schedules = index(&snapshot["schedules"]);
         self.contact_grants = index(&snapshot["contact_grants"]);
-        self.agent = snapshot["agent"].clone();
+        self.agents = index(&snapshot["agents"]);
     }
 
     fn apply(&mut self, change: &Value) {
@@ -166,6 +257,7 @@ impl Mirror {
         match change["kind"].as_str().unwrap_or_default() {
             "session_upserted" => {
                 let s = &change["session"];
+                *self.upserts.entry(id(&s["id"])).or_default() += 1;
                 self.sessions.insert(id(&s["id"]), s.clone());
             }
             "session_removed" => {
@@ -201,7 +293,13 @@ impl Mirror {
             "contact_grant_removed" => {
                 self.contact_grants.remove(&id(&change["contact_grant_id"]));
             }
-            "agent_changed" => self.agent = change["agent"].clone(),
+            "agent_changed" => {
+                self.agents
+                    .insert(id(&change["agent"]["name"]), change["agent"].clone());
+            }
+            "agent_removed" => {
+                self.agents.remove(&id(&change["name"]));
+            }
             _ => {}
         }
     }

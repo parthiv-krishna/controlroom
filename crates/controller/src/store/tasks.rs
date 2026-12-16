@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{ChecklistItemId, SessionId, TaskId};
-use controlroom_protocol::ui::{ChecklistItem, Priority, Task, TaskStatus};
+use controlroom_protocol::ids::{AgentId, ChecklistItemId, SessionId, TaskId};
+use controlroom_protocol::ui::{ChecklistItem, Priority, Task, TaskLink, TaskStatus};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::{OwnerId, Store, StoreResult, enum_col, enum_str, parsed_col};
@@ -29,7 +29,7 @@ pub struct NewTask {
     /// Checklist texts.
     pub checklist: Vec<String>,
     /// Linked sessions.
-    pub links: Vec<SessionId>,
+    pub links: Vec<TaskLink>,
 }
 
 /// Owner-scoped task operations.
@@ -79,11 +79,15 @@ fn attach_children(conn: &Connection, owner: &OwnerId, tasks: &mut [Task]) -> St
         }
     }
     let mut stmt = conn.prepare(
-        "SELECT task_id, session_id FROM task_links WHERE owner_id = ?1
+        "SELECT task_id, agent_id, session_id FROM task_links WHERE owner_id = ?1
          ORDER BY created_at, rowid",
     )?;
     let rows = stmt.query_map([owner.as_str()], |r| {
-        Ok((parsed_col::<TaskId>(r, 0)?, parsed_col::<SessionId>(r, 1)?))
+        let link = TaskLink {
+            agent: AgentId::new(r.get::<_, String>(1)?),
+            session_id: parsed_col(r, 2)?,
+        };
+        Ok((parsed_col::<TaskId>(r, 0)?, link))
     })?;
     for row in rows {
         let (task, link) = row?;
@@ -102,19 +106,15 @@ fn touch(conn: &Connection, owner: &OwnerId, id: TaskId) -> StoreResult<bool> {
     Ok(n > 0)
 }
 
-fn add_link(
-    conn: &Connection,
-    owner: &OwnerId,
-    task: TaskId,
-    session: SessionId,
-) -> StoreResult<()> {
+fn add_link(conn: &Connection, owner: &OwnerId, task: TaskId, link: &TaskLink) -> StoreResult<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO task_links (owner_id, task_id, session_id, created_at)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT OR IGNORE INTO task_links (owner_id, task_id, agent_id, session_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![
             owner.as_str(),
             task.to_string(),
-            session.to_string(),
+            link.agent.as_str(),
+            link.session_id.to_string(),
             UnixMillis::now().0
         ],
     )?;
@@ -180,8 +180,8 @@ impl<'a> Tasks<'a> {
             for (i, text) in task.checklist.iter().enumerate() {
                 add_item(tx, self.owner, id, i as f64, text)?;
             }
-            for session in &task.links {
-                add_link(tx, self.owner, id, *session)?;
+            for link in &task.links {
+                add_link(tx, self.owner, id, link)?;
             }
             Ok(())
         })?;
@@ -306,14 +306,14 @@ impl<'a> Tasks<'a> {
         Ok(n > 0)
     }
 
-    /// Links a session (which need not exist); returns whether the task exists. Linking it
-    /// again keeps the first link.
-    pub fn link(&self, id: TaskId, session: SessionId) -> StoreResult<bool> {
+    /// Links a session of an agent; returns whether the task exists. Linking it again keeps the
+    /// first link.
+    pub fn link(&self, id: TaskId, link: &TaskLink) -> StoreResult<bool> {
         self.store.transaction(|tx| {
             if !touch(tx, self.owner, id)? {
                 return Ok(false);
             }
-            add_link(tx, self.owner, id, session)?;
+            add_link(tx, self.owner, id, link)?;
             Ok(true)
         })
     }

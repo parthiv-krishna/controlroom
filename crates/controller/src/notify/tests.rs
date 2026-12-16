@@ -5,11 +5,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use controlroom_protocol::Rev;
-use controlroom_protocol::agentd::{
-    SessionsChange, SessionsEvent, SessionsEventsParams, SessionsSubscribeResult,
-};
-use controlroom_protocol::ids::{DeviceId, SessionId, SubscriptionId};
+use controlroom_protocol::ids::{DeviceId, SessionId};
 use controlroom_protocol::session::{RequestState, SessionSummary};
 use controlroom_protocol::timeline::NoticeLevel;
 use controlroom_protocol::ui::{AuthMode, NotificationsSetPreferencesParams};
@@ -20,6 +16,7 @@ use super::{PushConfig, PushOutcome, PushSender, prefs};
 use crate::attention::tests::{notice, request, summary};
 use crate::auth::AuthPolicy;
 use crate::config::{Services, Tuning};
+use crate::hub::tests::{report, upsert};
 use crate::hub::{ClientId, ClientSink, Focus, Hub};
 use crate::store::{OwnerId, PushSubscriptionRow, Store};
 
@@ -72,7 +69,6 @@ struct Setup {
     hub: Arc<Hub>,
     /// Keeps the clients' outbound queues open.
     queues: Vec<mpsc::Receiver<String>>,
-    rev: u64,
 }
 
 impl Setup {
@@ -97,7 +93,6 @@ impl Setup {
             push,
             hub,
             queues: Vec::new(),
-            rev: 0,
         }
     }
 
@@ -107,38 +102,15 @@ impl Setup {
         self.hub.shutdown().await;
         self.hub = start_hub(&self.store, &self.push);
         self.queues.clear();
-        self.rev = 0;
     }
 
     fn set_prefs(&self, p: NotificationsSetPreferencesParams) {
         prefs::set(&self.hub.repo().prefs(), &p).unwrap();
     }
 
-    /// The agent daemon reports a session's summary.
+    /// The agent's daemon reports a session's summary.
     fn upsert(&mut self, session: &SessionSummary) {
-        let mut st = self.hub.lock();
-        let sub = match st.global.sub {
-            Some(sub) => sub,
-            None => {
-                let sub = SubscriptionId::generate();
-                st.sessions_subscribed(SessionsSubscribeResult {
-                    subscription_id: sub,
-                    rev: Rev(0),
-                    snapshot: None,
-                });
-                sub
-            }
-        };
-        self.rev += 1;
-        st.sessions_events(SessionsEventsParams {
-            subscription_id: sub,
-            changes: vec![SessionsChange {
-                rev: Rev(self.rev),
-                event: SessionsEvent::SessionUpserted {
-                    session: Box::new(session.clone()),
-                },
-            }],
-        });
+        upsert(&self.hub, session);
     }
 
     /// A UI connection from `device`, visible and showing no session.
@@ -175,7 +147,8 @@ fn start_hub(store: &Store, push: &Arc<Recorder>) -> Arc<Hub> {
             vapid_public_key: "BTest".into(),
             sender: push.clone(),
         }),
-        agent: None,
+        agents_manifest: None,
+        systemctl: None,
         accounts: None,
         tuning: Tuning::default(),
     });
@@ -526,4 +499,50 @@ async fn the_agent_notices_preference_picks_the_levels_that_push() {
         })
         .is_err()
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_agent_cant_flood_the_phone() {
+    let s = Setup::new();
+    s.set_prefs(NotificationsSetPreferencesParams {
+        delay_s: Some(0),
+        ..prefs_unchanged()
+    });
+    let burst = Tuning::default().push_rate.burst as usize;
+    // Agent alpha asks for approvals in more sessions than its push rate allows at once.
+    for n in 0..burst * 2 {
+        let mut session = summary();
+        session.id = SessionId::generate();
+        report(&s.hub, "agent-alpha", &session);
+        session.requests = vec![request(&format!("r{n}"), true)];
+        report(&s.hub, "agent-alpha", &session);
+    }
+    let mut quiet = summary();
+    quiet.id = SessionId::generate();
+    report(&s.hub, "agent-beta", &quiet);
+    quiet.requests = vec![request("b1", true)];
+    report(&s.hub, "agent-beta", &quiet);
+    settle().await;
+    let names: Vec<String> = s
+        .push
+        .payloads()
+        .iter()
+        .map(|p| p["session_id"].as_str().unwrap().to_owned())
+        .collect();
+    let to_beta = names.iter().filter(|n| **n == quiet.id.to_string()).count();
+    assert_eq!(to_beta, 2, "the other agent's push reaches both devices");
+    assert_eq!(
+        names.len(),
+        burst * 2 + 2,
+        "alpha: its burst, to both devices"
+    );
+    // An hour later alpha may push again.
+    pass(3600).await;
+    let mut late = summary();
+    late.id = SessionId::generate();
+    report(&s.hub, "agent-alpha", &late);
+    late.requests = vec![request("late", true)];
+    report(&s.hub, "agent-alpha", &late);
+    settle().await;
+    assert_eq!(s.push.payloads().len(), burst * 2 + 4);
 }

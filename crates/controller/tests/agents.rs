@@ -1,0 +1,455 @@
+//! Several agents: the agent manager against fake agent daemons and a fake `systemctl`.
+//! Sessions are keyed by the agent whose link reported them; calls go to that agent only; an
+//! agent is started, stopped and restarted through `systemctl`; a changed configuration
+//! restarts an agent at a safe point, an incompatible one at once; one agent's flood of
+//! summaries is coalesced and capped while the others carry on.
+#![cfg(unix)]
+
+mod support;
+
+use std::path::Path;
+use std::time::Duration;
+
+use controlroom_controller::test_support::{
+    FakeAgentd, FakeSystemctl, UiDriver, op, session_summary, text, wait_until, write_manifest,
+};
+use controlroom_controller::{Controller, Rate, Tuning};
+use controlroom_protocol::ids::SessionId;
+use controlroom_protocol::session::SessionState;
+use controlroom_protocol::{ErrorData, ProtocolVersion, RpcError};
+use serde_json::json;
+use support::{config, ui};
+
+const ALPHA: &str = "agent-alpha";
+const BETA: &str = "agent-beta";
+
+/// Two agents, both up.
+async fn two_agents() -> (FakeAgentd, FakeAgentd) {
+    (
+        FakeAgentd::named(ALPHA).await,
+        FakeAgentd::named(BETA).await,
+    )
+}
+
+/// A controller on `agents` (and `systemctl`, if given), with fast looks at the agents.
+fn start(
+    dir: &Path,
+    agents: &[&FakeAgentd],
+    systemctl: Option<&FakeSystemctl>,
+    tuning: Tuning,
+) -> Controller {
+    let manifest = dir.join("agents.json");
+    write_manifest(&manifest, agents);
+    let mut config = config(&dir.join("controller.sqlite"), None);
+    config.agents_manifest = Some(manifest);
+    config.systemctl = systemctl.map(FakeSystemctl::program);
+    config.tuning = Tuning {
+        agent_poll: Duration::from_millis(50),
+        ..tuning
+    };
+    Controller::start(config).unwrap()
+}
+
+fn tuning() -> Tuning {
+    support::tuning()
+}
+
+/// A session of `agentd` in `state`.
+fn session(agentd: &FakeAgentd, state: SessionState) -> SessionId {
+    let id = SessionId::generate();
+    let mut s = session_summary(id);
+    s.state = state;
+    agentd.upsert_session(s);
+    id
+}
+
+async fn wait_state(ui: &mut UiDriver, agent: &str, state: &str) {
+    ui.wait(&format!("{agent} {state}"), |m| {
+        m.agent_state(agent) == state
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_agent_has_its_own_sessions_and_calls_go_to_it_only() {
+    let (alpha, beta) = two_agents().await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha, &beta], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    alpha.wait_connected(1).await;
+    beta.wait_connected(1).await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+    wait_state(&mut laptop, BETA, "running").await;
+
+    let a = session(&alpha, SessionState::Idle);
+    let b = session(&beta, SessionState::Idle);
+    laptop
+        .wait("both sessions, each with its agent", |m| {
+            m.session(&a.to_string())["agent"] == ALPHA
+                && m.session(&b.to_string())["agent"] == BETA
+        })
+        .await;
+
+    // Calls about a session go to its agent's daemon only.
+    laptop
+        .ok(
+            "session.prompt",
+            json!({"op_id": op(), "id": b, "content": text("hi beta")}),
+        )
+        .await;
+    laptop
+        .ok(
+            "session.subscribe",
+            json!({"id": a, "since_seq": 0, "timeline": true}),
+        )
+        .await;
+    assert_eq!(beta.calls("session.prompt").len(), 1);
+    assert!(alpha.calls("session.prompt").is_empty());
+    assert_eq!(alpha.calls("session.subscribe").len(), 1);
+    assert!(beta.calls("session.subscribe").is_empty());
+    laptop.ok("settings.get", json!({"agent": BETA})).await;
+    assert_eq!(beta.calls("settings.get"), [json!({})], "without the agent");
+    assert!(alpha.calls("settings.get").is_empty());
+    laptop
+        .err(
+            "settings.get",
+            json!({"agent": "agent-gamma"}),
+            "invalid_params",
+        )
+        .await;
+
+    // Beta reports alpha's session id: refused, and alpha's session stays alpha's.
+    let mut forged = session_summary(a);
+    forged.preview = "beta's".into();
+    beta.upsert_session(forged);
+    let later = session(&beta, SessionState::Idle);
+    laptop
+        .wait("beta's next session", |m| {
+            m.sessions.contains_key(&later.to_string())
+        })
+        .await;
+    let shown = laptop.mirror.session(&a.to_string());
+    assert_eq!(
+        (shown["agent"].as_str(), shown["preview"].as_str()),
+        (Some(ALPHA), Some(""))
+    );
+    laptop
+        .ok("session.cancel", json!({"op_id": op(), "id": a}))
+        .await;
+    assert_eq!(alpha.calls("session.cancel").len(), 1);
+    assert!(beta.calls("session.cancel").is_empty());
+
+    // A subagent runs on its parent's agent: contact never crosses agents.
+    laptop
+        .err(
+            "session.create",
+            json!({"op_id": op(), "agent": BETA, "parent_id": a}),
+            "invalid_params",
+        )
+        .await;
+    assert!(beta.calls("session.create").is_empty());
+
+    // A task links sessions of both agents, each with its agent.
+    let task = laptop.ok("tasks.create", json!({"title": "ship"})).await;
+    for s in [a, b] {
+        laptop
+            .ok(
+                "tasks.link",
+                json!({"task_id": task["id"], "session_id": s}),
+            )
+            .await;
+    }
+    laptop
+        .wait("the task links name the agents", |m| {
+            m.tasks[task["id"].as_str().unwrap()]["links"]
+                == json!([{"agent": ALPHA, "session_id": a}, {"agent": BETA, "session_id": b}])
+        })
+        .await;
+    laptop
+        .err(
+            "tasks.link",
+            json!({"task_id": task["id"], "session_id": SessionId::generate()}),
+            "unknown_session",
+        )
+        .await;
+
+    // Schedules wake their session on its agent.
+    let schedule = laptop
+        .ok(
+            "schedules.create",
+            json!({"session_id": b, "name": "inbox", "spec": {"kind": "interval", "every_s": 3600},
+                   "timezone": "UTC", "message": "check"}),
+        )
+        .await;
+    assert_eq!(schedule["agent"], BETA);
+    laptop
+        .ok("schedules.run_now", json!({"schedule_id": schedule["id"]}))
+        .await;
+    assert_eq!(beta.calls("session.prompt").len(), 2);
+    assert!(alpha.calls("session.prompt").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stopped_agent_says_so_and_the_others_keep_working() {
+    let (alpha, beta) = two_agents().await;
+    let systemctl = FakeSystemctl::new();
+    for agent in [ALPHA, BETA] {
+        systemctl.set(&format!("microvm@{agent}.service"), "active");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha, &beta], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+    wait_state(&mut laptop, BETA, "running").await;
+    let a = session(&alpha, SessionState::Idle);
+    let b = session(&beta, SessionState::Idle);
+    laptop
+        .wait("both sessions", |m| {
+            m.sessions.contains_key(&a.to_string()) && m.sessions.contains_key(&b.to_string())
+        })
+        .await;
+
+    // The user stops beta: systemctl stops its VM, which takes its daemon down.
+    laptop.ok("agent.stop", json!({"agent": BETA})).await;
+    assert_eq!(systemctl.calls(), ["stop microvm@agent-beta.service"]);
+    beta.set_down(true);
+    wait_state(&mut laptop, BETA, "stopped").await;
+    assert!(
+        laptop.mirror.sessions.contains_key(&b.to_string()),
+        "its sessions stay"
+    );
+    let error = laptop
+        .err(
+            "session.prompt",
+            json!({"op_id": op(), "id": b, "content": text("hi")}),
+            "agent_stopped",
+        )
+        .await;
+    assert_eq!(error["data"]["agent"], BETA);
+    laptop
+        .err(
+            "session.create",
+            json!({"op_id": op(), "agent": BETA}),
+            "agent_stopped",
+        )
+        .await;
+    // Alpha works.
+    laptop
+        .ok(
+            "session.prompt",
+            json!({"op_id": op(), "id": a, "content": text("hi alpha")}),
+        )
+        .await;
+    laptop
+        .ok("session.create", json!({"op_id": op(), "agent": ALPHA}))
+        .await;
+
+    // Started again, beta answers again.
+    laptop.ok("agent.start", json!({"agent": BETA})).await;
+    beta.set_down(false);
+    wait_state(&mut laptop, BETA, "running").await;
+    laptop
+        .ok(
+            "session.prompt",
+            json!({"op_id": op(), "id": b, "content": text("hi again")}),
+        )
+        .await;
+    assert_eq!(beta.calls("session.prompt").len(), 1);
+    laptop.ok("agent.restart", json!({"agent": ALPHA})).await;
+    assert_eq!(
+        systemctl.calls(),
+        [
+            "stop microvm@agent-beta.service",
+            "start microvm@agent-beta.service",
+            "restart microvm@agent-alpha.service"
+        ]
+    );
+    laptop
+        .err(
+            "agent.start",
+            json!({"agent": "agent-gamma"}),
+            "invalid_params",
+        )
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_systemctl_the_agents_lifecycle_isnt_the_controllers() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+    laptop
+        .err("agent.stop", json!({"agent": ALPHA}), "unsupported")
+        .await;
+}
+
+/// Points the agent's `current` and `booted` links at `current` and `booted`.
+fn links(agentd: &FakeAgentd, current: &str, booted: &str) {
+    let dir = agentd.vm_state_dir();
+    for (name, target) in [("current", current), ("booted", booted)] {
+        let link = dir.join(name);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+}
+
+/// Waits until the agent manager looked at the agents twice more: whatever it saw before has
+/// been acted on.
+async fn two_looks(systemctl: &FakeSystemctl) {
+    let seen = systemctl.shows();
+    wait_until("two looks at the agents", || systemctl.shows() >= seen + 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_changed_configuration_restarts_the_agent_at_a_safe_point() {
+    let (alpha, beta) = two_agents().await;
+    let systemctl = FakeSystemctl::new();
+    for agent in [ALPHA, BETA] {
+        systemctl.set(&format!("microvm@{agent}.service"), "active");
+    }
+    links(&alpha, "/nix/store/one", "/nix/store/one");
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha, &beta], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+    let id = session(&alpha, SessionState::Working);
+    session(&beta, SessionState::Idle);
+    laptop
+        .wait("the working session", |m| {
+            m.session(&id.to_string())["state"] == "working"
+        })
+        .await;
+
+    // A host switch declares a new configuration; the VM keeps the one it booted.
+    links(&alpha, "/nix/store/two", "/nix/store/one");
+    laptop
+        .wait("the configuration changed", |m| {
+            m.agents[ALPHA]["config_changed"] == true
+        })
+        .await;
+    two_looks(&systemctl).await;
+    assert!(systemctl.calls().is_empty(), "a session is busy");
+
+    // Idle, but something is queued: still not.
+    let mut queued = session_summary(id);
+    queued.queue.len = 1;
+    alpha.upsert_session(queued.clone());
+    laptop
+        .wait("queued", |m| {
+            m.session(&id.to_string())["queue"]["len"] == 1
+        })
+        .await;
+    two_looks(&systemctl).await;
+    assert!(systemctl.calls().is_empty(), "something is queued");
+
+    // Nothing busy: restarted once, for that configuration.
+    queued.queue.len = 0;
+    alpha.upsert_session(queued);
+    wait_until("the restart", || !systemctl.calls().is_empty()).await;
+    two_looks(&systemctl).await;
+    assert_eq!(systemctl.calls(), ["restart microvm@agent-alpha.service"]);
+    // The VM boots the new configuration.
+    links(&alpha, "/nix/store/two", "/nix/store/two");
+    laptop
+        .wait("the configuration is the declared one", |m| {
+            m.agents[ALPHA]["config_changed"] == false
+        })
+        .await;
+    assert_eq!(laptop.mirror.agents[BETA]["config_changed"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_daemon_of_another_protocol_restarts_its_agent_at_once_for_a_new_configuration() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    alpha.refuse(
+        "hello",
+        RpcError::new(
+            ErrorData::IncompatibleVersion {
+                protocol_version: ProtocolVersion { major: 2, minor: 0 },
+                version: "9.9.9".into(),
+            },
+            "another protocol",
+        ),
+    );
+    let systemctl = FakeSystemctl::new();
+    systemctl.set("microvm@agent-alpha.service", "active");
+    links(&alpha, "/nix/store/one", "/nix/store/one");
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], Some(&systemctl), tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+
+    // The same configuration would boot the same daemon: failed, with both versions.
+    wait_state(&mut laptop, ALPHA, "failed").await;
+    let error = laptop.mirror.agents[ALPHA]["error"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        error.contains("9.9.9") && error.contains("2.0") && error.contains("1.0"),
+        "{error}"
+    );
+    two_looks(&systemctl).await;
+    assert!(systemctl.calls().is_empty());
+
+    // A new configuration waits: restarted at once.
+    links(&alpha, "/nix/store/two", "/nix/store/one");
+    wait_until("the restart", || !systemctl.calls().is_empty()).await;
+    assert_eq!(systemctl.calls(), ["restart microvm@agent-alpha.service"]);
+    alpha.accept("hello");
+    links(&alpha, "/nix/store/two", "/nix/store/two");
+    wait_state(&mut laptop, ALPHA, "running").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_agents_flood_is_coalesced_and_capped_while_the_others_carry_on() {
+    let (alpha, beta) = two_agents().await;
+    let dir = tempfile::tempdir().unwrap();
+    let tuning = Tuning {
+        feed_rate: Rate {
+            burst: 5,
+            per_second: 50.0,
+        },
+        max_sessions_per_agent: 20,
+        ..tuning()
+    };
+    let controller = start(dir.path(), &[&alpha, &beta], None, tuning);
+    let mut laptop = ui(&controller, "laptop").await;
+    alpha.wait_connected(1).await;
+    beta.wait_connected(1).await;
+
+    // Alpha floods: 500 summaries of one session, and 100 new sessions.
+    let busy = SessionId::generate();
+    for n in 0..500 {
+        let mut s = session_summary(busy);
+        s.preview = n.to_string();
+        alpha.upsert_session(s);
+    }
+    for _ in 0..100 {
+        session(&alpha, SessionState::Idle);
+    }
+    let b = session(&beta, SessionState::Idle);
+    laptop
+        .wait("alpha's last summary and beta's session", |m| {
+            m.session(&busy.to_string())["preview"] == "499"
+                && m.sessions.contains_key(&b.to_string())
+        })
+        .await;
+    let upserts = laptop.mirror.upserts[&busy.to_string()];
+    assert!(upserts < 50, "coalesced: {upserts} upserts of 500");
+    laptop
+        .wait("alpha's sessions, capped", |m| {
+            m.sessions.values().filter(|s| s["agent"] == ALPHA).count() == 20
+        })
+        .await;
+    assert!(
+        laptop
+            .mirror
+            .sessions
+            .values()
+            .filter(|s| s["agent"] == BETA)
+            .count()
+            == 1
+    );
+}

@@ -1,7 +1,8 @@
 //! Delivering one due time: `session.prompt` with the schedule's message, `origin: schedule`,
-//! its busy policy, and the deterministic op id `<schedule id>:<scheduled unix ms>`, to the agent
-//! daemon. The agent daemon stores op ids with their effect, so delivering the same due time again (a retry, or after a
-//! controller restart) returns the first result instead of prompting twice.
+//! its busy policy, and the deterministic op id `<schedule id>:<scheduled unix ms>`, to the
+//! daemon of the schedule's agent (the session's, fixed when the schedule was made). The agent
+//! daemon stores op ids with their effect, so delivering the same due time again (a retry, or
+//! after a controller restart) returns the first result instead of prompting twice.
 
 use crate::agentd::client::CallError;
 use controlroom_protocol::agentd::{PromptResult, SessionPromptParams, methods};
@@ -34,8 +35,11 @@ pub(crate) fn op_id(schedule: &Schedule, at: UnixMillis) -> OpId {
 
 /// Sends the prompt for due time `at`.
 pub(crate) async fn deliver(hub: &Hub, schedule: &Schedule, at: UnixMillis) -> Delivered {
-    let state = hub.session(schedule.session_id).map(|s| s.state);
-    let daemon = match hub.agentd() {
+    let state = hub
+        .session(schedule.session_id)
+        .filter(|s| s.agent == schedule.agent)
+        .map(|s| s.summary.state);
+    let daemon = match hub.agent_client(&schedule.agent) {
         Ok(daemon) => daemon,
         Err(e) => return Delivered::Retry(e),
     };
@@ -55,7 +59,7 @@ pub(crate) async fn deliver(hub: &Hub, schedule: &Schedule, at: UnixMillis) -> D
     match daemon.call::<methods::SessionPrompt>(&params).await {
         Ok(result) => answered(result, busy),
         Err(CallError::Rpc(e)) => refused(e),
-        Err(e) => Delivered::Retry(crate::rpc::agentd_error(e)),
+        Err(e) => Delivered::Retry(crate::rpc::agentd_error(&schedule.agent, e)),
     }
 }
 
