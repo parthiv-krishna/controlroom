@@ -20,6 +20,7 @@ use crate::core::{Core, Task};
 use crate::errors::{busy, internal, invalid_params, invalid_state, not_found, unsupported};
 use crate::model::{Delivery, QueueEntry, SessionData, Via};
 use crate::session::Session;
+use crate::workdir::{default_workdir, typed_workdir};
 
 /// How long a closing or restarting agent gets before SIGKILL.
 pub(super) const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -33,6 +34,12 @@ impl Core {
         driver: DriverKind,
         id: SessionId,
     ) -> Result<SessionCreateResult, RpcError> {
+        let name = params.name.clone().filter(|n| !n.is_empty());
+        let workdir = match (&params.workdir, params.parent_id) {
+            (Some(dir), _) => typed_workdir(dir)?,
+            (None, Some(parent)) => self.session(parent)?.data.workdir.clone(),
+            (None, None) => default_workdir(name.as_deref(), id),
+        };
         if let Some(parent) = params.parent_id {
             self.session(parent)?;
         }
@@ -42,10 +49,11 @@ impl Core {
         let data = SessionData {
             id,
             driver,
-            name: params.name.clone().filter(|n| !n.is_empty()),
+            name,
             created_at: self.clock.now(),
             closed_at: None,
             parent_id: params.parent_id,
+            workdir,
             read_seq: Seq(0),
             last_turn_end_seq: Seq(0),
             last_outcome: None,

@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::agentd::UsageTotals;
+use controlroom_protocol::accounts::UsageTotals;
 use controlroom_protocol::session::SessionUsage;
 use controlroom_protocol::timeline::TokenUsage;
 

@@ -81,7 +81,7 @@ pub(crate) struct Live {
     pub stopping: bool,
     /// The model and thinking level of an agent being replaced (see `heal`): its replacement's
     /// launch starts with them, as pi doesn't resume a choice the session hasn't used yet.
-    pub keep_options: Option<controlroom_protocol::agentd::ModelDefaults>,
+    pub keep_options: Option<controlroom_protocol::accounts::ModelDefaults>,
     /// A `session.cancel` waiting to be written.
     pub cancel_requested: Option<OpId>,
     /// A cancel for the current run is on its way or written.

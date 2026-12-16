@@ -33,7 +33,8 @@ CREATE TABLE sessions (
     applied_seq INTEGER NOT NULL,
     timeline_seq INTEGER NOT NULL,
     auto_continue TEXT NOT NULL,
-    run_triggers TEXT NOT NULL
+    run_triggers TEXT NOT NULL,
+    workdir TEXT NOT NULL
 );
 CREATE TABLE agent_sessions (
     session_id TEXT NOT NULL,

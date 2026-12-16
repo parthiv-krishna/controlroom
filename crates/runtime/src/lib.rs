@@ -23,7 +23,7 @@
 //! `commands`, `lifecycle` and `io` (agent processes and supervisor attachments),
 //! `policy` (the tick: idle-stop, recycling, retention, pruning), `timeline` (materialization),
 //! `store` (SQLite; the schema is edited in place until the first release), `credentials`
-//! (when credentials changed; the broker's credential problems), `heal` (agents never need a
+//! (when pi's agent dir changed; the egress's credential problems), `heal` (agents never need a
 //! manual restart: stale agents are recycled, and an agent whose model is unreachable is
 //! restarted once with its prompt sent again), `preview`, `history` (start-fresh export),
 //! `raised` (requests the daemon raises itself: questions).
@@ -65,6 +65,7 @@ mod store;
 mod timeline;
 mod todos;
 mod usage;
+mod workdir;
 
 #[cfg(test)]
 mod tests;

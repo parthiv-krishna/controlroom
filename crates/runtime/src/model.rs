@@ -151,6 +151,8 @@ pub(crate) struct SessionData {
     pub created_at: UnixMillis,
     pub closed_at: Option<UnixMillis>,
     pub parent_id: Option<SessionId>,
+    /// pi's working directory: absolute, or under the agent's home (`~/…`).
+    pub workdir: RemotePath,
     pub read_seq: Seq,
     pub last_turn_end_seq: Seq,
     pub last_outcome: Option<RunOutcome>,

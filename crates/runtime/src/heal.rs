@@ -2,16 +2,16 @@
 //! it, such as its credentials. So the runtime replaces it with a fresh one (a resumed
 //! relaunch, as `session.restart` does) whenever it is *stale*:
 //!
-//! - **credentials changed**: a provider's credentials (Settings › Models) changed after it
-//!   started (see `credentials`);
+//! - **its agent dir changed**: pi's agent dir (its providers and stand-ins) was written anew
+//!   after it started (see `credentials`);
 //! - **unreachable**: its model requests failed at the connection level (below).
 //!
 //! **Recycling** is silent (a debug log, no timeline item) and happens at a safe point: by the
 //! reconcile loop right before a prompt, a queue item or a waking injection would start a run on
 //! a stale agent, so the run goes to a fresh agent; and, for an agent that is unreachable, by
 //! the tick, under idle-stop's conditions (ready, not
-//! busy, nothing queued, injected or blocking, no live work, resumable). Changed credentials
-//! wait for the next run: every agent would otherwise relaunch at each change.
+//! busy, nothing queued, injected or blocking, no live work, resumable). A changed agent dir
+//! waits for the next run: every agent would otherwise relaunch at each change.
 //!
 //! **Self-healing** is the safety net for causes nothing else catches. When a run fails at the
 //! connection level after pi's own retries (nothing reached the provider, so retrying is safe),
@@ -25,13 +25,16 @@
 
 use controlroom_drivers::{LineTag, MODEL_OPTION, THINKING_OPTION};
 use controlroom_protocol::Seq;
-use controlroom_protocol::agentd::ModelDefaults;
+use controlroom_protocol::accounts::ModelDefaults;
 use controlroom_protocol::ids::{ItemId, OpId, QueueId, SessionId, UnixMillis};
-use controlroom_protocol::session::{ModelUnreachable, OptionControl, RunOutcome, StartedBy};
+use controlroom_protocol::session::{
+    CredentialProblem, ModelUnreachable, OptionControl, RunOutcome, StartedBy,
+};
 use controlroom_protocol::timeline::{ItemBody, NoticeLevel};
 use serde::{Deserialize, Serialize};
 
 use crate::core::Core;
+use crate::credentials::credential_problem;
 use crate::model::{Injection, QueueEntry, tag_key};
 use crate::session::Session;
 
@@ -42,6 +45,8 @@ pub(crate) const HEAL_INTERVAL_MS: i64 = 30 * 60 * 1000;
 pub(crate) const HEAL_MIN_AGE_MS: i64 = 5 * 60 * 1000;
 
 /// What pi (and the HTTP clients under it) report when a request never reached the provider.
+/// A credential problem's text can contain them too (a refresh that couldn't connect), so it is
+/// told apart first.
 const CONNECTION_ERRORS: [&str; 7] = [
     "connection error",
     "fetch failed",
@@ -84,6 +89,9 @@ pub(crate) struct Heal {
     pub unreachable_meta: Option<Seq>,
     /// The problem the summary shows.
     pub problem: Option<ModelUnreachable>,
+    /// The credential problem the last failed run hit (the egress couldn't produce an
+    /// account's credential); until a run completes.
+    pub credential: Option<CredentialProblem>,
 }
 
 impl Heal {
@@ -122,8 +130,8 @@ const PROMPTS_KEPT: usize = 8;
 /// Why an agent must be replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stale {
-    /// Its credentials changed after it started.
-    Credentials,
+    /// Its agent dir changed after it started.
+    AgentDir,
     /// Its model requests don't get through.
     Unreachable,
 }
@@ -140,17 +148,17 @@ impl Core {
         if process.meta_seq.is_some() && session.data.heal.unreachable_meta == process.meta_seq {
             return Some(Stale::Unreachable);
         }
-        if self.credentials.changed_after(started_at) {
-            return Some(Stale::Credentials);
+        if self.agent_dir.changed_after(started_at) {
+            return Some(Stale::AgentDir);
         }
         None
     }
 
     /// The tick's recycling: an agent whose model is unreachable is replaced at idle-stop's
-    /// safe point. (Changed credentials wait for the agent's next run: replacing every idle
+    /// safe point. (A changed agent dir waits for the agent's next run: replacing every idle
     /// agent at each change would only cost launches.)
     pub(crate) fn recycle_if_due(&mut self, id: SessionId) {
-        let Some(why) = self.stale(id).filter(|why| *why != Stale::Credentials) else {
+        let Some(why) = self.stale(id).filter(|why| *why != Stale::AgentDir) else {
             return;
         };
         let session = &self.sessions[&id];
@@ -219,6 +227,23 @@ impl Core {
         let error = match (outcome, error) {
             (RunOutcome::Completed, _) => {
                 session.data.heal.problem = None;
+                session.data.heal.credential = None;
+                return false;
+            }
+            // The egress couldn't produce a credential: no restart helps.
+            (RunOutcome::Failed, Some(error))
+                if let Some((account, reason)) = credential_problem(error) =>
+            {
+                let known = self.agents.account(&account);
+                session.data.heal.credential = Some(CredentialProblem {
+                    label: known
+                        .as_ref()
+                        .map_or_else(|| account.clone(), |a| a.label.clone()),
+                    sign_in: known.is_some_and(|a| a.sign_in),
+                    provider: account,
+                    reason,
+                    at,
+                });
                 return false;
             }
             (RunOutcome::Failed, Some(error)) if is_connection_error(error) => error.to_owned(),

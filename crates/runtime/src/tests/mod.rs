@@ -229,6 +229,7 @@ pub(crate) fn create_params() -> SessionCreateParams {
         op_id: OpId::generate(),
         name: None,
         parent_id: None,
+        workdir: None,
         prompt: None,
     }
 }

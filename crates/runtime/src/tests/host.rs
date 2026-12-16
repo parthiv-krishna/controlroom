@@ -10,7 +10,7 @@ use controlroom_drivers::fake::wire::{Command, Input};
 use controlroom_drivers::fake::{AgentOutput, FakeAgent, FakeScript};
 use controlroom_drivers::{Capabilities, Driver, FakeDriver};
 use controlroom_protocol::RpcError;
-use controlroom_protocol::agentd::ModelDefaults;
+use controlroom_protocol::accounts::ModelDefaults;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::DriverKind;
 use controlroom_supervisor::SpawnSpec;
@@ -18,7 +18,9 @@ use controlroom_transcript::{Body, ExitInfo, Line, Meta, Record, StopCause};
 use futures::future::BoxFuture;
 use tokio::sync::{oneshot, watch};
 
-use crate::ports::{AgentLaunch, Agents, Clock, Host, HostError, RecordStream, SupervisorConn};
+use crate::ports::{
+    AgentLaunch, Agents, Clock, Host, HostError, KnownAccount, RecordStream, SupervisorConn,
+};
 
 /// A clock that only moves when the test says so.
 #[derive(Debug, Default)]
@@ -54,10 +56,13 @@ impl Agents for FakeAgents {
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError> {
         let mut argv = vec!["fake-agent".to_owned()];
         argv.extend(launch.args.iter().cloned());
-        let labels = [(
-            "model_defaults".to_owned(),
-            serde_json::to_string(&launch.model_defaults).unwrap(),
-        )]
+        let labels = [
+            (
+                "model_defaults".to_owned(),
+                serde_json::to_string(&launch.model_defaults).unwrap(),
+            ),
+            ("workdir".to_owned(), launch.workdir.as_str().to_owned()),
+        ]
         .into();
         Ok(SpawnSpec {
             kind: controlroom_transcript::ProcessKind::Agent,
@@ -66,6 +71,14 @@ impl Agents for FakeAgents {
             env_file: None,
             max_line_bytes: None,
             labels,
+        })
+    }
+
+    /// One account, a sign-in: `openai-codex`.
+    fn account(&self, name: &str) -> Option<KnownAccount> {
+        (name == "openai-codex").then(|| KnownAccount {
+            label: "ChatGPT (Codex)".into(),
+            sign_in: true,
         })
     }
 }
@@ -267,6 +280,17 @@ impl FakeHost {
                 Body::Meta(meta) => {
                     Some(serde_json::from_str(&meta.labels["model_defaults"]).unwrap())
                 }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The working directory of each launch.
+    pub(crate) fn launch_workdirs(&self, id: SessionId) -> Vec<String> {
+        self.transcript(id)
+            .into_iter()
+            .filter_map(|r| match r.body {
+                Body::Meta(meta) => Some(meta.labels["workdir"].clone()),
                 _ => None,
             })
             .collect()

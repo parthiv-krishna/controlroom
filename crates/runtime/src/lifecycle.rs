@@ -49,6 +49,7 @@ impl Core {
         let model_defaults = session.live.keep_options.clone().unwrap_or_default();
         let launch = AgentLaunch {
             session: id,
+            workdir: data.workdir.clone(),
             args: session.driver().launch_args(&mode),
             mode,
             model_defaults,

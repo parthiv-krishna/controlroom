@@ -14,7 +14,7 @@ use controlroom_protocol::agentd::{
     SessionsSnapshot, SettingsSetParams, StartFreshResult,
 };
 use controlroom_protocol::ids::{DaemonId, Rev, Seq, SessionId};
-use controlroom_protocol::session::{CredentialProblem, SessionDetail, SessionSummary};
+use controlroom_protocol::session::{SessionDetail, SessionSummary};
 use controlroom_protocol::timeline::{RawFrame, TimelineItem};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -144,7 +144,7 @@ impl Runtime {
         });
         let rev = store.last_rev()?;
         let sessions = store.load_sessions()?;
-        let credentials = crate::credentials::CredentialChanges::load(&store)?;
+        let agent_dir = crate::credentials::AgentDirChanges::load(&store)?;
         let mut core = Core::new(
             store,
             settings,
@@ -153,7 +153,7 @@ impl Runtime {
             config.clock,
             config.agents.clone(),
         );
-        core.credentials = credentials;
+        core.agent_dir = agent_dir;
         for data in sessions {
             let driver = config.agents.driver(data.driver);
             let mut session = Session::new(data, driver);
@@ -262,7 +262,7 @@ impl Runtime {
     pub fn provider_usage(
         &self,
         since: &[controlroom_protocol::UnixMillis],
-    ) -> std::collections::BTreeMap<String, Vec<controlroom_protocol::agentd::UsageTotals>> {
+    ) -> std::collections::BTreeMap<String, Vec<controlroom_protocol::accounts::UsageTotals>> {
         self.inner.with_core(|core| {
             let mut sums = std::collections::BTreeMap::new();
             for session in core.sessions.values() {
@@ -358,27 +358,11 @@ impl Runtime {
         self.inner.with_core(|core| core.settings.clone())
     }
 
-    /// Settings › Models changed the credentials of these providers (account ids):
-    /// running agents launched before keep their old ones, so each is replaced at its next safe
-    /// point.
-    pub fn credentials_changed(&self, providers: Vec<String>) -> Result<(), RpcError> {
+    /// pi's agent dir changed (the agent daemon wrote a new one): running agents launched
+    /// before keep the old one, so each is replaced at its next safe point.
+    pub fn agent_dir_changed(&self) -> Result<(), RpcError> {
         self.inner.transact(|core| {
-            core.credentials_changed(&providers);
-            Ok(())
-        })
-    }
-
-    /// The agent daemon's token broker couldn't produce `provider`'s credential for session
-    /// `id` (`problem`), or served it again (`None`). The summary carries the open problem
-    /// (`credential_problem`); it isn't persisted, since the broker reports it again.
-    pub fn credential_served(
-        &self,
-        id: SessionId,
-        provider: &str,
-        problem: Option<CredentialProblem>,
-    ) -> Result<(), RpcError> {
-        self.inner.transact(|core| {
-            core.credential_served(id, provider, problem);
+            core.agent_dir_changed();
             Ok(())
         })
     }

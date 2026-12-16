@@ -6,7 +6,7 @@ use controlroom_protocol::agentd::{
     IfBusy, InitialPrompt, OptionValue, PromptResult, SessionCreateParams, SessionMarkReadParams,
     SessionOpParams, SessionPromptParams, SessionSetOptionParams, SessionsEvent,
 };
-use controlroom_protocol::ids::{OpId, Rev, Seq, SessionId, UnixMillis};
+use controlroom_protocol::ids::{OpId, RemotePath, Rev, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::{
     ContextUsage, OptionChoice, OptionControl, PromptOrigin, RunOutcome, SessionOption,
     SessionState, SessionUsage, StartedBy,
@@ -618,4 +618,60 @@ async fn preview_only_changes_are_throttled_to_one_a_second() {
     h.rt.tick();
     h.wait(id, "the throttled preview", |_| true).await;
     assert_eq!(last_emitted(&h), "second");
+}
+
+/// A session's working directory: by default `~/work/<name>-<id8>`, else the typed one; a
+/// subagent works in its parent's; it stays when the session is renamed and relaunched.
+#[tokio::test]
+async fn working_directories() {
+    let mut h = Harness::new(FakeScript::default()).await;
+    let named =
+        h.rt.create(SessionCreateParams {
+            name: Some("Fix the build".into()),
+            ..create_params()
+        })
+        .await
+        .unwrap()
+        .session
+        .id;
+    let id8 = named.to_string().to_ascii_lowercase()[18..].to_owned();
+    let typed =
+        h.rt.create(SessionCreateParams {
+            workdir: Some(RemotePath::new("/srv/repo")),
+            ..create_params()
+        })
+        .await
+        .unwrap()
+        .session
+        .id;
+    let child =
+        h.rt.create(SessionCreateParams {
+            parent_id: Some(typed),
+            ..create_params()
+        })
+        .await
+        .unwrap()
+        .session
+        .id;
+    for id in [named, typed, child] {
+        h.wait_state(id, SessionState::Idle).await;
+    }
+    assert_eq!(
+        h.host.launch_workdirs(named),
+        [format!("~/work/fix-the-build-{id8}")]
+    );
+    assert_eq!(h.host.launch_workdirs(typed), ["/srv/repo"]);
+    assert_eq!(h.host.launch_workdirs(child), ["/srv/repo"]);
+
+    // A relative or escaping path is refused.
+    for bad in ["repo", "/srv/../etc"] {
+        let err =
+            h.rt.create(SessionCreateParams {
+                workdir: Some(RemotePath::new(bad)),
+                ..create_params()
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(kind(&err), &ErrorData::InvalidParams, "{bad}");
+    }
 }

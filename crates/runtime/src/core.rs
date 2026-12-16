@@ -18,12 +18,10 @@ use controlroom_protocol::Seq;
 use controlroom_protocol::agent::AgentState;
 use controlroom_protocol::agentd::{DaemonSettings, SessionsChange, SessionsEvent};
 use controlroom_protocol::ids::{DaemonId, Rev, SessionId};
-use controlroom_protocol::session::{
-    AttentionRollup, CredentialProblem, OpenNotice, SessionDetail, SessionSummary,
-};
+use controlroom_protocol::session::{AttentionRollup, OpenNotice, SessionDetail, SessionSummary};
 use tokio::sync::broadcast;
 
-use crate::credentials::CredentialChanges;
+use crate::credentials::AgentDirChanges;
 use crate::errors::{internal, unknown_session};
 use crate::model::SessionData;
 use crate::ports::{Agents, Clock, SupervisorConn};
@@ -73,8 +71,8 @@ struct TxState {
     created: Vec<SessionId>,
     removed: Vec<Session>,
     settings: Option<DaemonSettings>,
-    /// The credential changes before the transaction changed them.
-    credentials: Option<CredentialChanges>,
+    /// The agent dir changes before the transaction changed them.
+    agent_dir: Option<AgentDirChanges>,
     rev: Option<Rev>,
     /// Sessions whose summary may have changed.
     touched: BTreeSet<SessionId>,
@@ -93,11 +91,8 @@ pub(crate) struct Core {
     pub sessions_tx: broadcast::Sender<SessionsChange>,
     pub clock: Arc<dyn Clock>,
     pub agents: Arc<dyn Agents>,
-    /// When credentials last changed (see `credentials`).
-    pub credentials: CredentialChanges,
-    /// The token broker's open credential problems, by session (see `credentials`; not
-    /// persisted: the broker reports again on the next failed request).
-    pub credential_problems: BTreeMap<SessionId, CredentialProblem>,
+    /// When pi's agent dir last changed (see `credentials`).
+    pub agent_dir: AgentDirChanges,
     /// The maximum age of agents whose launch recorded none (see `heal`).
     next_generation: u64,
     tx: TxState,
@@ -121,8 +116,7 @@ impl Core {
             sessions_tx: broadcast::channel(SESSIONS_CAPACITY).0,
             clock,
             agents,
-            credentials: CredentialChanges::default(),
-            credential_problems: BTreeMap::new(),
+            agent_dir: AgentDirChanges::default(),
             next_generation: 1,
             tx: TxState::default(),
         }
@@ -217,11 +211,11 @@ impl Core {
         &mut self.settings
     }
 
-    pub(crate) fn credentials_mut(&mut self) -> &mut CredentialChanges {
+    pub(crate) fn agent_dir_mut(&mut self) -> &mut AgentDirChanges {
         self.tx
-            .credentials
-            .get_or_insert_with(|| self.credentials.clone());
-        &mut self.credentials
+            .agent_dir
+            .get_or_insert_with(|| self.agent_dir.clone());
+        &mut self.agent_dir
     }
 
     /// Stages a line for the session's supervisor.
@@ -308,10 +302,10 @@ impl Core {
                 settings: self.settings.clone(),
             })?;
         }
-        if let Some(before) = &self.tx.credentials
-            && *before != self.credentials
+        if let Some(before) = &self.tx.agent_dir
+            && *before != self.agent_dir
         {
-            self.credentials.save(&self.store)?;
+            self.agent_dir.save(&self.store)?;
         }
         self.emit_summaries()
     }
@@ -478,8 +472,8 @@ impl Core {
         if let Some(settings) = tx.settings {
             self.settings = settings;
         }
-        if let Some(credentials) = tx.credentials {
-            self.credentials = credentials;
+        if let Some(agent_dir) = tx.agent_dir {
+            self.agent_dir = agent_dir;
         }
         if let Some(rev) = tx.rev {
             self.rev = rev;
@@ -566,7 +560,7 @@ impl Core {
             agent_live: session.agent_live(),
             resumable: session.resumable(),
             model_unreachable: data.heal.problem.clone(),
-            credential_problem: self.credential_problems.get(&id).cloned(),
+            credential_problem: data.heal.credential.clone(),
         }
     }
 

@@ -3,8 +3,8 @@
 //!
 //! - [`Host`]: the agents' supervisors and session files on the server;
 //! - [`SupervisorConn`] and [`RecordStream`]: one writer connection to a running supervisor;
-//! - [`Agents`]: the server's agent, its driver and the spawn spec of a launch (the session's
-//!   directories are prepared behind it);
+//! - [`Agents`]: the agent pi runs as, its driver, the spawn spec of a launch, and the model
+//!   accounts it knows;
 //! - [`Clock`]: the time.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use controlroom_drivers::{Driver, StartMode};
 use controlroom_protocol::RpcError;
-use controlroom_protocol::agentd::ModelDefaults;
+use controlroom_protocol::accounts::ModelDefaults;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::DriverKind;
 use controlroom_supervisor::SpawnSpec;
@@ -80,22 +80,33 @@ pub trait RecordStream: Send {
     fn next(&mut self) -> BoxFuture<'_, Option<Record>>;
 }
 
-/// Everything a launch needs to become a spawn spec. The agent runs on the server in a
-/// per-session working directory the [`Agents`] implementation provides.
+/// Everything a launch needs to become a spawn spec.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentLaunch {
     /// The session (also the supervised process id).
     pub session: SessionId,
+    /// The session's working directory: absolute, or under the agent's home (`~/…`); created
+    /// if missing.
+    pub workdir: RemotePath,
     /// New or resumed native session.
     pub mode: StartMode,
     /// The driver's arguments for this start, appended to the agent command.
     pub args: Vec<String>,
-    /// Model defaults on top of the server's: a replaced agent's model and thinking level (see
+    /// Model defaults on top of the agent dir's: a replaced agent's model and thinking level (see
     /// `heal`).
     pub model_defaults: ModelDefaults,
 }
 
-/// The server's agent.
+/// A model account as the agent knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownAccount {
+    /// Its display name, e.g. `ChatGPT (Codex)`.
+    pub label: String,
+    /// A subscription sign-in (else a key or a pasted token).
+    pub sign_in: bool,
+}
+
+/// The agent pi runs as.
 pub trait Agents: Send + Sync + 'static {
     /// The driver kind of the agent new sessions run (`agent_unavailable` when its dependency
     /// check fails).
@@ -105,9 +116,11 @@ pub trait Agents: Send + Sync + 'static {
     /// folded by the driver that wrote them).
     fn driver(&self, kind: DriverKind) -> Box<dyn Driver>;
 
-    /// Prepares the session's directories and returns what the supervisor runs. May block on
-    /// file IO.
+    /// Prepares the launch and returns what the supervisor runs. May block on file IO.
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError>;
+
+    /// The model account (pi provider) `name`, as the agent's accounts describe it.
+    fn account(&self, name: &str) -> Option<KnownAccount>;
 }
 
 /// The time.

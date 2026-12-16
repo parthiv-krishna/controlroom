@@ -1,17 +1,19 @@
 //! Agents never need a manual restart (`heal`):
 //!
-//! - **recycling**: an agent launched before a credential change is replaced right before a
+//! - **recycling**: an agent launched before pi's agent dir changed is replaced right before a
 //!   prompt or a wake would start a run on it; a replacement keeps the agent's model and
 //!   thinking level;
 //! - **self-healing**: a run that fails at the connection level restarts the agent once and
 //!   sends its prompt again (a user's, a schedule's, an answer's injection), with one notice; a fresh agent
 //!   failing the same way, or a second failure within the rate limit, shows one problem
-//!   instead, until a run completes or the user restarts the agent.
+//!   instead, until a run completes or the user restarts the agent;
+//! - **credential problems**: a run the egress refused for want of a credential restarts
+//!   nothing and shows the problem until a run completes.
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
+use controlroom_protocol::accounts::ModelDefaults;
 use controlroom_protocol::agentd::{
-    IfBusy, ModelDefaults, OptionValue, SessionPromptParams, SessionRestartParams,
-    SessionSetOptionParams,
+    IfBusy, OptionValue, SessionPromptParams, SessionRestartParams, SessionSetOptionParams,
 };
 use controlroom_protocol::ids::{OpId, ScheduleId, SessionId};
 use controlroom_protocol::session::{
@@ -93,7 +95,7 @@ async fn outcomes(h: &Harness, id: SessionId) -> Vec<Option<RunOutcome>> {
 }
 
 #[tokio::test]
-async fn agents_launched_before_a_credential_change_are_replaced_before_their_next_run() {
+async fn agents_launched_before_the_agent_dir_changed_are_replaced_before_their_next_run() {
     let mut h = Harness::new(script()).await;
     let id = h.create().await;
 
@@ -101,9 +103,9 @@ async fn agents_launched_before_a_credential_change_are_replaced_before_their_ne
     reply(&mut h, id).await;
     assert_eq!(h.host.launches(id), 1);
 
-    // A credential change: the idle agent is left alone, its next run goes to a new one.
+    // A new agent dir: the idle agent is left alone, its next run goes to a new one.
     h.clock.advance(1_000);
-    h.rt.credentials_changed(vec!["openai".into()]).unwrap();
+    h.rt.agent_dir_changed().unwrap();
     h.rt.tick();
     assert_eq!(h.host.launches(id), 1, "no relaunch while idle");
     reply(&mut h, id).await;
@@ -340,7 +342,7 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
     })
     .await;
     h.clock.advance(1_000);
-    h.rt.credentials_changed(vec!["openai".into()]).unwrap();
+    h.rt.agent_dir_changed().unwrap();
     reply(&mut h, id).await;
     launched(&mut h, id, 2).await;
     let launches = h.host.launch_models(id);
@@ -363,4 +365,54 @@ async fn reply(h: &mut Harness, id: SessionId) {
         s.last_turn_end_seq > ends && s.state == SessionState::Idle && s.preview == "ok"
     })
     .await;
+}
+
+/// The egress answered a model request with its credential problem (an expired sign-in that
+/// can't be refreshed): pi's error names it. Its text even says "fetch failed", but nothing is
+/// restarted: the session shows the problem until a run completes.
+#[tokio::test]
+async fn a_credential_problem_shows_without_a_restart_until_a_run_completes() {
+    let error = "503 {\"error\":{\"type\":\"credential_problem\",\"message\":\"controlroom egress: \
+                 no credential for openai-codex: the OAuth token of provider openai-codex could \
+                 not be refreshed: fetch failed\"}}";
+    let mut h = Harness::new(
+        FakeScript::default()
+            .turn("go", [FakeStep::Fail(error.into())])
+            .turn("later", [FakeStep::Text("ok".into())]),
+    )
+    .await;
+    let id = h.create().await;
+    h.clock.advance(6 * MINUTE);
+    let ends = h.summary(id).last_turn_end_seq;
+    h.prompt(id, "go").await;
+    settled(&mut h, id, ends).await;
+    let s = h
+        .wait(id, "the credential problem", |s| {
+            s.credential_problem.is_some()
+        })
+        .await;
+    let problem = s.credential_problem.unwrap();
+    assert_eq!(
+        (
+            problem.provider.as_str(),
+            problem.label.as_str(),
+            problem.sign_in
+        ),
+        ("openai-codex", "ChatGPT (Codex)", true)
+    );
+    assert_eq!(
+        problem.reason,
+        "the OAuth token of provider openai-codex could not be refreshed: fetch failed"
+    );
+    assert!(s.model_unreachable.is_none());
+    assert_eq!(h.host.launches(id), 1, "no restart");
+    assert!(notices(&h, id).await.is_empty(), "no restart notice");
+
+    // A completed run ends it.
+    let ends = h.summary(id).last_turn_end_seq;
+    h.prompt(id, "later").await;
+    settled(&mut h, id, ends).await;
+    h.wait(id, "the problem's end", |s| s.credential_problem.is_none())
+        .await;
+    assert_eq!(h.host.launches(id), 1);
 }

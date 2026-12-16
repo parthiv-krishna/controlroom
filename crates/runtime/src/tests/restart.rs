@@ -1,16 +1,14 @@
 //! `session.restart`: a live agent relaunches resumed with a fresh launch, a running run stops
 //! with it, a stopped agent starts, op ids dedup, and it is refused
-//! while the agent is starting and for closed sessions. `credential_problem`: the token broker's
-//! report, until it serves that provider again. (Restarts the runtime does by itself are in
+//! while the agent is starting and for closed sessions. (Restarts the runtime does by itself are in
 //! `heal`.)
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::ErrorData;
 use controlroom_protocol::agentd::SessionRestartParams;
-use controlroom_protocol::ids::UnixMillis;
 use controlroom_protocol::ids::{OpId, SessionId};
 use controlroom_protocol::session::{
-    CredentialProblem, OptionChoice, OptionControl, SessionOption, SessionState, StartedBy,
+    OptionChoice, OptionControl, SessionOption, SessionState, StartedBy,
 };
 
 use super::{Harness, create_params};
@@ -131,34 +129,4 @@ async fn refused_while_starting_and_when_closed() {
         ),
         "{err:?}"
     );
-}
-
-#[tokio::test]
-async fn a_credential_problem_shows_until_its_provider_is_served_again() {
-    let mut h = Harness::new(script("503 Service Unavailable")).await;
-    let id = create_with_options(&mut h).await;
-    assert_eq!(h.summary(id).credential_problem, None);
-
-    let problem = CredentialProblem {
-        provider: "anthropic".into(),
-        label: "Anthropic".into(),
-        sign_in: true,
-        reason: "refreshing anthropic failed: invalid_grant".into(),
-        at: UnixMillis(5),
-    };
-    h.rt.credential_served(id, "anthropic", Some(problem.clone()))
-        .unwrap();
-    h.wait(id, "the credential problem", |s| {
-        s.credential_problem.as_ref() == Some(&problem)
-    })
-    .await;
-    // Another provider served says nothing about this one.
-    h.rt.credential_served(id, "openai", None).unwrap();
-    assert_eq!(h.summary(id).credential_problem, Some(problem));
-    h.rt.credential_served(id, "anthropic", None).unwrap();
-    h.wait(id, "the problem's end", |s| s.credential_problem.is_none())
-        .await;
-    // Unknown sessions are ignored.
-    h.rt.credential_served(SessionId::generate(), "anthropic", None)
-        .unwrap();
 }
