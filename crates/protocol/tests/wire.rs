@@ -1062,6 +1062,18 @@ fn the_agents_model_configuration() {
         json!({"code": -32020, "message": "agent-beta is stopped",
                "data": {"kind": "agent_stopped", "agent": "agent-beta"}}),
     );
+    // A call to a failed agent says why.
+    golden(
+        &RpcError::new(
+            ErrorData::AgentFailed {
+                agent: AgentId::new("agent-beta"),
+                reason: "its sessions feed is too large".into(),
+            },
+            "agent agent-beta failed: its sessions feed is too large",
+        ),
+        json!({"code": -32021, "message": "agent agent-beta failed: its sessions feed is too large",
+               "data": {"kind": "agent_failed", "agent": "agent-beta", "reason": "its sessions feed is too large"}}),
+    );
     // A session in the feed carries its agent next to the agent daemon's summary.
     let summary: SessionSummary = serde_json::from_value(json!({
         "id": "01HZY0000000000000000000S1", "name": null, "title": null,

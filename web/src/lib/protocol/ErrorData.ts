@@ -64,4 +64,12 @@ connected_since: UnixMillis, } | { "kind": "agent_stopped",
 /**
  * The agent.
  */
-agent: AgentId, } | { "kind": "unauthenticated" } | { "kind": "unknown" };
+agent: AgentId, } | { "kind": "agent_failed", 
+/**
+ * The agent.
+ */
+agent: AgentId, 
+/**
+ * Why it failed.
+ */
+reason: string, } | { "kind": "unauthenticated" } | { "kind": "unknown" };

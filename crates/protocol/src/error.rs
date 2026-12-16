@@ -192,11 +192,20 @@ pub enum ErrorData {
         /// When it connected.
         connected_since: UnixMillis,
     },
-    /// UI API: the call needs an agent that is stopped or failed; nothing starts it but the
+    /// UI API: the call needs an agent that is stopped; nothing starts it but the
     /// user (`agent.start`).
     AgentStopped {
         /// The agent.
         agent: AgentId,
+    },
+    /// UI API: the call needs an agent that failed (its VM unit failed, or its agent daemon can't
+    /// serve this controller); `reason` says why. Starting it again isn't enough: see the
+    /// reason.
+    AgentFailed {
+        /// The agent.
+        agent: AgentId,
+        /// Why it failed.
+        reason: String,
     },
     /// UI API: the request was not authenticated (or the login session was revoked). Agent API:
     /// the `hello` token is wrong.
@@ -233,6 +242,7 @@ impl ErrorData {
             ErrorData::AgentUnavailable { .. } => -32016,
             ErrorData::ControllerConflict { .. } => -32019,
             ErrorData::AgentStopped { .. } => -32020,
+            ErrorData::AgentFailed { .. } => -32021,
             ErrorData::Unauthenticated => -32100,
         }
     }
