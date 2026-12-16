@@ -61,16 +61,19 @@ accounts service's models socket) with `ProtectSystem=strict`, `ProtectHome`, `P
 `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service` (without
 `@privileged` and `@resources`), `MemoryDenyWriteExecute` and more. `systemd-analyze security
 controlroom` rates it about 1.1 ("OK"); what remains is network access, which it needs. It
-restarts on failure, including while a credential file is still missing.
+restarts on failure, including while a credential file is still missing. The only process it
+starts is `systemctl`, for the agents' VM units (polkit allows its user to start, stop and
+restart exactly the declared ones).
 
 State lives in `/var/lib/controlroom` (`$STATE_DIRECTORY`): the database
 `controlroom.sqlite`. On an impermanent root, persist that directory.
 
 ### Agents: `services.controlroom.agents`
 
-Each agent is a microVM declared in its own Nix file (architecture §14.1). The controller uses
-one agent: the first by name, with a warning in its journal when there are several. With none, the
-UI says *No agent* and sessions can't be created. The server needs KVM.
+Each agent is a microVM declared in its own Nix file (architecture §14.1), with its own sessions,
+disks, model accounts and egress. The controller reaches every declared agent; with none, the UI
+says *No agent* and sessions can't be created. The server needs KVM. Two agents, each in its own
+file, imported from the host's configuration:
 
 ```nix
 # agents/agent-alpha.nix
@@ -86,6 +89,38 @@ UI says *No agent* and sessions can't be created. The server needs KVM.
   };
 }
 ```
+
+```nix
+# agents/agent-beta.nix
+{ pkgs, ... }:
+{
+  services.controlroom.agents.agent-beta = {
+    memory = 2048; # not started with the host: start it in Settings › General
+    models.accounts = [ "anthropic-work" ];
+    packages = [ pkgs.ripgrep ];
+    forge = {
+      upstream = "https://forge.example.com";
+      secretFile = "/run/secrets/forge-token";
+      allow = [ "GET /api/v1/**" "POST /api/v1/repos/*/*/pulls" ];
+      gitName = "agent-beta";
+      gitEmail = "agent-beta@example.com";
+    };
+  };
+}
+```
+
+```nix
+# configuration.nix
+{ imports = [ ./agents/agent-alpha.nix ./agents/agent-beta.nix ]; }
+```
+
+With two or more agents, *New session* picks the agent and a session's header names its agent;
+with one, the UI looks as it does without agents. **Settings › General** lists the agents with
+their state (*Running*, *Starting*, *Stopped*, *Failed* with its reason), *Start*, *Stop* and
+*Restart*; a call to a stopped agent says so and offers *Start*. Nothing starts a stopped agent
+but the user. Every lifecycle action is logged in the controller's journal with the device that
+made it. A session belongs to its agent for good: calls about it, its schedules and its pushes go
+through that agent, and sessions of two agents can never contact each other.
 
 Inside the VM the agent daemon runs as `controlroom` (state on its own volume,
 `/var/lib/controlroom`) and starts pi as `agent`, with pi's builtin tools and no capability.
@@ -228,8 +263,12 @@ journalctl -u controlroom -u controlroom-accounts -e
 ## 7. Upgrades and rollback
 
 - The server is upgraded with the system. Running agents outlive restarts of the web server and
-  the accounts service; a host switch never restarts an agent's VM (restart it with
-  `systemctl restart microvm@<name>` to apply its new configuration).
+  the accounts service; a host switch never restarts an agent's VM. When an agent's declaration
+  changed, Settings › General shows *Update waiting*, and the controller restarts the agent on
+  its new configuration as soon as none of its sessions is busy and nothing is queued (at once
+  when the running guest's agent daemon can't talk to the new controller). *Restart* applies it
+  at once. A restart keeps the agent's home, its agent daemon's state and pi's sessions; a run
+  cut off by a restart is sent again once.
 - To roll the server back: `nixos-rebuild switch --rollback` (or boot the previous generation).
 - The stores are at schema version 1 and have no migrations yet: a version with a different
   schema refuses to start ("delete the database file to start over", "delete the agent daemon's

@@ -4,7 +4,7 @@ The contract between the browser, the controller (`controlroom-web`), the accoun
 Source of truth: `crates/protocol` (Rust). TypeScript is generated (read-only for its users) into `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API).
 Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13.
 
-**Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller uses one agent (the manifest's first by name).
+**Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller connects to every agent the manifest declares, one agent daemon API connection each; a session belongs to the agent whose connection reported it (architecture §3.1, §12).
 
 Four APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON object per line, no batches):
 
@@ -21,7 +21,30 @@ Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session`
 
 - Field and enum names are `snake_case`. Tagged unions use `kind` (or `op` for timeline ops, `outcome` for results).
 - **Ids.** Store-assigned ids are validated ULID strings: `SessionId`, `DaemonId`, `QueueId`, `TodoId`, `ContactGrantId`, `MessageId`, `SubscriptionId`, `ControllerId`, `TaskId`, `ChecklistItemId`, `ScheduleId`, `Epoch`.
-  Opaque string ids: `OpId` (client idempotency key; schedules use `<schedule id>:<scheduled ms>`), `DeviceId` (browser-generated), `ItemId` and `RequestId` (assigned deterministically by the transcript fold), `CallId` (pi's tool call id).
+  Opaque string ids: `OpId` (client idempotency key; schedules use `<schedule id>:<scheduled ms>`), `DeviceId` (browser-generated), `ItemId` and `RequestId` (assigned deterministically by the transcript fold), `CallId` (pi's tool call id), `AgentId` (an agent's declared name, `^[a-z][a-z0-9-]{0,20}# controlroom protocol 1.0
+
+The contract between the browser, the controller (`controlroom-web`), the accounts service (`controlroom-accounts`), the agent daemon (`controlroom-agentd`) and the agent's extension (`@controlroom/pi`).
+Source of truth: `crates/protocol` (Rust). TypeScript is generated (read-only for its users) into `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API).
+Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13.
+
+**Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller connects to every agent the manifest declares, one agent daemon API connection each; a session belongs to the agent whose connection reported it (architecture §3.1, §12).
+
+Four APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON object per line, no batches):
+
+| API | Between | Transport | Rust module | Version constant |
+| --- | --- | --- | --- | --- |
+| Agent daemon API | controller ↔ `controlroom-agentd` | vsock port 1024 through the agent's hybrid vsock socket (`CONNECT 1024` → `OK 1024`); `ctl` in the VM: `/run/controlroom/agentd.sock` | `agentd` | `AGENTD_PROTOCOL_VERSION` = 1.0 |
+| Models API | controller ↔ `controlroom-accounts` | unix socket `/run/controlroom-accounts/models.sock` (no `hello`) | `accounts` | (ships with the controller) |
+| UI API | browser ↔ controller | one WebSocket per tab | `ui` | `UI_PROTOCOL_VERSION` = 1.0 |
+| Agent API | `@controlroom/pi` ↔ agent daemon | the session's unix socket `/run/controlroom/agent/<id>.sock` | `agent` | `AGENT_PROTOCOL_VERSION` = 1.0 |
+
+Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `accounts`, `agent`, `ui`, `manifest` (the agent manifest, architecture §14.2), `typescript`.
+
+## 1. Conventions
+
+- Field and enum names are `snake_case`. Tagged unions use `kind` (or `op` for timeline ops, `outcome` for results).
+- **Ids.** Store-assigned ids are validated ULID strings: `SessionId`, `DaemonId`, `QueueId`, `TodoId`, `ContactGrantId`, `MessageId`, `SubscriptionId`, `ControllerId`, `TaskId`, `ChecklistItemId`, `ScheduleId`, `Epoch`.
+).
 - `RemotePath` is a POSIX string (a path where the agent runs). `UnixMillis`, `Seq` (transcript position, from 1) and `Rev` (feed or log revision, from 1) are numbers.
 - Optional **params** fields may be omitted. Optional **result** fields are always present, as `null` when empty.
 - No agent-specific payloads anywhere. Drivers translate pi's RPC into these types. Raw transcript lines appear only as opaque text in `RawFrame`, and only on request.
@@ -57,7 +80,7 @@ Everything else is a major change. The agent daemon and the controller deploy to
 
 **`SessionSummary`** (`session::SessionSummary`; every session, fed by `sessions.subscribe`, sent whole on each change; preview throttled to 1/s):
 `id, name?, title?, created_at, updated_at, closed_at?, parent_id?, state, last_outcome?, last_error?, read_seq, last_turn_end_seq, unread, preview, attention?, rollup, context?, usage, queue, requests[], notices[], todo?, live_work, options[], agent_live, resumable, model_unreachable?, credential_problem?`.
-Sessions are global; each runs in its own directory.
+Sessions are their agent daemon's, unique across agents (the controller refuses an id another agent has); each runs in its own directory.
 
 - `state`: `starting · idle · working · awaiting_permission · awaiting_input · failed · dormant · interrupted · closed`.
 - `model_unreachable` (`ModelUnreachable {error, at}`): the agent's model requests didn't reach the provider (a run failed at the connection level after pi's retries, such as pi's "Connection error.") and the agent daemon's automatic restart can't help: the agent was fresh (younger than 5 minutes), or one was restarted for it less than 30 minutes before (architecture §6.6). The UI shows "Can't reach the model provider" on the attention line, the error in its tooltip. Persisted; cleared by a run that completes and by `session.restart`; absent when there is none.
@@ -117,7 +140,7 @@ The origin is recorded with the line's tag when the daemon writes it and survive
 
 ## 5. Agent daemon API (`agentd`)
 
-Controller ↔ `controlroom-agentd`, session-scoped: sessions are global, the mailbox is local. The agent daemon never calls the controller.
+Controller ↔ `controlroom-agentd`, session-scoped: sessions are the agent daemon's, the mailbox is local. The agent daemon never calls the controller. The API names no agent: the controller knows which agent a connection is (its vsock socket) and takes every session, summary and event on it as that agent's, whatever the daemon says; a session id another agent already has is refused.
 
 Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnecting never triggers anything. Every mutating command carries `op_id`; a repeat returns the original result, a reuse for a different command is `op_id_conflict`.
 **One controller per daemon.** `hello.role` is `{kind: "controller", controller_id}` or `{kind: "debug"}` (`controlroom-agentd ctl`). A different `controller_id` while one is connected fails with `controller_conflict {controller_id, connected_since}`; the same one replaces its old connection. Debug clients connect alongside.
@@ -146,11 +169,11 @@ Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnect
 
 Notifications: `sessions.events`, `session.events {head_seq, ops[], raw[], detail?}`.
 
-**Errors** (`ErrorData`, by `kind`, plus `code`/`message`): `parse_error · invalid_request · method_not_found · invalid_params · internal_error · incompatible_version · hello_required · op_id_conflict · timeout · invalid_response · unsupported · not_found{resource, id} · unknown_session · deleted · already_resolved · busy · invalid_state{state} · not_resumable · agent_unavailable · controller_conflict{controller_id, connected_since} · unauthenticated · unknown`.
+**Errors** (`ErrorData`, by `kind`, plus `code`/`message`): `parse_error · invalid_request · method_not_found · invalid_params · internal_error · incompatible_version · hello_required · op_id_conflict · timeout · invalid_response · unsupported · not_found{resource, id} · unknown_session · deleted · already_resolved · busy · invalid_state{state} · not_resumable · agent_unavailable · controller_conflict{controller_id, connected_since} · agent_stopped{agent} (UI API) · unauthenticated · unknown`.
 
 ### 5.1 Models API (`accounts`)
 
-Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they ship together); at most 16 requests in flight per connection. The UI's `models.*` pass through to it unchanged; the controller fills `models` and `models_error` of every `ModelsState` from the agent's `models.catalog`, and `usage` of each provider (`models_error` is "Can't reach the agent" without one, or the error when the catalog doesn't come within a few seconds), and pushes `models.configuration` to the agent after every change, one push at a time.
+Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they ship together); at most 16 requests in flight per connection. The UI's `models.*` pass through to it unchanged; the controller fills `models` of every `ModelsState` with the models any agent's `models.catalog` offers, `usage` of each provider summed over the agents, and `models_error` with what kept an agent's catalog away ("Can't reach the agent", or the error when the catalog doesn't come within a few seconds; prefixed with the agent's name when there are several), and pushes each agent's `models.configuration` (the accounts it declares) to it after every change, one push at a time.
 
 | Method | Purpose |
 | --- | --- |
@@ -168,23 +191,26 @@ Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.
 | `hello` · `ping` | → server version, protocol, `auth` (oidc · dev_token), `user`, `push {vapid_public_key}?`, capabilities · heartbeat |
 | `state.subscribe {since: {epoch, rev}?}` | aggregated feed (below) |
 | `session.subscribe {id, since_seq, raw_since?, timeline?}` · `unsubscribe` | as in the agent daemon API |
-| `session.create {name?, parent_id?, prompt?, task_ids?}` | the agent daemon's create (the controller fills the prompt `origin`), then links the tasks (moving `backlog`/`todo` tasks to `doing`); idempotent under one `op_id` |
-| *pass-through* | `session.*` (incl. `restart`), `queue.*`, `request.respond`, `notice.dismiss`, `todo.*`, `agents.list`, `settings.get`, `settings.set` to the agent daemon, `models.*` to the accounts service (§5.1): params unchanged (the controller fills `by` with the connection's device and logs `models.*` changes with it, never their params, and agent restarts). The agent daemon unreachable (or no agent) → `timeout` |
-| `doctor.report` | the agent daemon's checks |
-| `tasks.create` · `update` · `move` · `delete` · `link {task_id, session_id}` · `unlink` · `checklist_add` · `checklist_update` · `checklist_remove` | tasks (`links: [session_id]`, checklist) |
+| `session.create {agent, name?, parent_id?, workdir?, prompt?, task_ids?}` | the create of `agent`'s daemon (the controller fills the prompt `origin`; a `parent_id` must be the same agent's, else `invalid_params`), then links the tasks (moving `backlog`/`todo` tasks to `doing`); idempotent under one `op_id` |
+| *pass-through* | `session.*` (incl. `restart`), `queue.*`, `request.respond`, `notice.dismiss`, `todo.*` to the daemon of the session's agent (by `id`; a session no agent has → `unknown_session`); `agents.list {agent}`, `settings.get {agent}`, `settings.set {agent, …}` to that agent's daemon (without `agent`); `models.*` to the accounts service (§5.1): params unchanged (the controller fills `by` with the connection's device and logs `models.*` changes with it, never their params, and agent restarts). The agent stopped or failed → `agent_stopped {agent}`; starting or unreachable → `timeout`; not declared → `invalid_params` |
+| `doctor.report {agent}` | the checks of the agent's daemon |
+| `agent.start {agent}` · `agent.stop {agent}` · `agent.restart {agent}` → `Ack` | the agent's VM unit through `systemctl` (logged with the device); nothing else starts a stopped agent. `unsupported` when the controller has no `systemctl` |
+| `tasks.create` · `update` · `move` · `delete` · `link {task_id, session_id}` · `unlink` · `checklist_add` · `checklist_update` · `checklist_remove` | tasks, one board across agents (`links: [TaskLink {agent, session_id}]`, checklist); linking needs a session an agent has (`unknown_session` otherwise) |
 | `contact_grants.revoke {contact_grant_id}` | contact grants |
 | `devices.register` · `rename` · `remove` | devices (remove signs the device out) |
 | `notifications.preferences` · `set_preferences` · `subscribe` · `unsubscribe` | Web Push: the owner's `{attention, questions, turn_end, agent_notices, hold_while_active, delay_s, idle_s}` (defaults on, off, off, `warning_and_error` (or `error`, `off`), on, 30, 120; `delay_s` ≤ 3600, `idle_s` 60–3600) |
-| `schedules.create {session_id, …}` · `update` · `delete` · `run_now` | schedules (architecture §8.1, capability `schedules`): `Schedule {session_id, spec: cron{expr}·interval{every_s ≥ 60}, timezone, message, enabled, if_busy, missed, next_run, pending_run, recent_runs[]}`; fired as `session.prompt` with `origin: schedule` and `op_id = <schedule id>:<due ms>` |
+| `schedules.create {session_id, …}` · `update` · `delete` · `run_now` | schedules (architecture §8.1, capability `schedules`): `Schedule {agent, session_id, spec: cron{expr}·interval{every_s ≥ 60}, timezone, message, enabled, if_busy, missed, next_run, pending_run, recent_runs[]}` (`agent`: the session's, fixed at creation); fired as `session.prompt` to that agent with `origin: schedule` and `op_id = <schedule id>:<due ms>` |
 | `client.focus {device_id, session_id?, visible}` · `client.activity {}` | push deduplication (a visible client showing the session skips its device) and presence: a visible client with user input (the throttled `client.activity` heartbeat, ~20 s) within `idle_s` makes the owner active, which holds every push |
 
-**State feed.** `StateSnapshot {sessions[SessionSummary], tasks[], contact_grants[], schedules[], devices[], agent}`; `state.events {changes[{rev, kind}]}` with `session_upserted{session} · session_removed{session_id} · task_* · contact_grant_* · schedule_* · device_* · agent_changed{agent}` (`_upserted` / `_removed`). `AgentLink {name?, reachable}`: the manifest's agent (`null` without one) and whether its agent daemon is connected.
-`ContactGrant {id, from: session_id, to: session_id, scope: once|pair, granted_at, by?}`.
+**State feed.** `StateSnapshot {sessions[UiSessionSummary], tasks[], contact_grants[], schedules[], devices[], agents[Agent]}`; `state.events {changes[{rev, kind}]}` with `session_upserted{session} · session_removed{session_id} · task_* · contact_grant_* · schedule_* · device_* · agent_changed{agent} · agent_removed{name}` (`_upserted` / `_removed`).
+`UiSessionSummary`: the agent daemon's `SessionSummary` with `agent` next to its fields (the agent whose connection reported it). The controller cuts what an agent sends to fixed sizes before it reaches the feed (names, titles and the preview to 200 characters, errors and texts to 4 000, at most 20 requests and 20 notices) and shows an agent's credential problem on its other sessions on the same account (`credential_problem`).
+`Agent {name, state: stopped|starting|running|failed, config_changed, error?}`: every declared agent; `running` while its daemon is connected, `failed` with the reason in `error` (its VM's unit failed, or its daemon speaks another protocol major), `config_changed` while the running VM booted an older configuration than the declared one (the controller restarts it once no session is busy and nothing is queued).
+`ContactGrant {id, agent, from: session_id, to: session_id, scope: once|pair, granted_at, by?}`: both sessions are `agent`'s (contact never crosses agents).
 Notifications: `state.events`, `session.events`.
 
 UI-only errors: `unauthenticated`.
 
-**Push payload** (`ui::PushPayload`, in the web TypeScript set for the service worker): `{session_id, name, state: approval·question·problem·finished·notice, url}`.
+**Push payload** (`ui::PushPayload`, in the web TypeScript set for the service worker): `{session_id, name, state: approval·question·problem·finished·notice, url}`. Each agent sends at most 10 pushes at once and one a minute; beyond that its pushes are dropped.
 
 ## 7. Agent API (`agent`)
 
@@ -229,4 +255,4 @@ The agent daemon API has no TypeScript consumer, so no set. Regenerate both: `CO
 7. **Daemon-raised requests in the timeline** have no transcript record: they sit at the transcript head when raised (`seq_from = seq_to = head`), and each change counts as changed after the head, so a client resuming with `since_seq = head` still receives it.
 8. **Agent API transport.** A per-session socket plus a per-launch token: an agent can't even name another session.
 9. **Todo notices don't wake the agent**; answers and continuations do. `notify` only adds a timeline notice (a warning or an error pinned until dismissed); a dismissal doesn't reach the agent.
-10. **Mailbox and peers.** How the controller's tasks and contact grants reach the agent daemon's contact policy (a pushed peer directory, or contact grants moving to the agent daemon) is left to the agents lane; `PeerRef` keeps its `daemon_id` until then.
+10. **Mailbox and peers.** How the controller's tasks and contact grants reach the agent daemon's contact policy (a pushed peer directory, or contact grants moving to the agent daemon) is open; it can only ever name the same agent's sessions (task links and contact grants carry the agent). `PeerRef` keeps its `daemon_id` until then.

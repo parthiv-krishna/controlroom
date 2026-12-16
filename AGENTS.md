@@ -35,7 +35,7 @@ crates/accounts      bin controlroom-accounts (the accounts service: model accou
 crates/agentd        bin controlroom-agentd (the agent daemon in an agent's VM: pi sessions as `agent`)
 crates/egress        bin controlroom-egress (one agent's egress proxy)
 crates/vsock         vsock ports, the hybrid vsock handshake; bin controlroom-vmbridge (the guest's egress bridge)
-crates/controller    client store, hub, UI API, attention, scheduler, agent daemon and accounts clients
+crates/controller    client store, hub, UI API, attention, scheduler, the agent manager, agent daemon and accounts clients
 crates/web           bin controlroom-web (axum shell)
 crates/fake-agent    scriptable fake pi-RPC agent
 crates/fixture-tool  records and sanitizes pi-RPC transcripts
