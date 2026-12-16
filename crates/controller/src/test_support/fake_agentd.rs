@@ -313,6 +313,7 @@ pub fn session_summary(id: SessionId) -> SessionSummary {
     serde_json::from_value(json!({
         "id": id, "name": null, "title": null,
         "created_at": now, "updated_at": now, "closed_at": null, "parent_id": null,
+        "workdir": "~/work",
         "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
         "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
         "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0},

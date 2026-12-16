@@ -35,7 +35,7 @@
     { label: 'Todo', checked: todoShown, run: () => (app.view.panels['todo:' + key] = !todoShown) },
     { label: schedules ? `Schedules (${schedules})` : 'Schedules', checked: schedulesShown, run: () => (app.view.panels['schedules:' + key] = !schedulesShown) },
     { label: tasks.length ? 'Tasks…' : 'Link to task…', run: () => (app.view.modal = { kind: 'link-tasks', session: { id: s.id } }) },
-    { label: 'Terminal', hint: agentWaits ?? "A shell in the agent's VM, in this session's directory", disabled: !online || !!agentWaits, run: () => void app.terminals.open(s.agent, s.workdir || '~') },
+    { label: 'Terminal', hint: agentWaits ?? "A shell in the agent's VM, in this session's directory", disabled: !online || !!agentWaits, run: () => void app.terminals.open(s.agent, s.workdir) },
     ...(s.state !== 'closed'
       ? [{ label: 'Restart agent', hint: agentWaits ?? 'Relaunch with the current credentials, model access and defaults', disabled: !online || s.state === 'starting' || !!agentWaits, run: () => void app.restartAgent(s) }]
       : []),

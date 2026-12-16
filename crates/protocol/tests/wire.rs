@@ -1150,6 +1150,7 @@ fn the_agents_model_configuration() {
     let summary: SessionSummary = serde_json::from_value(json!({
         "id": "01HZY0000000000000000000S1", "name": null, "title": null,
         "created_at": 1, "updated_at": 1, "closed_at": null, "parent_id": null,
+        "workdir": "~/work/s1",
         "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
         "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
         "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0, "notices": 0},

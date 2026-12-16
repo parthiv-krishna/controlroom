@@ -25,7 +25,7 @@
   <PanelBar {s} {detail} />
   {#if detail?.queue.length || s.queue.paused || s.queue.send_now_pending}<QueuePanel {s} items={detail?.queue ?? []} />{/if}
   <Composer {s} />
-  <TerminalDock agent={s.agent} cwd={s.workdir || '~'} />
+  <TerminalDock agent={s.agent} cwd={s.workdir} />
 </div>
 
 <style>

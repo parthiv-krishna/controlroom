@@ -192,7 +192,7 @@ pub(crate) mod tests {
         serde_json::from_value(json!({
             "id": "01HZY3K6W8Q9X2V4N7B5C1D3E6", "name": null, "title": null,
             "created_at": 0, "updated_at": 0, "closed_at": null,
-            "parent_id": null, "state": "idle", "last_outcome": null,
+            "parent_id": null, "workdir": "~/work", "state": "idle", "last_outcome": null,
             "last_error": null, "read_seq": 0, "last_turn_end_seq": 0, "unread": false,
             "preview": "", "attention": null,
             "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0},

@@ -265,7 +265,6 @@ pub struct SessionSummary {
     pub parent_id: Option<SessionId>,
     /// Its working directory, fixed at creation (`~/` is the agent's home); a terminal opened
     /// from the session starts there.
-    #[serde(default)]
     pub workdir: RemotePath,
     /// The state.
     pub state: SessionState,
