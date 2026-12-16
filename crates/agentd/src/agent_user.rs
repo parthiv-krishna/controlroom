@@ -1,8 +1,9 @@
 //! The user pi runs as (spec §11.1, R14). In an agent's VM the daemon runs as `controlroom` with
-//! ambient `CAP_SETUID` and `CAP_SETGID`, and pi as `agent`: everything that runs as `agent` is
-//! started through `setpriv`, which switches to its uid, gid and groups and drops every
-//! capability, so pi keeps none (and still has its passwordless sudo: the daemon's unit sets no
-//! `NoNewPrivileges`). What the daemon runs as itself (the models helper) drops them through
+//! ambient `CAP_SETUID` and `CAP_SETGID`, and pi as `agent`: everything that runs as `agent` (pi,
+//! the user's terminals) is started through `setpriv`, which switches to its uid, gid and groups
+//! and drops every capability, so pi keeps none (and still has its passwordless sudo: the
+//! daemon's unit sets no `NoNewPrivileges`). The daemon's ambient `CAP_KILL` lets its supervisors
+//! stop what they started as `agent`. What the daemon runs as itself (the models helper) drops them through
 //! `setpriv` too. Without `--agent-user` (development and tests) pi runs as the daemon's
 //! own user.
 

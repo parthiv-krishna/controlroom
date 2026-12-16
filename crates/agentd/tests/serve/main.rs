@@ -11,3 +11,4 @@ mod queue;
 mod recovery;
 mod requests;
 mod sessions;
+mod terminals;

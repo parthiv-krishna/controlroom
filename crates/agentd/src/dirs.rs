@@ -324,6 +324,17 @@ impl Dirs {
     pub fn agent_token(&self, id: &str) -> AbsPath {
         self.session(id).join("agent.token")
     }
+
+    /// `<state>/terminals`: the open terminals' directories.
+    pub fn terminals(&self) -> AbsPath {
+        self.state.join("terminals")
+    }
+
+    /// `<state>/terminals/<id>`: a terminal's description, launch environment and supervisor
+    /// files.
+    pub fn terminal(&self, id: &str) -> AbsPath {
+        self.terminals().join(id)
+    }
 }
 
 /// Parses the installed locations file; every path must be absolute.

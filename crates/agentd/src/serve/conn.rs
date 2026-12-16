@@ -3,7 +3,9 @@
 //! - Every line is parsed on its own ([`Message::parse`]); a bad line fails only its own id.
 //! - `hello` must come first (`hello_required` otherwise): a major version mismatch gets
 //!   `incompatible_version`; a controller is registered under the single-controller rule
-//!   ([`super::controller`]); debug clients may connect alongside.
+//!   ([`super::controller`]); debug clients may connect alongside. A connection whose first
+//!   line is a `hello` with the `terminal` role is a terminal's stream
+//!   ([`super::terminals::stream`]): it never claims the controller's place.
 //! - After `hello`, each request runs on its own task, at most [`MAX_IN_FLIGHT`] at a time (the
 //!   read loop waits for a slot), so slow work never blocks reading.
 //! - Everything outgoing goes through one bounded queue drained by a writer task; a slow
@@ -28,6 +30,7 @@ use tokio::task::AbortHandle;
 
 use super::Shared;
 use super::dispatch;
+use super::terminals;
 use crate::version::VERSION;
 
 /// Requests of one connection running at once.
@@ -97,12 +100,70 @@ impl Conn {
 }
 
 /// Serves `stream` (the controller's vsock connection, or a local client's unix socket) until
-/// the client goes away or the connection is closed.
+/// the client goes away or the connection is closed. A connection whose `hello` has the
+/// `terminal` role carries one terminal's stream instead ([`terminals::stream`]).
 pub async fn serve<S>(shared: Arc<Shared>, id: u64, stream: S)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let (read, write) = tokio::io::split(stream);
+    let mut reader = BufReader::new(read);
+    let mut line = Vec::new();
+    let first = match read_line(&mut reader, &mut line).await {
+        LineRead::Line => String::from_utf8_lossy(&line).into_owned(),
+        LineRead::TooLong => {
+            tracing::warn!("connection {id}: request line too long; closing");
+            return;
+        }
+        LineRead::Closed => return,
+    };
+    if let Ok(Message::Request(request)) = Message::parse(&first)
+        && is_terminal_hello(&request)
+    {
+        return terminals::stream::serve(shared, id, reader, write, request).await;
+    }
+    serve_api(shared, id, reader, write, first).await;
+}
+
+/// Whether `request` is a `hello` with the `terminal` role.
+fn is_terminal_hello(request: &RpcRequest<Value>) -> bool {
+    request.method == methods::Hello::NAME
+        && serde_json::from_value::<HelloParams>(request.params.clone())
+            .is_ok_and(|p| p.role == ClientRole::Terminal)
+}
+
+/// How reading a request line ended.
+enum LineRead {
+    Line,
+    TooLong,
+    Closed,
+}
+
+/// Reads one line (with its `\n`) into `line`.
+async fn read_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    line: &mut Vec<u8>,
+) -> LineRead {
+    line.clear();
+    let mut limited = reader.take(MAX_LINE_BYTES + 1);
+    match limited.read_until(b'\n', line).await {
+        Ok(0) | Err(_) => LineRead::Closed,
+        Ok(_) if line.len() as u64 > MAX_LINE_BYTES => LineRead::TooLong,
+        Ok(_) => LineRead::Line,
+    }
+}
+
+/// Serves the agent daemon API, starting with the already read line `first`.
+async fn serve_api<R, W>(
+    shared: Arc<Shared>,
+    id: u64,
+    mut reader: BufReader<R>,
+    write: W,
+    first: String,
+) where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Send + Unpin + 'static,
+{
     let (out, out_rx) = mpsc::channel(OUT_QUEUE);
     let writer = tokio::spawn(write_lines(write, out_rx));
     let (close, mut closed) = watch::channel(false);
@@ -113,26 +174,28 @@ where
         subscriptions: Mutex::new(HashMap::new()),
         close,
     });
-    let mut reader = BufReader::new(read);
     let slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
     let mut hello_done = false;
     let mut line = Vec::new();
+    let mut next = Some(first);
     loop {
-        line.clear();
-        let mut limited = (&mut reader).take(MAX_LINE_BYTES + 1);
-        let read = tokio::select! {
-            read = limited.read_until(b'\n', &mut line) => read,
-            _ = closed.wait_for(|c| *c) => break,
-        };
-        match read {
-            Ok(0) | Err(_) => break,
-            Ok(_) if line.len() as u64 > MAX_LINE_BYTES => {
-                tracing::warn!("connection {id}: request line too long; closing");
-                break;
+        let text = match next.take() {
+            Some(text) => text,
+            None => {
+                let read = tokio::select! {
+                    read = read_line(&mut reader, &mut line) => read,
+                    _ = closed.wait_for(|c| *c) => break,
+                };
+                match read {
+                    LineRead::Line => String::from_utf8_lossy(&line).into_owned(),
+                    LineRead::TooLong => {
+                        tracing::warn!("connection {id}: request line too long; closing");
+                        break;
+                    }
+                    LineRead::Closed => break,
+                }
             }
-            Ok(_) => {}
-        }
-        let text = String::from_utf8_lossy(&line);
+        };
         if text.trim().is_empty() {
             continue;
         }
@@ -185,8 +248,35 @@ fn hello(conn: &Conn, request: RpcRequest<Value>) -> Result<Value, RpcError> {
             format!("call hello before {}", request.method),
         ));
     }
+    let params = checked_hello(request.params)?;
+    match params.role {
+        ClientRole::Controller { controller_id } => {
+            conn.shared
+                .controllers
+                .claim(controller_id, conn.id, conn.close.clone())?;
+        }
+        ClientRole::Debug => {}
+        ClientRole::Terminal => {
+            return Err(RpcError::new(
+                ErrorData::InvalidRequest,
+                "a terminal's hello must be its connection's first line",
+            ));
+        }
+    }
+    tracing::info!(
+        "connection {}: hello from {:?} ({:?})",
+        conn.id,
+        params.client_name,
+        params.role
+    );
+    serde_json::to_value(hello_result(&conn.shared))
+        .map_err(|e| RpcError::new(ErrorData::InternalError, e.to_string()))
+}
+
+/// `hello`'s params, if the client speaks a compatible protocol.
+pub(super) fn checked_hello(params: Value) -> Result<HelloParams, RpcError> {
     let params: HelloParams =
-        controlroom_protocol::jsonrpc::parse_params(methods::Hello::NAME, request.params)?;
+        controlroom_protocol::jsonrpc::parse_params(methods::Hello::NAME, params)?;
     if !params
         .protocol_version
         .is_compatible_with(AGENTD_PROTOCOL_VERSION)
@@ -202,24 +292,17 @@ fn hello(conn: &Conn, request: RpcRequest<Value>) -> Result<Value, RpcError> {
             ),
         ));
     }
-    if let ClientRole::Controller { controller_id } = params.role {
-        conn.shared
-            .controllers
-            .claim(controller_id, conn.id, conn.close.clone())?;
-    }
-    tracing::info!(
-        "connection {}: hello from {:?} ({:?})",
-        conn.id,
-        params.client_name,
-        params.role
-    );
-    let result = HelloResult {
+    Ok(params)
+}
+
+/// What `hello` answers.
+pub(super) fn hello_result(shared: &Shared) -> HelloResult {
+    HelloResult {
         daemon_version: VERSION.to_owned(),
         protocol_version: AGENTD_PROTOCOL_VERSION,
-        daemon_id: conn.shared.runtime.daemon_id(),
-        capabilities: conn.shared.capabilities.clone(),
-    };
-    serde_json::to_value(result).map_err(|e| RpcError::new(ErrorData::InternalError, e.to_string()))
+        daemon_id: shared.runtime.daemon_id(),
+        capabilities: shared.capabilities.clone(),
+    }
 }
 
 /// Writes queued lines until the queue closes or the client goes away.

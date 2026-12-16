@@ -32,8 +32,9 @@ pub const BIN: &str = env!("CARGO_BIN_EXE_controlroom-agentd");
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A stand-in `$SHELL`: runs `-lc <command>` with a plain `/bin/sh`, so login scripts can't
-/// print into transcripts.
-const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
+/// print into transcripts; `-l` alone (a terminal's login shell) is an interactive `/bin/sh`
+/// with a fixed prompt.
+const LOGIN_SHELL: &str = "#!/bin/sh\ncase \"$1\" in\n-lc) exec /bin/sh -c \"$2\" ;;\n-l) export PS1='$ '; exec /bin/sh -i ;;\n*) echo \"bad shell args: $*\" >&2; exit 99 ;;\nesac\n";
 
 /// A stand-in for the bundle's models helper: one model per provider with a credential in the
 /// agent dir's `auth.json`.

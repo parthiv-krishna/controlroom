@@ -2,7 +2,7 @@
 //!
 //! Session, queue, request, todo and settings commands go to the runtime. `agents.list` and
 //! `doctor.report` run here on blocking threads. `models.configure` and `models.catalog` go to
-//! [`crate::models`].
+//! [`crate::models`], `terminal.*` to [`super::terminals`].
 
 use std::sync::Arc;
 
@@ -118,6 +118,14 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
 
         AgentdRequest::ModelsConfigure(p) => ack(models.configure(p).await),
         AgentdRequest::ModelsCatalogGet(_) => json(Ok(models.catalog().await)),
+
+        AgentdRequest::TerminalOpen(p) => json(conn.shared.terminals.open(p).await),
+        AgentdRequest::TerminalListMethod(_) => json(Ok(conn.shared.terminals.list().await)),
+        AgentdRequest::TerminalClose(p) => ack(conn.shared.terminals.close(p.id).await),
+        AgentdRequest::TerminalAttach(_) => Err(RpcError::new(
+            ErrorData::InvalidRequest,
+            "terminal.attach needs a connection of its own (hello with the terminal role)",
+        )),
     };
     conn.respond(id, result).await;
 }

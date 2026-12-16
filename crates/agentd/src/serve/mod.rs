@@ -13,7 +13,8 @@
 //!
 //! - [`host`], [`agents`]: the runtime's ports;
 //! - [`agent`]: the per-session agent sockets @controlroom/pi talks to;
-//! - [`conn`], [`controller`], [`dispatch`], [`feeds`]: the agent daemon API.
+//! - [`conn`], [`controller`], [`dispatch`], [`feeds`]: the agent daemon API;
+//! - [`terminals`]: the agent's terminals and their streams.
 
 mod agent;
 mod agents;
@@ -22,6 +23,7 @@ mod controller;
 mod dispatch;
 mod feeds;
 mod host;
+mod terminals;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -107,6 +109,8 @@ pub struct Shared {
     pub models: Models,
     /// Optional features this daemon serves (`hello.capabilities`).
     pub capabilities: Vec<Capability>,
+    /// The agent's terminals.
+    pub terminals: terminals::Terminals,
 }
 
 /// Runs the subcommand.
@@ -153,6 +157,13 @@ async fn serve_async(
         agent: agent.clone(),
         setpriv: args.setpriv.clone(),
     };
+    let terminals = terminals::Terminals::recover(terminals::TerminalLauncher {
+        dirs: dirs.clone(),
+        agent: agent.clone(),
+        setpriv: args.setpriv.clone(),
+        exe: exe.clone(),
+    })
+    .await;
     let runtime = Runtime::open(RuntimeConfig {
         db_path: dirs.database().as_path().to_owned(),
         host: Arc::new(host::ServerHost::new(
@@ -230,6 +241,7 @@ async fn serve_async(
         controllers: controller::Controllers::default(),
         models,
         capabilities: vec![Capability::TODOS],
+        terminals,
     });
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
