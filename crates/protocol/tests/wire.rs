@@ -27,11 +27,9 @@ where
 }
 
 const SID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3E6";
-const MID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3E7";
 const SUB: &str = "01HZY3K6W8Q9X2V4N7B5C1D3E8";
 const DID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3E9";
 const CID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3EA";
-const WID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3EF";
 
 fn sid() -> SessionId {
     SID.parse().unwrap()
@@ -44,16 +42,15 @@ fn sub() -> SubscriptionId {
 fn request() -> Request {
     Request {
         id: RequestId::new("r1"),
-        kind: RequestKind::Sandbox,
+        kind: RequestKind::Permission,
         blocking: true,
         state: RequestState::Pending,
-        title: "Run git push origin main?".into(),
+        title: "Edit README.md?".into(),
         detail: None,
-        body: Some(RequestBody::GitPush {
-            command: "git push origin main".into(),
-            remote: "origin".into(),
-            branch: "main".into(),
-            force: false,
+        body: Some(RequestBody::Diff {
+            path: "README.md".into(),
+            old: "a".into(),
+            new: "b".into(),
         }),
         options: vec![
             RequestOption {
@@ -79,40 +76,17 @@ fn summary() -> SessionSummary {
         id: sid(),
         name: Some("fix flaky test".into()),
         title: None,
-        workspaces: vec![Workspace {
-            id: WID.parse().unwrap(),
-            machine_id: MID.parse().unwrap(),
-            path: "~/src/app".into(),
-            root: Some("/home/alice/src/app".into()),
-            primary: true,
-            added_at: UnixMillis(1_000),
-            availability: Availability {
-                connectivity: Connectivity::Connected,
-                since: UnixMillis(900),
-            },
-        }],
-        shells: vec![Shell {
-            name: "devbox".into(),
-            workspace_id: WID.parse().unwrap(),
-            owner: ShellOwner::Agent,
-            sandbox: ShellSandbox::Workspace,
-            cwd: "/home/alice/src/app".into(),
-            state: ShellState::Idle,
-            reset_pending: false,
-            foreground: None,
-        }],
         created_at: UnixMillis(1_000),
         updated_at: UnixMillis(2_000),
         closed_at: None,
         parent_id: None,
-        profile_id: None,
         state: SessionState::AwaitingPermission,
         last_outcome: Some(RunOutcome::Completed),
         last_error: None,
         read_seq: Seq(10),
         last_turn_end_seq: Seq(12),
         unread: true,
-        preview: "Run git push origin main?".into(),
+        preview: "Edit README.md?".into(),
         attention: Some(Attention::Approval),
         rollup: AttentionRollup::default(),
         context: Some(ContextUsage {
@@ -150,10 +124,8 @@ fn summary() -> SessionSummary {
             auto_continue: AutoContinueStatus::On,
         }),
         live_work: LiveWork {
-            jobs: 1,
-            children: 0,
+            children: 1,
             asks: 0,
-            host_calls: 0,
         },
         options: vec![SessionOption {
             id: "thinking".into(),
@@ -167,13 +139,6 @@ fn summary() -> SessionSummary {
             },
         }],
         agent_live: true,
-        sandbox: SandboxInfo {
-            level: SandboxLevel::Relaxed,
-            default_level: SandboxLevel::Strict,
-            explicit: true,
-            looser_than_default: true,
-            grants: vec![],
-        },
         resumable: true,
         model_unreachable: None,
         credential_problem: None,
@@ -185,37 +150,17 @@ fn summary_json() -> Value {
         "id": SID,
         "name": "fix flaky test",
         "title": null,
-        "workspaces": [{
-            "id": WID,
-            "machine_id": MID,
-            "path": "~/src/app",
-            "root": "/home/alice/src/app",
-            "primary": true,
-            "added_at": 1000,
-            "availability": {"connectivity": {"state": "connected"}, "since": 900}
-        }],
-        "shells": [{
-            "name": "devbox",
-            "workspace_id": WID,
-            "owner": "agent",
-            "sandbox": "workspace",
-            "cwd": "/home/alice/src/app",
-            "state": {"state": "idle"},
-            "reset_pending": false,
-            "foreground": null
-        }],
         "created_at": 1000,
         "updated_at": 2000,
         "closed_at": null,
         "parent_id": null,
-        "profile_id": null,
         "state": "awaiting_permission",
         "last_outcome": "completed",
         "last_error": null,
         "read_seq": 10,
         "last_turn_end_seq": 12,
         "unread": true,
-        "preview": "Run git push origin main?",
+        "preview": "Edit README.md?",
         "attention": "approval",
         "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0, "notices": 0},
         "context": {"used": 41000, "size": 200000, "cost": 0.25},
@@ -227,12 +172,12 @@ fn summary_json() -> Value {
         "queue": {"len": 1, "paused": false, "auto_send": true, "send_now_pending": false},
         "requests": [{
             "id": "r1",
-            "kind": "sandbox",
+            "kind": "permission",
             "blocking": true,
             "state": "pending",
-            "title": "Run git push origin main?",
+            "title": "Edit README.md?",
             "detail": null,
-            "body": {"kind": "git_push", "command": "git push origin main", "remote": "origin", "branch": "main", "force": false},
+            "body": {"kind": "diff", "path": "README.md", "old": "a", "new": "b"},
             "options": [
                 {"id": "allow", "label": "Allow once", "style": "allow"},
                 {"id": "deny", "label": "Deny", "style": "deny"}
@@ -250,7 +195,7 @@ fn summary_json() -> Value {
             "origin_child": null
         }],
         "todo": {"done": 2, "total": 5, "auto_continue": "on"},
-        "live_work": {"jobs": 1, "children": 0, "asks": 0, "host_calls": 0},
+        "live_work": {"children": 1, "asks": 0},
         "options": [{
             "id": "thinking",
             "label": "Thinking",
@@ -259,13 +204,6 @@ fn summary_json() -> Value {
             "choices": [{"value": "medium", "label": "Medium"}]
         }],
         "agent_live": true,
-        "sandbox": {
-            "level": "relaxed",
-            "default_level": "strict",
-            "explicit": true,
-            "looser_than_default": true,
-            "grants": []
-        },
         "resumable": true
     })
 }
@@ -334,36 +272,6 @@ fn golden_controller_conflict_error() {
         response.into_result().unwrap_err().data,
         Some(ErrorData::Unknown)
     );
-}
-
-#[test]
-fn sandbox_override_fields() {
-    let create: SessionCreateParams = serde_json::from_value(json!({
-        "op_id": "op-9",
-        "workspaces": [{"machine_id": MID, "path": "~/src/app"}],
-        "sandbox_level": "off",
-        "sandbox": {"level": "strict", "grants": [], "domains": ["example.com"], "mediated": []}
-    }))
-    .unwrap();
-    assert_eq!(create.sandbox_level, Some(SandboxLevel::Off));
-    assert_eq!(
-        create.sandbox.as_ref().map(|s| s.level),
-        Some(SandboxLevel::Strict)
-    );
-    let plain: SessionCreateParams = serde_json::from_value(json!({
-        "op_id": "op-10",
-        "workspaces": [{"machine_id": MID, "path": "~"}]
-    }))
-    .unwrap();
-    assert_eq!((plain.sandbox_level, plain.sandbox), (None, None));
-
-    use SandboxLevel::*;
-    assert!(Off.is_looser_than(Strict) && Off.is_looser_than(Relaxed));
-    assert!(Relaxed.is_looser_than(Strict));
-    assert!(!Strict.is_looser_than(Relaxed) && !Strict.is_looser_than(Strict));
-    // An unknown level counts as the strictest.
-    assert!(!Strict.is_looser_than(Unknown) && Relaxed.is_looser_than(Unknown));
-    assert!(!Unknown.is_looser_than(Strict));
 }
 
 #[test]
@@ -546,15 +454,8 @@ fn golden_notice_dismiss_and_a_dismissed_notice() {
 fn golden_session_create_with_a_first_prompt() {
     let params = SessionCreateParams {
         op_id: OpId::new("op-3"),
-        workspaces: vec![WorkspaceSpec {
-            machine_id: MID.parse().unwrap(),
-            path: "~/src/app".into(),
-        }],
         name: None,
         parent_id: None,
-        profile_id: None,
-        sandbox_level: None,
-        sandbox: None,
         prompt: Some(InitialPrompt {
             content: vec![ContentPart::text("fix the flaky test")],
             origin: PromptOrigin::User { device: None },
@@ -564,7 +465,6 @@ fn golden_session_create_with_a_first_prompt() {
         &params,
         json!({
             "op_id": "op-3",
-            "workspaces": [{"machine_id": MID, "path": "~/src/app"}],
             "prompt": {
                 "content": [{"kind": "text", "text": "fix the flaky test"}],
                 "origin": {"kind": "user", "device": null}
@@ -660,7 +560,7 @@ fn golden_error_response() {
 }
 
 #[test]
-fn golden_state_event_and_connectivity() {
+fn golden_state_event() {
     let change = StateChange {
         rev: Rev(3),
         event: StateEvent::SessionRemoved { session_id: sid() },
@@ -668,20 +568,6 @@ fn golden_state_event_and_connectivity() {
     golden(
         &change,
         json!({"rev": 3, "kind": "session_removed", "session_id": SID}),
-    );
-    golden(
-        &Connectivity::ActionRequired {
-            reason: ActionRequiredReason::HostKeyChanged,
-            presented_host_key: Some(HostKeyInfo {
-                algorithm: "ssh-ed25519".into(),
-                fingerprint: "SHA256:abc".into(),
-            }),
-        },
-        json!({
-            "state": "action_required",
-            "reason": "host_key_changed",
-            "presented_host_key": {"algorithm": "ssh-ed25519", "fingerprint": "SHA256:abc"}
-        }),
     );
 }
 
@@ -707,17 +593,10 @@ fn optional_params_may_be_omitted() {
     .unwrap();
     assert_eq!(params.origin, PromptOrigin::User { device: None });
     assert_eq!(params.if_busy, IfBusy::Queue);
-    let follow: JobFollowParams = serde_json::from_value(json!({
-        "op_id": "op-3", "id": SID, "job_id": DID
-    }))
-    .unwrap();
-    assert_eq!(follow.from, FollowFrom::Unseen);
-    assert_eq!(follow.buffer_seconds, None);
 
     // P4 additions are optional params: older clients keep working.
     let create: SessionCreateParams = serde_json::from_value(json!({
-        "op_id": "op-4",
-        "workspaces": [{"machine_id": MID, "path": "~"}]
+        "op_id": "op-4"
     }))
     .unwrap();
     assert_eq!(create.prompt, None);
@@ -753,7 +632,6 @@ fn unknown_enum_values_decode_as_unknown() {
     newer["requests"][0]["body"] = json!({"kind": "terminal", "term_id": "t1"});
     newer["requests"][0]["options"][0]["style"] = json!("sparkle");
     newer["options"][0] = json!({"id": "x", "label": "X", "kind": "slider", "min": 0});
-    newer["sandbox"]["level"] = json!("paranoid");
     newer["some_new_field"] = json!({"nested": true});
 
     let decoded: SessionSummary = serde_json::from_value(newer).unwrap();
@@ -764,7 +642,6 @@ fn unknown_enum_values_decode_as_unknown() {
     assert_eq!(decoded.requests[0].body, Some(RequestBody::Unknown));
     assert_eq!(decoded.requests[0].options[0].style, OptionStyle::Unknown);
     assert_eq!(decoded.options[0].control, OptionControl::Unknown);
-    assert_eq!(decoded.sandbox.level, SandboxLevel::Unknown);
 }
 
 #[test]
@@ -827,9 +704,6 @@ fn unknown_feed_events_decode_as_unknown() {
         serde_json::from_value(json!({"rev": 7, "kind": "template_upserted", "template": {}}))
             .unwrap();
     assert_eq!(change.event, StateEvent::Unknown);
-    let connectivity: Connectivity =
-        serde_json::from_value(json!({"state": "sleeping", "until": 9})).unwrap();
-    assert_eq!(connectivity, Connectivity::Unknown);
 }
 
 #[test]
@@ -872,7 +746,7 @@ fn newer_result_variants_and_fields_still_decode() {
         "daemon_version": "0.2.0",
         "protocol_version": {"major": 1, "minor": 4},
         "daemon_id": DID,
-        "capabilities": ["jobs", "terminals"],
+        "capabilities": ["todos", "teleport"],
         "uptime_s": 12
     }))
     .unwrap();
@@ -881,8 +755,8 @@ fn newer_result_variants_and_fields_still_decode() {
             .protocol_version
             .is_compatible_with(AGENTD_PROTOCOL_VERSION)
     );
-    assert!(hello.capabilities.contains(&Capability::JOBS));
-    assert!(hello.capabilities.contains(&Capability::new("terminals")));
+    assert!(hello.capabilities.contains(&Capability::TODOS));
+    assert!(hello.capabilities.contains(&Capability::new("teleport")));
 
     // A newer daemon's send-now outcome, first-prompt outcome or `not_found` resource.
     assert_eq!(
@@ -909,8 +783,8 @@ fn newer_result_variants_and_fields_still_decode() {
     );
     // Capabilities this daemon advertises are plain strings.
     assert_eq!(
-        serde_json::to_value(&Capability::SANDBOX_APPROVALS).unwrap(),
-        json!("sandbox_approvals")
+        serde_json::to_value(&Capability::SUBAGENTS).unwrap(),
+        json!("subagents")
     );
 }
 
@@ -939,7 +813,7 @@ fn method_names_are_unique() {
 }
 
 #[test]
-fn request_and_job_items_round_trip() {
+fn request_items_round_trip() {
     let item = |id: &str, body: ItemBody| TimelineItem {
         id: ItemId::new(id),
         seq_from: Seq(7),
@@ -949,26 +823,18 @@ fn request_and_job_items_round_trip() {
         streaming: false,
         body,
     };
-    let job = Job {
-        id: "01HZY3K6W8Q9X2V4N7B5C1D3EC".parse().unwrap(),
-        name: "build".into(),
-        command: "make".into(),
-        cwd: RemotePath::new("~/src/app"),
-        machine_id: None,
-        workspace_id: None,
-        status: JobStatus::Running,
-        exit: None,
-        signal: None,
-        started_at: UnixMillis(1_000),
-        ended_at: None,
-        timeout_s: None,
-        log_path: RemotePath::new("~/src/app/.controlroom/jobs/build.log"),
-        lines: 0,
-        follow: None,
-    };
     for original in [
         item("req-item", ItemBody::Request { request: request() }),
-        item("job-item", ItemBody::Job { job }),
+        item(
+            "notice-item",
+            ItemBody::Notice {
+                level: NoticeLevel::Warning,
+                text: "disk almost full".into(),
+                pinned: true,
+                dismissed: None,
+                detail: None,
+            },
+        ),
     ] {
         let value = serde_json::to_value(&original).unwrap();
         assert_eq!(value["id"], json!(original.id.as_str()));
@@ -1094,112 +960,6 @@ fn models_wire_shapes() {
 }
 
 #[test]
-fn golden_sandbox_defaults_changes_for_paths() {
-    let scope = DefaultsScope::Machine {
-        machine_id: MID.parse().unwrap(),
-    };
-    golden(
-        &SandboxSetDefaultsParams {
-            scope: scope.clone(),
-            change: DefaultsChange::AddGrant {
-                grant: NewGrant {
-                    kind: GrantKind::Path,
-                    value: "~/.cache/nix".into(),
-                    access: Some(PathAccess::ReadWrite),
-                },
-            },
-        },
-        json!({
-            "scope": {"kind": "machine", "machine_id": MID},
-            "change": {"kind": "add_grant",
-                       "grant": {"kind": "path", "value": "~/.cache/nix", "access": "read_write"}}
-        }),
-    );
-    golden(
-        &DefaultsChange::AddGrant {
-            grant: NewGrant {
-                kind: GrantKind::Socket,
-                value: "/run/dbus/system_bus_socket".into(),
-                access: None,
-            },
-        },
-        json!({"kind": "add_grant",
-               "grant": {"kind": "socket", "value": "/run/dbus/system_bus_socket", "access": null}}),
-    );
-    // A grant kind from a newer build decodes as unknown (and is ignored).
-    let kind: GrantKind = serde_json::from_value(json!("tunnel")).unwrap();
-    assert_eq!(kind, GrantKind::Unknown);
-    golden(
-        &DefaultsChange::AddNever {
-            path: "~/.bash_history".into(),
-        },
-        json!({"kind": "add_never", "path": "~/.bash_history"}),
-    );
-    golden(
-        &DefaultsChange::RemoveNever {
-            path: "~/.bash_history".into(),
-        },
-        json!({"kind": "remove_never", "path": "~/.bash_history"}),
-    );
-    // Defaults and specs from before the never list decode with an empty one.
-    let old: SandboxDefaults = serde_json::from_value(json!({
-        "scope": {"kind": "machine", "machine_id": MID},
-        "level": null, "grants": [], "domains": [], "mediated": []
-    }))
-    .unwrap();
-    assert!(old.never.is_empty());
-    let old: SandboxSpec = serde_json::from_value(
-        json!({"level": "strict", "grants": [], "domains": [], "mediated": []}),
-    )
-    .unwrap();
-    assert!(old.never.is_empty());
-}
-
-#[test]
-fn golden_path_request_body_and_file_options() {
-    use controlroom_protocol::host::options;
-    golden(
-        &RequestBody::Path {
-            path: "/home/alice/.cache/nix/x".into(),
-            access: PathAccess::Read,
-            in_workspace: Some(false),
-            machine_id: Some(MID.parse().unwrap()),
-            machine: Some("devbox".into()),
-        },
-        json!({"kind": "path", "path": "/home/alice/.cache/nix/x", "access": "read",
-               "in_workspace": false, "machine_id": MID, "machine": "devbox"}),
-    );
-    // A body from an older host or agent daemon still decodes.
-    let old: RequestBody =
-        serde_json::from_value(json!({"kind": "path", "path": "/x", "access": "write"})).unwrap();
-    assert!(matches!(
-        old,
-        RequestBody::Path {
-            in_workspace: None,
-            machine_id: None,
-            machine: None,
-            ..
-        }
-    ));
-    assert_eq!(
-        [
-            options::ALLOW_ONCE,
-            options::ALLOW_SESSION,
-            options::ALLOW_ALWAYS,
-            options::NEVER,
-            options::DENY
-        ],
-        [
-            "allow-once",
-            "allow-session",
-            "allow-always",
-            "never",
-            "deny"
-        ]
-    );
-}
-
-#[test]
 fn a_summary_without_notices_decodes_with_none_open() {
     let mut older = summary_json();
     older.as_object_mut().unwrap().remove("notices");
@@ -1207,12 +967,4 @@ fn a_summary_without_notices_decodes_with_none_open() {
     let decoded: SessionSummary = serde_json::from_value(older).unwrap();
     assert!(decoded.notices.is_empty());
     assert_eq!(decoded.rollup.notices, 0);
-}
-
-#[test]
-fn a_summary_without_a_profile_decodes_with_none() {
-    let mut older = summary_json();
-    older.as_object_mut().unwrap().remove("profile_id");
-    let decoded: SessionSummary = serde_json::from_value(older).unwrap();
-    assert_eq!(decoded.profile_id, None);
 }

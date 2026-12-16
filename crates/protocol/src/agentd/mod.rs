@@ -1,19 +1,15 @@
 //! The agent daemon API: controller ↔ `controlroom-agentd`, over the local unix socket
 //! `/run/controlroom-agent/agentd.sock`.
 //!
-//! The agent daemon runs every pi session on the server. It is session-scoped:
-//! sessions are global (they name workspaces instead of a cwd, and nothing session-scoped
-//! carries a machine), the mailbox is local (no outbox or inbox), and hosts are reached through
-//! the controller's `hostops` bridge (see [`hostops`](self::HostOpsRequestParams)), so the agent
-//! daemon never calls the controller.
+//! The agent daemon runs every pi session on the server. Its mailbox is local (no outbox or
+//! inbox), so the agent daemon never calls the controller.
 //!
 //! **Connection lifecycle:**
 //! 1. `hello` first (`hello_required` otherwise), with the single-controller rule
 //!    ([`ClientRole`]; `controlroom-agentd ctl` uses the debug role).
-//! 2. The controller subscribes with `sessions.subscribe {since_rev}`, `hostops.subscribe`,
-//!    and `session.subscribe {id, since_seq}` per open session, and reports its machines with
-//!    `hostops.machines` and its profiles' policies with `profiles.report`. After a reconnect it
-//!    resubscribes with the last `rev` / `head_seq`.
+//! 2. The controller subscribes with `sessions.subscribe {since_rev}` and
+//!    `session.subscribe {id, since_seq}` per open session. After a reconnect it resubscribes
+//!    with the last `rev` / `head_seq`.
 //! 3. Mutating commands carry an `op_id`; repeating one returns the original result.
 //!
 //! The session-scoped command types, the `hello` types and the settings live here; the UI API
@@ -21,31 +17,26 @@
 
 mod commands;
 mod create;
+mod doctor;
 mod feeds;
 mod handshake;
-mod hostops;
 mod models;
-mod profiles;
 mod runtime;
 mod sessions;
 mod settings;
-mod terminals;
 
 pub use commands::*;
 pub use create::*;
+pub use doctor::*;
 pub use feeds::*;
 pub use handshake::*;
-pub use hostops::*;
 pub use models::*;
-pub use profiles::*;
 pub use runtime::*;
 pub use sessions::*;
 pub use settings::*;
-pub use terminals::*;
 
-use crate::host::DoctorReport;
 use crate::jsonrpc::{Ack, NoParams};
-use crate::session::{Job, Shell, Todo, Workspace};
+use crate::session::Todo;
 
 /// Marker types for every agent daemon method; see [`crate::jsonrpc::Method`].
 pub mod methods {
@@ -64,18 +55,14 @@ pub mod methods {
         /// End a subscription.
         Unsubscribe = "unsubscribe" (UnsubscribeParams) -> Ack;
 
-        /// Create a session on its workspaces and start its agent.
+        /// Create a session and start its agent.
         SessionCreate = "session.create" (SessionCreateParams) -> SessionCreateResult;
-        /// Give a session another workspace.
-        SessionWorkspaceAdd = "session.workspace_add" (WorkspaceAddParams) -> Workspace;
-        /// Drop a session's workspace.
-        SessionWorkspaceRemove = "session.workspace_remove" (WorkspaceRemoveParams) -> Ack;
         /// Send a prompt now, or queue it while a run is active.
         SessionPrompt = "session.prompt" (SessionPromptParams) -> PromptResult;
         /// Cancel the active run; pending blocking requests are withdrawn, running tool calls
         /// interrupted.
         SessionCancel = "session.cancel" (SessionOpParams) -> Ack;
-        /// Close ("archive") a session: stop the agent and its shells, keep the history.
+        /// Close ("archive") a session: stop the agent, keep the history.
         SessionClose = "session.close" (SessionOpParams) -> Ack;
         /// Reopen a closed session as `dormant`; `deleted` if retention purged it.
         SessionReopen = "session.reopen" (SessionOpParams) -> Ack;
@@ -83,10 +70,10 @@ pub mod methods {
         SessionResume = "session.resume" (SessionResumeParams) -> Ack;
         /// Start a new agent session in the same controlroom session.
         SessionStartFresh = "session.start_fresh" (SessionStartFreshParams) -> StartFreshResult;
-        /// Relaunch a session's agent (a fresh launch: credentials, model policy, defaults) and
-        /// resume its conversation; a running run stops.
+        /// Relaunch a session's agent (a fresh launch: agent dir, model defaults) and resume its
+        /// conversation; a running run stops.
         SessionRestart = "session.restart" (SessionRestartParams) -> Ack;
-        /// Delete a session, its transcript and its workspaces' state on the hosts.
+        /// Delete a session, its transcript and its working directory.
         SessionDelete = "session.delete" (SessionOpParams) -> Ack;
         /// Rename a session or change its queue and auto-continue settings.
         SessionUpdate = "session.update" (SessionUpdateParams) -> Ack;
@@ -96,15 +83,6 @@ pub mod methods {
         SessionMarkUnread = "session.mark_unread" (SessionOpParams) -> ReadCursor;
         /// Change an agent option (model, thinking level, ...).
         SessionSetOption = "session.set_option" (SessionSetOptionParams) -> Ack;
-        /// Change the session's sandbox level (restarts its agent and the agent's shells).
-        SessionSetSandboxLevel = "session.set_sandbox_level" (SessionSetSandboxLevelParams) -> Ack;
-        /// Move a session to another profile (restarts a live agent; controller only).
-        SessionMove = "session.move" (SessionMoveParams) -> Ack;
-        /// Open a terminal of the user's own (sandboxed or not) in a workspace.
-        SessionTerminalOpen = "session.terminal_open" (TerminalOpenParams) -> Shell;
-        /// End one of the user's terminals.
-        SessionTerminalClose = "session.terminal_close" (TerminalCloseParams) -> Ack;
-
         /// Deliver a queued item ahead of everything else.
         QueueSendNow = "queue.send_now" (QueueSendNowParams) -> SendNowResult;
         /// Replace a queued item's content.
@@ -116,7 +94,7 @@ pub mod methods {
         /// Restart a paused queue.
         QueueResume = "queue.resume" (SessionOpParams) -> Ack;
 
-        /// Answer any request, including host sandbox approvals and waits for terminal input.
+        /// Answer any request.
         RequestRespond = "request.respond" (RequestRespondParams) -> RequestRespondResult;
         /// Dismiss an agent's open notice (the agent isn't told).
         NoticeDismiss = "notice.dismiss" (NoticeDismissParams) -> Ack;
@@ -130,23 +108,9 @@ pub mod methods {
         /// Move a todo entry.
         TodoReorder = "todo.reorder" (TodoReorderParams) -> Ack;
 
-        /// List a session's jobs (on every workspace's host).
-        JobList = "job.list" (JobListParams) -> JobListResult;
-        /// Read a range of a job's log (from its host).
-        JobLogsMethod = "job.logs" (JobLogsParams) -> JobLogs;
-        /// Kill a job.
-        JobKill = "job.kill" (JobOpParams) -> Job;
-        /// Wake the agent on a job's new or matching output.
-        JobFollowMethod = "job.follow" (JobFollowParams) -> Job;
-        /// Stop following a job (the exit wake stays on).
-        JobUnfollow = "job.unfollow" (JobOpParams) -> Job;
-
-        /// Remove a session's sandbox grant.
-        SandboxRevoke = "sandbox.revoke" (SandboxRevokeParams) -> Ack;
-
         /// The agents the server can run, with their dependency checks.
         AgentsList = "agents.list" (NoParams) -> AgentsListResult;
-        /// Run the server's environment checks (nono, Landlock, pi).
+        /// Run the server's environment checks (the configured agents).
         DoctorReportMethod = "doctor.report" (NoParams) -> DoctorReport;
         /// Read the settings.
         SettingsGet = "settings.get" (NoParams) -> DaemonSettings;
@@ -181,18 +145,6 @@ pub mod methods {
         ModelsRenameAccount = "models.rename_account" (ModelsRenameAccountParams) -> ModelsState;
         /// The accounts of providers with several (cheap; for labeling models).
         ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
-
-        /// Start carrying host requests (controller only).
-        HostOpsSubscribe = "hostops.subscribe" (NoParams) -> HostOpsSubscribeResult;
-        /// Answer a host request (controller only).
-        HostOpsRespond = "hostops.respond" (HostOpsRespondParams) -> Ack;
-        /// Forward a host daemon's notification (controller only).
-        HostOpsNotify = "hostops.notify" (HostOpsNotifyParams) -> Ack;
-        /// Report the controller's machines (controller only).
-        HostOpsMachines = "hostops.machines" (HostOpsMachinesParams) -> Ack;
-
-        /// Report every profile's policy (controller only).
-        ProfilesReport = "profiles.report" (ProfilesReportParams) -> Ack;
     }
 }
 
@@ -209,10 +161,6 @@ pub mod notifications {
         SessionsEvents = "sessions.events" (SessionsEventsParams);
         /// Timeline ops, raw frames and detail for a `session.subscribe` subscription.
         SessionEvents = "session.events" (SessionEventsParams);
-        /// New host requests for a `hostops.subscribe` subscription.
-        HostOpsRequest = "hostops.request" (HostOpsRequestParams);
-        /// Host requests no longer needed.
-        HostOpsWithdraw = "hostops.withdraw" (HostOpsWithdrawParams);
     }
 }
 

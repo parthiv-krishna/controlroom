@@ -55,8 +55,8 @@ pub enum ScheduleOutcome {
     Queued,
     /// Skipped because the session was busy (`if_busy: skip`).
     Skipped,
-    /// Missed: the machine stayed unreachable until the next scheduled time, or the controller
-    /// was down.
+    /// Missed: the agent daemon stayed unreachable until the next scheduled time, or the
+    /// controller was down.
     Missed,
     /// The prompt was rejected (e.g. the session is closed).
     Failed,

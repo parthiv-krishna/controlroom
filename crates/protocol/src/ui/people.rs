@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::ids::{DeviceId, GrantId, SessionId, UnixMillis};
+use crate::ids::{ContactGrantId, DeviceId, SessionId, UnixMillis};
 use crate::session::DeviceRef;
 
 /// A browser the user signed in from.
@@ -144,8 +144,8 @@ pub enum ContactScope {
 /// policy (same task, parent and child).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ContactGrant {
-    /// The grant.
-    pub id: GrantId,
+    /// The contact grant.
+    pub id: ContactGrantId,
     /// The requesting session.
     pub from: SessionId,
     /// The contacted session.
@@ -158,9 +158,9 @@ pub struct ContactGrant {
     pub by: Option<DeviceRef>,
 }
 
-/// Params of `grants.revoke`.
+/// Params of `contact_grants.revoke`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct GrantsRevokeParams {
-    /// The grant.
-    pub grant_id: GrantId,
+pub struct ContactGrantsRevokeParams {
+    /// The contact grant.
+    pub contact_grant_id: ContactGrantId,
 }

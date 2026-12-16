@@ -17,8 +17,7 @@ use ts_rs::TS;
 
 use crate::ids::{ItemId, MessageId, ScheduleId, Seq, SessionId, UnixMillis};
 use crate::session::{
-    ContentPart, ContextUsage, DeviceRef, Job, PeerRef, Request, RunOutcome, SandboxLevel,
-    SessionState, Todo,
+    ContentPart, ContextUsage, DeviceRef, PeerRef, Request, RunOutcome, SessionState, Todo,
 };
 
 /// Who an item belongs to: the session itself or one of its child sessions (rolled up into the
@@ -27,7 +26,7 @@ use crate::session::{
 pub enum Actor {
     /// The session's own agent.
     Root,
-    /// A child session on the same machine.
+    /// A child session.
     Child(SessionId),
 }
 
@@ -58,8 +57,6 @@ impl<'de> Deserialize<'de> for Actor {
 pub enum InjectOrigin {
     /// A user edit delivered into the next turn.
     User,
-    /// A job's exit or follow wake.
-    Job,
     /// A child session's result.
     Child,
     /// A mailbox message.
@@ -70,11 +67,6 @@ pub enum InjectOrigin {
     Todo,
     /// A continuation.
     Continue,
-    /// The late result of a tool call that failed with `connection_lost` (its host came back).
-    ToolLate,
-    /// A notice about a workspace: its host unreachable past the grace period, a workspace
-    /// added or removed, a shell reset.
-    Workspace,
     /// An origin this build doesn't know.
     #[serde(other)]
     Unknown,
@@ -99,11 +91,11 @@ pub enum RunTrigger {
         /// The sending device.
         device: Option<DeviceRef>,
     },
-    /// An injected item (job wake, child result, message, answer, ...).
+    /// An injected item (child result, message, answer, ...).
     Inject {
         /// Where it came from.
         origin: InjectOrigin,
-        /// A short label, e.g. `"job: tests (exit 0)"`.
+        /// A short label, e.g. `"answer: Which branch?"`.
         label: String,
     },
     /// Auto-continue, because open todo entries remain.
@@ -127,8 +119,8 @@ pub enum RunTrigger {
     Unknown,
 }
 
-/// Where a user-role message came from, so a client can render machine-written input (schedule
-/// prompts, job wakes, nudges, notices) as compact rows tied to their source. Set by the agent
+/// Where a user-role message came from, so a client can render system-written input (schedule
+/// prompts, nudges, notices) as compact rows tied to their source. Set by the agent
 /// daemon on the message items of the lines it writes; `null` on agent messages, on messages
 /// it can't attribute (an extension's, or from before origins existed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -160,19 +152,16 @@ pub enum MessageOrigin {
         #[serde(default)]
         name: String,
     },
-    /// Input the agent daemon wrote for the agent: a job wake, a child's result, a peer's
-    /// message, a question's answer, a late tool result, a workspace or sandbox notice, the
-    /// user's todo edits.
+    /// Input the agent daemon wrote for the agent: a child's result, a peer's message, a
+    /// question's answer, the user's todo edits.
     Inject {
         /// What kind of injection.
         origin: InjectOrigin,
-        /// A short label, e.g. `"job: tests (exit 0)"`.
+        /// A short label, e.g. `"answer: Which branch?"`.
         #[serde(default)]
         label: String,
-        /// What it is about, by id: the job (`job`, when the wake covers one job), the child
-        /// session (`child`), the sending session (`message`), the question's request
-        /// (`answer`), the tool call (`tool_late`), the workspace or machine (`workspace`,
-        /// when the notice is about one). `null` otherwise.
+        /// What it is about, by id: the child session (`child`), the sending session
+        /// (`message`), the question's request (`answer`). `null` otherwise.
         #[serde(default)]
         source: Option<String>,
     },
@@ -300,7 +289,7 @@ pub enum MessageOutcome {
     Delivered,
     /// Held for delivery until its expiry (only with `queue_if_offline`).
     Queued,
-    /// The controller or the peer's machine is unreachable; nothing was delivered.
+    /// The controller is unreachable; nothing was delivered.
     ConnectionLost,
     /// Refused by the contact policy or the user.
     Denied,
@@ -497,12 +486,6 @@ pub enum ItemBody {
         /// Its reported result, once done.
         result: Option<String>,
     },
-    /// A background job. Nested (not flattened) because the job's own `id` would collide with
-    /// the item's.
-    Job {
-        /// The job.
-        job: Job,
-    },
     /// A mailbox message.
     SessionMessage {
         /// The message.
@@ -590,10 +573,6 @@ pub enum ItemBody {
         model: Option<String>,
         /// The new thinking level label.
         thinking: Option<String>,
-        /// The new sandbox level, set by the agent daemon when the user changes it (always a
-        /// change, unlike the other fields).
-        #[serde(default)]
-        sandbox: Option<SandboxLevel>,
     },
     /// An item kind this build doesn't know; render a placeholder with a raw-view link.
     #[serde(other)]

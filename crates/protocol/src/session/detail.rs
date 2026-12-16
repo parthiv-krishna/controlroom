@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::ids::{QueueId, UnixMillis};
-use crate::session::{AutoContinueInfo, ContentPart, Job, Peer, PromptOrigin, Todo};
+use crate::session::{AutoContinueInfo, ContentPart, Peer, PromptOrigin, Todo};
 
 /// The driver that folds an agent's raw stdio into the timeline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -67,7 +67,7 @@ pub struct QueueItem {
     pub queued_at: UnixMillis,
 }
 
-/// The per-session detail behind the todo panel, queue, jobs strip and history.
+/// The per-session detail behind the todo panel, queue and history.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct SessionDetail {
     /// Agent sessions, oldest first.
@@ -78,8 +78,6 @@ pub struct SessionDetail {
     pub todos: Vec<Todo>,
     /// Auto-continue details.
     pub auto_continue: AutoContinueInfo,
-    /// Background jobs, newest first: running ones and recently finished ones.
-    pub jobs: Vec<Job>,
     /// Sessions this one may contact (the controller's last `peers` delivery).
     pub peers: Vec<Peer>,
 }

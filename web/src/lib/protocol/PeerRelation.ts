@@ -3,4 +3,4 @@
 /**
  * A session's relation to a peer it may contact.
  */
-export type PeerRelation = "task" | "parent" | "child" | "grant" | "unknown";
+export type PeerRelation = "task" | "parent" | "child" | "contact_grant" | "unknown";

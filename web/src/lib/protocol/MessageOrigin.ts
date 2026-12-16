@@ -4,8 +4,8 @@ import type { InjectOrigin } from "./InjectOrigin";
 import type { ScheduleId } from "./ScheduleId";
 
 /**
- * Where a user-role message came from, so a client can render machine-written input (schedule
- * prompts, job wakes, nudges, notices) as compact rows tied to their source. Set by the agent
+ * Where a user-role message came from, so a client can render system-written input (schedule
+ * prompts, nudges, notices) as compact rows tied to their source. Set by the agent
  * daemon on the message items of the lines it writes; `null` on agent messages, on messages
  * it can't attribute (an extension's, or from before origins existed).
  */
@@ -35,13 +35,11 @@ name: string, } | { "kind": "inject",
  */
 origin: InjectOrigin, 
 /**
- * A short label, e.g. `"job: tests (exit 0)"`.
+ * A short label, e.g. `"answer: Which branch?"`.
  */
 label: string, 
 /**
- * What it is about, by id: the job (`job`, when the wake covers one job), the child
- * session (`child`), the sending session (`message`), the question's request
- * (`answer`), the tool call (`tool_late`), the workspace or machine (`workspace`,
- * when the notice is about one). `null` otherwise.
+ * What it is about, by id: the child session (`child`), the sending session
+ * (`message`), the question's request (`answer`). `null` otherwise.
  */
 source: string | null, } | { "kind": "auto_continue" } | { "kind": "unknown" };

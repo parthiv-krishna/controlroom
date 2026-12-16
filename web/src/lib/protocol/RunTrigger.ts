@@ -24,7 +24,7 @@ device: DeviceRef | null, } | { "kind": "inject",
  */
 origin: InjectOrigin, 
 /**
- * A short label, e.g. `"job: tests (exit 0)"`.
+ * A short label, e.g. `"answer: Which branch?"`.
  */
 label: string, } | { "kind": "auto_continue" } | { "kind": "retry" } | { "kind": "extension", 
 /**

@@ -51,7 +51,7 @@ pub struct RetentionPolicy {
     pub delete_closed_after_days: Option<u32>,
 }
 
-/// Per-machine settings stored by the daemon.
+/// Settings stored by the agent daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct DaemonSettings {
     /// Stop an idle agent after this many hours (default 48), only when it is resumable, its

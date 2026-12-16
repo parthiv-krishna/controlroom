@@ -2,9 +2,7 @@
 
 /**
  * The lifetime of one process: a controller state feed (a new epoch invalidates every
- * [`Rev`] of the previous one, see [`crate::ui::StateCursor`]), or a host daemon (a new
- * epoch in the host `hello` means it restarted, so calls without a journaled result may
- * be `lost`).
+ * [`Rev`] of the previous one, see [`crate::ui::StateCursor`]).
  *
  * A ULID, serialized as its 26-character canonical string.
  */

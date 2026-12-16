@@ -10,7 +10,7 @@ import type { UserInfo } from "./UserInfo";
  */
 export type UiHelloResult = { 
 /**
- * The server's software version (also the daemon version it deploys).
+ * The server's software version.
  */
 server_version: string, 
 /**

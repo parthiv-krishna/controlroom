@@ -5,7 +5,7 @@
 //! with the *same* `controller_id` replaces the old connection, which the daemon closes (ending
 //! its subscriptions), so stale or half-open connections never block a reconnect.
 //!
-//! Debug clients (`controlroomd ctl`) don't count as the controller: any number of them may
+//! Debug clients (`controlroom-agentd ctl`) don't count as the controller: any number of them may
 //! connect alongside it, read and issue commands, but never consume the mailbox.
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ pub enum ClientRole {
         /// The calling controller installation.
         controller_id: ControllerId,
     },
-    /// A local debugging client such as `controlroomd ctl`. It may subscribe and issue
+    /// A local debugging client such as `controlroom-agentd ctl`. It may subscribe and issue
     /// commands, but mailbox methods answer it with `unsupported`.
     Debug,
 }
@@ -44,7 +44,7 @@ pub struct HelloParams {
 /// error, and a second controller with `controller_conflict`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct HelloResult {
-    /// The `controlroomd` software version, e.g. `"0.1.0"`.
+    /// The agent daemon's software version, e.g. `"0.1.0"`.
     pub daemon_version: String,
     /// The protocol version the daemon speaks (same major as the client's).
     pub protocol_version: ProtocolVersion,

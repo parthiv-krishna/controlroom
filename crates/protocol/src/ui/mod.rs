@@ -1,12 +1,9 @@
 //! The UI API: browser ↔ controller, JSON-RPC over one WebSocket per tab.
 //!
-//! Sessions are global: they live on the agent daemon, have workspaces on one or more machines,
-//! and session commands pass through to the agent daemon unchanged (no `machine_id`). The
-//! state feed (`state.subscribe`) aggregates the machines, the agent daemon's sessions with
-//! their project membership and the workspaces several sessions share ([`Overlap`]), and the
-//! controller's own data: profiles (tenants, see [`Profile`]), keys, projects (named groups of
-//! tasks), tasks, contact grants, devices, schedules, sandbox defaults and push. `fs.list` goes
-//! to a machine's host daemon, `doctor.report` to a host or the server.
+//! Sessions live on the agent daemon, and session commands pass through to it unchanged. The
+//! state feed (`state.subscribe`) aggregates the agent daemon's sessions and the controller's
+//! own data: tasks, contact grants, devices, schedules and push. `doctor.report` goes to the
+//! agent daemon.
 //!
 //! **Connection lifecycle:** `hello` (with the device id), `devices.register`, then
 //! `state.subscribe {since}` and `session.subscribe {id, since_seq}` per open session. Session
@@ -15,55 +12,24 @@
 //! pass-through command fails with `timeout` and is never queued by the server.
 
 mod hello;
-mod keys;
-mod machines;
 mod people;
-mod profiles;
-mod projects;
 mod push;
-mod sandbox;
 mod schedules;
 mod sessions;
 mod state;
+mod tasks;
 
 pub use hello::*;
-pub use keys::*;
-pub use machines::*;
 pub use people::*;
-pub use profiles::*;
-pub use projects::*;
 pub use push::*;
-pub use sandbox::*;
 pub use schedules::*;
 pub use sessions::*;
 pub use state::*;
-
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+pub use tasks::*;
 
 use crate::agentd::*;
-use crate::host::{DoctorReport, FsListParams, FsListResult};
-use crate::ids::MachineId;
 use crate::jsonrpc::{Ack, NoParams};
-use crate::session::{Job, Shell, Todo, Workspace};
-
-/// Adds the target machine to a host command's params: on the wire, `machine_id` sits next to
-/// the command's own fields.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct OnMachine<P> {
-    /// The machine whose host daemon handles the command.
-    pub machine_id: MachineId,
-    /// The command's params.
-    #[serde(flatten)]
-    pub params: P,
-}
-
-impl<P> OnMachine<P> {
-    /// Wraps params for `machine_id`.
-    pub fn new(machine_id: MachineId, params: P) -> Self {
-        OnMachine { machine_id, params }
-    }
-}
+use crate::session::Todo;
 
 /// Marker types for every UI method; see [`crate::jsonrpc::Method`].
 pub mod methods {
@@ -83,50 +49,6 @@ pub mod methods {
         SessionSubscribe = "session.subscribe" (SessionSubscribeParams) -> SessionSubscribeResult;
         /// End a subscription.
         Unsubscribe = "unsubscribe" (UnsubscribeParams) -> Ack;
-
-        /// Step one of adding a machine: fetch its host key.
-        MachinesAdd = "machines.add" (NewMachine) -> MachinesAddResult;
-        /// Step two: save it with the confirmed host key and bootstrap it.
-        MachinesAddConfirm = "machines.add_confirm" (MachinesAddConfirmParams) -> MachinesAddConfirmResult;
-        /// Pin a machine's (new) host key and reconnect.
-        MachinesConfirmHostKey = "machines.confirm_host_key" (MachinesConfirmHostKeyParams) -> Machine;
-        /// Remove a machine record (sessions keep their other workspaces).
-        MachinesRemove = "machines.remove" (MachineRef) -> Ack;
-        /// Reconnect now.
-        MachinesReconnect = "machines.reconnect" (MachineRef) -> Ack;
-        /// Upgrade the host daemon now.
-        MachinesUpgrade = "machines.upgrade" (MachineRef) -> Ack;
-        /// Change the controller's machine settings.
-        MachinesSetSettings = "machines.set_settings" (MachinesSetSettingsParams) -> Machine;
-
-        /// The controlroom key and additional keys.
-        KeysList = "keys.list" (NoParams) -> KeysListResult;
-        /// Rotate the controlroom key on every machine.
-        KeysRotate = "keys.rotate" (NoParams) -> KeysRotateResult;
-        /// Generate an additional key.
-        KeysGenerate = "keys.generate" (KeysGenerateParams) -> AdditionalKey;
-        /// Import an additional key.
-        KeysImport = "keys.import" (KeysImportParams) -> AdditionalKey;
-        /// Delete an additional key.
-        KeysDelete = "keys.delete" (KeysDeleteParams) -> Ack;
-
-        /// Every profile.
-        ProfilesList = "profiles.list" (NoParams) -> ProfilesListResult;
-        /// Create a profile.
-        ProfilesCreate = "profiles.create" (ProfilesCreateParams) -> Profile;
-        /// Rename, recolor, reorder a profile or change its privacy or models.
-        ProfilesUpdate = "profiles.update" (ProfilesUpdateParams) -> Profile;
-        /// Delete an empty profile (and its archived sessions).
-        ProfilesDelete = "profiles.delete" (ProfilesDeleteParams) -> Ack;
-        /// Move machine entries, projects and sessions to a profile, atomically (or preview it).
-        ProfilesMove = "profiles.move" (ProfilesMoveParams) -> ProfilesMoveResult;
-
-        /// Create a project.
-        ProjectsCreate = "projects.create" (ProjectsCreateParams) -> Project;
-        /// Rename or recolor a project.
-        ProjectsUpdate = "projects.update" (ProjectsUpdateParams) -> Project;
-        /// Delete a project (its tasks stay, unassigned from it).
-        ProjectsDelete = "projects.delete" (ProjectRef) -> Ack;
 
         /// Create a task.
         TasksCreate = "tasks.create" (TasksCreateParams) -> Task;
@@ -148,7 +70,7 @@ pub mod methods {
         TasksChecklistRemove = "tasks.checklist_remove" (ChecklistRemoveParams) -> Task;
 
         /// Revoke a contact grant.
-        GrantsRevoke = "grants.revoke" (GrantsRevokeParams) -> Ack;
+        ContactGrantsRevoke = "contact_grants.revoke" (ContactGrantsRevokeParams) -> Ack;
 
         /// Register this browser (idempotent; the server's label wins).
         DevicesRegister = "devices.register" (DevicesRegisterParams) -> Device;
@@ -175,23 +97,14 @@ pub mod methods {
         /// Fire a schedule now.
         SchedulesRunNow = "schedules.run_now" (ScheduleRef) -> Schedule;
 
-        /// The sandbox defaults of every scope.
-        SandboxDefaultsMethod = "sandbox.defaults" (NoParams) -> SandboxDefaultsResult;
-        /// Edit one scope's sandbox defaults.
-        SandboxSetDefaults = "sandbox.set_defaults" (SandboxSetDefaultsParams) -> SandboxDefaultsResult;
-
         /// Report what this client shows, for push deduplication.
         ClientFocus = "client.focus" (ClientFocusParams) -> Ack;
         /// Report user input on this client (a throttled heartbeat), so pushes are held while
         /// the user is active.
         ClientActivity = "client.activity" (NoParams) -> Ack;
 
-        /// Create a session on its workspaces with its first prompt, and link it to tasks.
+        /// Create a session with its first prompt, and link it to tasks.
         SessionCreate = "session.create" (UiSessionCreateParams) -> SessionCreateResult;
-        /// Pass-through: give a session another workspace.
-        SessionWorkspaceAdd = "session.workspace_add" (WorkspaceAddParams) -> Workspace;
-        /// Pass-through: drop a session's workspace.
-        SessionWorkspaceRemove = "session.workspace_remove" (WorkspaceRemoveParams) -> Ack;
         /// Pass-through: send or queue a prompt.
         SessionPrompt = "session.prompt" (SessionPromptParams) -> PromptResult;
         /// Pass-through: cancel the active run.
@@ -204,8 +117,7 @@ pub mod methods {
         SessionResume = "session.resume" (SessionResumeParams) -> Ack;
         /// Pass-through: start a new agent session.
         SessionStartFresh = "session.start_fresh" (SessionStartFreshParams) -> StartFreshResult;
-        /// Pass-through: relaunch a session's agent and resume it (`sandbox` is filled in;
-        /// logged with the device).
+        /// Pass-through: relaunch a session's agent and resume it (logged with the device).
         SessionRestart = "session.restart" (SessionRestartParams) -> Ack;
         /// Pass-through: delete a session.
         SessionDelete = "session.delete" (SessionOpParams) -> Ack;
@@ -217,13 +129,6 @@ pub mod methods {
         SessionMarkUnread = "session.mark_unread" (SessionOpParams) -> ReadCursor;
         /// Pass-through: change an agent option.
         SessionSetOption = "session.set_option" (SessionSetOptionParams) -> Ack;
-        /// Pass-through: change a session's sandbox level (`sandbox` is filled in; logged with
-        /// the device).
-        SessionSetSandboxLevel = "session.set_sandbox_level" (SessionSetSandboxLevelParams) -> Ack;
-        /// Pass-through: open a terminal of the user's own in a workspace (`by` is filled in).
-        SessionTerminalOpen = "session.terminal_open" (TerminalOpenParams) -> Shell;
-        /// Pass-through: end one of the user's terminals.
-        SessionTerminalClose = "session.terminal_close" (TerminalCloseParams) -> Ack;
         /// Pass-through: send a queued item now.
         QueueSendNow = "queue.send_now" (QueueSendNowParams) -> SendNowResult;
         /// Pass-through: edit a queued item.
@@ -246,18 +151,6 @@ pub mod methods {
         TodoRemove = "todo.remove" (TodoRemoveParams) -> Ack;
         /// Pass-through: move a todo entry.
         TodoReorder = "todo.reorder" (TodoReorderParams) -> Ack;
-        /// Pass-through: list a session's jobs.
-        JobList = "job.list" (JobListParams) -> JobListResult;
-        /// Pass-through: read a job's log.
-        JobLogsMethod = "job.logs" (JobLogsParams) -> JobLogs;
-        /// Pass-through: kill a job.
-        JobKill = "job.kill" (JobOpParams) -> Job;
-        /// Pass-through: follow a job's output.
-        JobFollowMethod = "job.follow" (JobFollowParams) -> Job;
-        /// Pass-through: stop following a job.
-        JobUnfollow = "job.unfollow" (JobOpParams) -> Job;
-        /// Pass-through: remove a session's sandbox grant.
-        SandboxRevoke = "sandbox.revoke" (SandboxRevokeParams) -> Ack;
         /// Pass-through: the agents the server can run.
         AgentsList = "agents.list" (NoParams) -> AgentsListResult;
         /// Pass-through: the agent daemon's settings.
@@ -292,10 +185,8 @@ pub mod methods {
         ModelsRenameAccount = "models.rename_account" (ModelsRenameAccountParams) -> ModelsState;
         /// Pass-through: the accounts of providers with several.
         ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
-        /// List a directory on a machine (its host daemon, with the user's own access).
-        FsList = "fs.list" (OnMachine<FsListParams>) -> FsListResult;
-        /// Re-run a machine's or the server's doctor checks.
-        DoctorReportMethod = "doctor.report" (DoctorReportParams) -> DoctorReport;
+        /// Re-run the agent daemon's doctor checks.
+        DoctorReportMethod = "doctor.report" (NoParams) -> DoctorReport;
     }
 }
 

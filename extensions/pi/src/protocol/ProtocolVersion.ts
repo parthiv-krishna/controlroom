@@ -13,7 +13,7 @@
  *   receiver decodes them as the enum's `unknown` variant).
  *
  * Anything else (removing or renaming a field, changing a type or a method's meaning) is a
- * major change. A major mismatch puts the machine in the `incompatible` connectivity state.
+ * major change. A major mismatch fails the `hello` with `incompatible_version`.
  */
 export type ProtocolVersion = { 
 /**

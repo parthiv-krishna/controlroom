@@ -6,20 +6,16 @@ import type { CredentialProblem } from "./CredentialProblem";
 import type { LiveWork } from "./LiveWork";
 import type { ModelUnreachable } from "./ModelUnreachable";
 import type { OpenNotice } from "./OpenNotice";
-import type { ProfileId } from "./ProfileId";
 import type { QueueStatus } from "./QueueStatus";
 import type { Request } from "./Request";
 import type { RunOutcome } from "./RunOutcome";
-import type { SandboxInfo } from "./SandboxInfo";
 import type { Seq } from "./Seq";
 import type { SessionId } from "./SessionId";
 import type { SessionOption } from "./SessionOption";
 import type { SessionState } from "./SessionState";
 import type { SessionUsage } from "./SessionUsage";
-import type { Shell } from "./Shell";
 import type { TodoRollup } from "./TodoRollup";
 import type { UnixMillis } from "./UnixMillis";
-import type { Workspace } from "./Workspace";
 
 /**
  * What every client knows about a session. Sent whole on every change.
@@ -34,18 +30,9 @@ id: SessionId,
  */
 name: string | null, 
 /**
- * The agent-reported title, if any. Clients show `name`, else `title`, else the primary
- * workspace.
+ * The agent-reported title, if any. Clients show `name`, else `title`.
  */
 title: string | null, 
-/**
- * Its workspaces, the primary one first.
- */
-workspaces: Array<Workspace>, 
-/**
- * Its named shells, in creation order.
- */
-shells: Array<Shell>, 
 /**
  * When it was created.
  */
@@ -62,11 +49,6 @@ closed_at: UnixMillis | null,
  * The parent session, for subagents.
  */
 parent_id: SessionId | null, 
-/**
- * The session's profile, set at creation (a subagent's is its parent's) and changed only by
- * moving the session. `null` from an agent daemon before profiles.
- */
-profile_id: ProfileId | null, 
 /**
  * The state.
  */
@@ -129,7 +111,7 @@ notices: Array<OpenNotice>,
  */
 todo: TodoRollup | null, 
 /**
- * Background work that will wake the agent (jobs, children, asks, waiting host calls).
+ * Background work that will wake the agent (children, asks).
  */
 live_work: LiveWork, 
 /**
@@ -141,10 +123,6 @@ options: Array<SessionOption>,
  * requests answered. Clients disable option pickers while it is `false`.
  */
 agent_live: boolean, 
-/**
- * The sandbox (one level for the agent and every workspace).
- */
-sandbox: SandboxInfo, 
 /**
  * Whether the agent session can be reattached after it stops.
  */

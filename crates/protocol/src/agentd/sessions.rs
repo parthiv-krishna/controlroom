@@ -1,9 +1,5 @@
-//! The agent daemon's sessions feed (`sessions.subscribe`, `sessions.events`) of global
-//! sessions ([`SessionSummary`]).
-//!
-//! Sessions belong to the server, not to a machine: a session's files are in its workspaces,
-//! which may sit on several machines. A session never goes stale with a machine; only its
-//! workspaces become unavailable.
+//! The agent daemon's sessions feed (`sessions.subscribe`, `sessions.events`) of every session
+//! ([`SessionSummary`]).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -47,8 +43,7 @@ pub struct SessionsSubscribeResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SessionsEvent {
-    /// A session was created, or anything in its summary changed (including a workspace's
-    /// availability or a shell).
+    /// A session was created, or anything in its summary changed.
     SessionUpserted {
         /// The full summary.
         session: Box<SessionSummary>,

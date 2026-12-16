@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{MachineId, RemotePath, RequestId, SessionId, UnixMillis};
+use crate::ids::{RemotePath, RequestId, SessionId, UnixMillis};
 use crate::session::{DeviceRef, PeerRef};
 
 /// What a request asks for.
@@ -20,17 +20,8 @@ pub enum RequestKind {
     Question,
     /// One of the agent's own blocking dialogs (select, confirm or input).
     Dialog,
-    /// A sandbox approval: a command, a path or an endpoint (blocking).
-    Sandbox,
     /// Contact with a session outside the policy (blocking; raised by the controller).
     Contact,
-    /// Spawning a subagent on another machine (blocking; raised by the controller).
-    Spawn,
-    /// An agent command in a shell waits for terminal input: the user types it in the
-    /// terminal (blocking; the agent can't type). Withdrawn when the command moves on.
-    TerminalInput,
-    /// `bash_privileged`: run a command unsandboxed on a host (blocking, every time).
-    Privileged,
     /// A request kind this build doesn't know.
     #[serde(other)]
     Unknown,
@@ -59,7 +50,7 @@ pub enum RequestState {
 pub enum OptionStyle {
     /// Allows once.
     Allow,
-    /// Allows more than this once (always, this session, this pair).
+    /// Allows more than this once (always, this pair).
     AllowAlways,
     /// Denies.
     Deny,
@@ -105,57 +96,11 @@ pub struct Question {
     pub free_text: bool,
 }
 
-/// Access asked for or granted on a path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PathAccess {
-    /// Read only.
-    Read,
-    /// Write only.
-    Write,
-    /// Read and write.
-    ReadWrite,
-    /// An access mode this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
 /// The structured subject of a request, for a richer card. Optional: `title` and `detail` are
 /// always enough to decide.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RequestBody {
-    /// Run a command.
-    Command {
-        /// The exact command line.
-        command: String,
-        /// Where it runs, when known.
-        cwd: Option<RemotePath>,
-    },
-    /// Access a path outside the sandbox.
-    Path {
-        /// The path.
-        path: RemotePath,
-        /// The access asked for.
-        access: PathAccess,
-        /// Whether the path is under the workspace root (filled by the host).
-        #[serde(default)]
-        in_workspace: Option<bool>,
-        /// The machine whose sandbox asked (filled by the agent daemon): "Always allow" and
-        /// "Never" change this machine's sandbox defaults.
-        #[serde(default)]
-        machine_id: Option<MachineId>,
-        /// That machine's display name.
-        #[serde(default)]
-        machine: Option<String>,
-    },
-    /// Call an HTTP endpoint through the sandbox proxy.
-    Endpoint {
-        /// The HTTP method.
-        method: String,
-        /// The URL.
-        url: String,
-    },
     /// Change a file.
     Diff {
         /// The file.
@@ -165,54 +110,12 @@ pub enum RequestBody {
         /// The new content.
         new: String,
     },
-    /// A mediated `git push`, approved each time.
-    GitPush {
-        /// The full command line.
-        command: String,
-        /// The remote.
-        remote: String,
-        /// The branch or refspec.
-        branch: String,
-        /// Whether it force-pushes.
-        force: bool,
-    },
     /// Contact with a session outside the policy (the requester is this session).
     Contact {
         /// The session to contact.
         peer: PeerRef,
         /// The agent's stated reason.
         reason: Option<String>,
-    },
-    /// A subagent on another machine.
-    Spawn {
-        /// The target machine's display name.
-        machine: String,
-        /// The agent key.
-        agent: String,
-        /// The child's working directory.
-        cwd: RemotePath,
-        /// The child's title.
-        title: String,
-    },
-    /// A command waiting for terminal input.
-    TerminalInput {
-        /// The machine's display name.
-        machine: String,
-        /// The shell's name.
-        shell: String,
-        /// The agent's command.
-        command: String,
-    },
-    /// A command to run unsandboxed (`bash_privileged`).
-    Privileged {
-        /// The machine's display name.
-        machine: String,
-        /// The exact command line.
-        command: String,
-        /// The agent's stated reason.
-        reason: String,
-        /// Where it runs, when given.
-        cwd: Option<RemotePath>,
     },
     /// A body kind this build doesn't know; use the request's title and detail.
     #[serde(other)]
@@ -281,7 +184,7 @@ pub struct Request {
     pub blocking: bool,
     /// Lifecycle state.
     pub state: RequestState,
-    /// One-line summary, e.g. `"Run git push origin main?"`.
+    /// One-line summary, e.g. `"Contact the session \"Fix tests\"?"`.
     pub title: String,
     /// Longer explanation (Markdown).
     pub detail: Option<String>,

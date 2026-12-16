@@ -31,7 +31,7 @@ blocking: boolean,
  */
 state: RequestState, 
 /**
- * One-line summary, e.g. `"Run git push origin main?"`.
+ * One-line summary, e.g. `"Contact the session \"Fix tests\"?"`.
  */
 title: string, 
 /**

@@ -2,7 +2,7 @@
 import type { RetentionPolicy } from "./RetentionPolicy";
 
 /**
- * Per-machine settings stored by the daemon.
+ * Settings stored by the agent daemon.
  */
 export type DaemonSettings = { 
 /**

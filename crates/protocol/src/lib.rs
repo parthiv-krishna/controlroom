@@ -1,31 +1,24 @@
 //! Wire types for controlroom's JSON-RPC APIs, and the source of the generated TypeScript in
 //! `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API). See `docs/protocol.md` for the overview.
 //!
-//! pi runs only on the server, in the agent daemon (`controlroom-agentd`); execution hosts run
-//! `controlroomd` in the host role, which only executes tools in workspaces. The APIs:
+//! pi runs on the server, in the agent daemon (`controlroom-agentd`). The APIs:
 //!
-//! - [`agentd`]: controller ↔ `controlroom-agentd` (sessions, and the `hostops` bridge through
-//!   which the agent daemon reaches hosts);
-//! - [`host`]: controller ↔ `controlroomd` host role (workspaces, shells, tool calls with a
-//!   journal, jobs, approvals);
+//! - [`agentd`]: controller ↔ `controlroom-agentd` (sessions, settings, models);
 //! - [`agent`]: the agent's extension (`@controlroom/pi`) ↔ the agent daemon, per session;
-//! - [`ui`]: browser ↔ controller;
-//! - [`terminal`]: browser ↔ controller terminal streams (binary WebSockets).
+//! - [`ui`]: browser ↔ controller.
 //!
 //! Areas:
 //! - [`ids`]: ULID and string ids, `RemotePath`, `UnixMillis`, `Seq`, `Rev`;
 //! - [`jsonrpc`]: envelopes, tolerant parsing, the [`Method`] / [`NotificationMethod`] traits;
 //! - [`error`]: typed error kinds;
 //! - [`version`]: protocol versions and `hello` capabilities;
-//! - [`session`]: the agent-neutral session model (summary, detail, requests, todos, jobs,
-//!   workspaces, shells);
+//! - [`session`]: the agent-neutral session model (summary, detail, requests, todos);
 //! - [`timeline`]: timeline items and ops;
 //! - [`typescript`]: TypeScript generation.
 //!
 //! **Conventions:**
 //! - Field and enum names are `snake_case`; tagged unions use a `kind` tag (`op` for timeline
-//!   ops and tool ops, `outcome` for results, `state` for connectivity and shells, `method` for
-//!   calls).
+//!   ops, `outcome` for results, `method` for calls).
 //! - Every enum a peer receives has an `unknown` fallback, so a newer peer's additions decode
 //!   instead of failing the message. Params-only enums have none: an unknown value there is an
 //!   `invalid_params` error for that call.
@@ -41,11 +34,9 @@ mod macros;
 pub mod agent;
 pub mod agentd;
 pub mod error;
-pub mod host;
 pub mod ids;
 pub mod jsonrpc;
 pub mod session;
-pub mod terminal;
 pub mod timeline;
 pub mod typescript;
 pub mod ui;
@@ -58,6 +49,6 @@ pub use jsonrpc::{
     RpcOutcome, RpcRequest, RpcResponse,
 };
 pub use version::{
-    AGENT_PROTOCOL_VERSION, AGENTD_PROTOCOL_VERSION, Capability, HOST_PROTOCOL_VERSION,
-    ProtocolVersion, UI_PROTOCOL_VERSION,
+    AGENT_PROTOCOL_VERSION, AGENTD_PROTOCOL_VERSION, Capability, ProtocolVersion,
+    UI_PROTOCOL_VERSION,
 };

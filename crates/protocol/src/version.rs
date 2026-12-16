@@ -18,7 +18,7 @@ use ts_rs::TS;
 ///   receiver decodes them as the enum's `unknown` variant).
 ///
 /// Anything else (removing or renaming a field, changing a type or a method's meaning) is a
-/// major change. A major mismatch puts the machine in the `incompatible` connectivity state.
+/// major change. A major mismatch fails the `hello` with `incompatible_version`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 pub struct ProtocolVersion {
     /// Incremented for breaking changes; peers with different majors are incompatible.
@@ -43,12 +43,8 @@ impl fmt::Display for ProtocolVersion {
 /// The agent daemon API version (controller ↔ `controlroom-agentd`), sent in its `hello`.
 pub const AGENTD_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 
-/// The host API version (controller ↔ `controlroomd` in the host role), sent in the host
-/// `hello`. Versioned separately from the agent daemon API: host daemons upgrade on their own.
-pub const HOST_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
-
 /// The UI API version (browser ↔ controller), sent in the UI `hello`. Versioned separately from
-/// the host API: the UI ships with its controller, while host daemons upgrade independently.
+/// the agent daemon API: the UI ships with its controller.
 pub const UI_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, minor: 0 };
 
 /// The agent API version (`@controlroom/pi` ↔ the agent daemon), sent in the agent `hello`.
@@ -59,35 +55,18 @@ pub const AGENT_PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion { major: 1, 
 ///
 /// Capabilities are plain strings, so a peer keeps (and can show) ones it doesn't know. A
 /// method that belongs to a feature must only be called when the peer advertised it; otherwise
-/// it answers `unsupported` or `method_not_found`. Later minor versions add features such as
-/// `terminals` and `files` the same way.
+/// it answers `unsupported` or `method_not_found`. Later minor versions add features the same
+/// way.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 pub struct Capability(#[ts(type = "string")] pub Cow<'static, str>);
 
 impl Capability {
-    /// Background jobs: `job.*` and job timeline items (agent daemon).
-    pub const JOBS: Capability = Capability(Cow::Borrowed("jobs"));
     /// The shared todo list and auto-continue: `todo.*` (agent daemon).
     pub const TODOS: Capability = Capability(Cow::Borrowed("todos"));
     /// Subagents as child sessions (agent daemon).
     pub const SUBAGENTS: Capability = Capability(Cow::Borrowed("subagents"));
-    /// Sandbox approvals: the sandbox's approval requests (e.g. a mediated `git push`) reach
-    /// the user as blocking `sandbox` requests (agent daemon). Without it, commands that need an
-    /// approval are denied.
-    pub const SANDBOX_APPROVALS: Capability = Capability(Cow::Borrowed("sandbox_approvals"));
     /// Schedules: `schedules.*` (controller).
     pub const SCHEDULES: Capability = Capability(Cow::Borrowed("schedules"));
-    /// Profiles (tenants): `profiles.*`, and every machine, project, task and session belongs
-    /// to one (controller). The UI asks for the first profile before anything that needs one.
-    pub const PROFILES: Capability = Capability(Cow::Borrowed("profiles"));
-    /// Named PTY shells: `shell.*` and `bash` tool calls (host).
-    pub const SHELLS: Capability = Capability(Cow::Borrowed("shells"));
-    /// Terminals attach to shells over `controlroomd pty attach <shell id>` (host).
-    pub const PTY: Capability = Capability(Cow::Borrowed("pty"));
-    /// Remote tools: `session.info`, `host.*` and `shell.*`, so the extension registers
-    /// `read write edit bash grep find ls shell_new shell_list` with `machine:path` paths (agent
-    /// API). Without it the extension leaves pi's built-in tools alone.
-    pub const REMOTE_TOOLS: Capability = Capability(Cow::Borrowed("remote_tools"));
 
     /// Wraps any capability string.
     pub fn new(name: impl Into<String>) -> Self {
@@ -121,11 +100,11 @@ mod tests {
     #[test]
     fn capabilities_are_strings_and_keep_unknown_values() {
         assert_eq!(
-            serde_json::to_string(&Capability::JOBS).unwrap(),
-            "\"jobs\""
+            serde_json::to_string(&Capability::TODOS).unwrap(),
+            "\"todos\""
         );
-        let caps: Vec<Capability> = serde_json::from_str(r#"["jobs","teleport"]"#).unwrap();
-        assert_eq!(caps[0], Capability::JOBS);
+        let caps: Vec<Capability> = serde_json::from_str(r#"["todos","teleport"]"#).unwrap();
+        assert_eq!(caps[0], Capability::TODOS);
         assert_eq!(caps[1].as_str(), "teleport");
     }
 }

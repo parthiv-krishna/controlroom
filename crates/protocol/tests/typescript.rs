@@ -110,45 +110,23 @@ fn generated_files_cover_the_api() {
             "UiMethods.ts",
             "versions.ts",
             "SessionSummary.ts",
-            "FeedSession.ts",
-            "Workspace.ts",
-            "Shell.ts",
-            "ShellState.ts",
-            "Availability.ts",
-            "Overlap.ts",
-            "Project.ts",
             "Task.ts",
             "Schedule.ts",
             "SessionDetail.ts",
             "TimelineItem.ts",
             "TimelineOp.ts",
             "Request.ts",
-            "Machine.ts",
-            "Connectivity.ts",
             "ErrorData.ts",
             "RpcError.ts",
             "RpcRequest.ts",
             "RpcResponse.ts",
             "RpcNotification.ts",
             "RemotePath.ts",
-            "ProfileId.ts",
-            "Profile.ts",
-            "ModelPolicy.ts",
-            "ProfilesMoveParams.ts",
             "PushPayload.ts",
-            "SandboxDefaults.ts",
-            "DefaultsScope.ts",
         ],
     );
-    // The UI API alone: no daemon map, no per-machine session wrapper or location prefixes.
-    for name in [
-        "DaemonMethods.ts",
-        "MachineSession.ts",
-        "SessionLink.ts",
-        "LocationPrefix.ts",
-    ] {
-        assert!(!files.contains_key(Path::new(name)), "{name} in the UI set");
-    }
+    // The UI API alone: no agent daemon map.
+    assert!(!files.contains_key(Path::new("AgentdMethods.ts")));
     let agent = typescript::generate_agent().unwrap();
     assert_generated(
         &agent,
@@ -159,10 +137,6 @@ fn generated_files_cover_the_api() {
             "AgentState.ts",
             "QuestionAskParams.ts",
             "Todo.ts",
-            "SessionInfo.ts",
-            "HostCallParams.ts",
-            "HostOp.ts",
-            "HostResult.ts",
         ],
     );
     assert!(!agent.contains_key(Path::new("DaemonMethods.ts")));

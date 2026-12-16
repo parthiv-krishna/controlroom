@@ -5,19 +5,10 @@
  */
 export type LiveWork = { 
 /**
- * Running background jobs.
- */
-jobs: number, 
-/**
  * Running child sessions.
  */
 children: number, 
 /**
  * Outstanding mailbox asks awaiting a reply.
  */
-asks: number, 
-/**
- * Tool calls waiting for an unreachable host, or past the grace period with their late
- * result still to come.
- */
-host_calls: number, };
+asks: number, };

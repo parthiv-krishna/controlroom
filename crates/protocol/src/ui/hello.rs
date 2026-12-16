@@ -54,7 +54,7 @@ pub struct PushInfo {
 /// Result of the UI `hello`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct UiHelloResult {
-    /// The server's software version (also the daemon version it deploys).
+    /// The server's software version.
     pub server_version: String,
     /// The UI protocol version the server speaks.
     pub protocol_version: ProtocolVersion,

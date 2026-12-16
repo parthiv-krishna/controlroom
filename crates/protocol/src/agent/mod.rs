@@ -2,10 +2,10 @@
 //! (`controlroom-agentd` on the server).
 //!
 //! Newline-delimited JSON-RPC 2.0 over a **per-session unix socket**, `<state>/run/<id>.agent.sock`.
-//! The daemon serves one socket per session, and the session's sandbox profile grants only that
-//! socket, so an agent can only reach its own session. The extension finds the socket and a
-//! per-launch token in its environment (`CONTROLROOM_AGENT_SOCKET`, `CONTROLROOM_AGENT_TOKEN`,
-//! from the launch env file) and authenticates with the token in `hello`.
+//! The daemon serves one socket per session, so an agent reaches only its own session. The
+//! extension finds the socket and a per-launch token in its environment
+//! (`CONTROLROOM_AGENT_SOCKET`, `CONTROLROOM_AGENT_TOKEN`, from the launch env file) and
+//! authenticates with the token in `hello`.
 //!
 //! **Connection lifecycle:**
 //! 1. The extension calls `hello {protocol_version, token}`. A wrong token is
@@ -16,11 +16,6 @@
 //!    the latest one; it never needs to poll.
 //! 3. Mutating calls carry the pi tool call's id as `call_id`, an idempotency key: a call
 //!    retried after a reconnect returns the original result instead of applying twice.
-//! 4. With the `remote_tools` capability (see [`remote`](self::SessionInfo)) the daemon also
-//!    sends a `session.info` notification after `hello` and on every change of the session's
-//!    workspaces or shells, and the extension serves pi's file and shell tools through
-//!    `host.call` and `shell.*`. While a `bash` call runs, `host.output` and
-//!    `host.waiting_input` notifications stream its progress.
 //!
 //! Tools only cover what the agent initiates (spec §9). Answers to questions, user edits of the
 //! todo list and auto-continue reach the agent as injected prompts through the agent's own RPC,
@@ -32,15 +27,10 @@
 //! snapshot on the extension's own connection needs none of that, and a reconnect simply gets
 //! the current state again.
 
-mod jobs;
-mod remote;
 mod types;
 
-pub use jobs::*;
-pub use remote::*;
 pub use types::*;
 
-use crate::host::{ToolOutputParams, ToolWaitingInputParams};
 use crate::jsonrpc::{Ack, NoParams};
 
 /// Marker types for every agent API method; see [`crate::jsonrpc::Method`].
@@ -65,28 +55,6 @@ pub mod methods {
         TodoUpdate = "todo.update" (AgentTodoUpdateParams) -> AgentTodos;
         /// Tell the user something without asking (`notify_user`).
         Notify = "notify" (NotifyParams) -> Ack;
-        /// Start a background job (`job run`).
-        JobRun = "job.run" (JobRunParams) -> JobRunResult;
-        /// Wake on a job's new or matching lines (`job follow`).
-        JobFollow = "job.follow" (AgentJobFollowParams) -> crate::session::Job;
-        /// Stop following a job; the exit wake stays (`job unfollow`).
-        JobUnfollow = "job.unfollow" (AgentJobParams) -> crate::session::Job;
-        /// The session's jobs, or one (`job status`).
-        JobStatus = "job.status" (JobStatusParams) -> AgentJobs;
-        /// Kill a job; no exit wake follows (`job kill`).
-        JobKill = "job.kill" (AgentJobParams) -> crate::session::Job;
-        /// The session's workspaces, shells, instruction files and skills (`remote_tools`).
-        SessionInfoMethod = "session.info" (NoParams) -> SessionInfo;
-        /// Run one host operation of a tool on a workspace's machine (`remote_tools`).
-        HostCall = "host.call" (HostCallParams) -> HostCallResult;
-        /// Interrupt a running host call (`remote_tools`).
-        HostCancel = "host.cancel" (HostCancelParams) -> Ack;
-        /// Open a named shell in a workspace (`shell_new`, `remote_tools`).
-        ShellOpen = "shell.open" (ShellNewParams) -> AgentShell;
-        /// The session's shells (`shell_list`, `remote_tools`).
-        ShellList = "shell.list" (NoParams) -> AgentShells;
-        /// Close a named shell (`remote_tools`).
-        ShellClose = "shell.close" (ShellEndParams) -> Ack;
     }
 }
 
@@ -101,14 +69,6 @@ pub mod notifications {
         /// The session's todo list, open questions and auto-continue, sent after `hello` and
         /// on every change.
         State = "state" (AgentState);
-        /// Where the session's tools run, sent after `hello` and on every change
-        /// (`remote_tools`).
-        SessionInfoChanged = "session.info" (SessionInfo);
-        /// New output of a running `bash` host call.
-        HostOutput = "host.output" (ToolOutputParams);
-        /// A `bash` host call started or stopped waiting for terminal input (the user types it
-        /// in the terminal; the agent can't).
-        HostWaitingInput = "host.waiting_input" (ToolWaitingInputParams);
     }
 }
 

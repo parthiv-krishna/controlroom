@@ -12,11 +12,11 @@
 //! fail that one call instead of waiting for its timeout.
 //!
 //! **Timeouts** are client-side: every call has one (30 s by default; longer for methods known
-//! to be slow, such as `machines.add_confirm`, `doctor.report` and `fs.list` on a slow host). On
-//! expiry the client fails the call with [`ErrorData::Timeout`] and drops a late response.
+//! to be slow, such as `doctor.report`). On expiry the client fails the call with
+//! [`ErrorData::Timeout`] and drops a late response.
 //!
-//! JSON-RPC carries control traffic only. Bulk or interactive bytes (terminals, file transfer)
-//! travel on separate channels, so nothing here assumes it is the only channel between peers.
+//! JSON-RPC carries control traffic only, so nothing here assumes it is the only channel
+//! between peers.
 
 use std::fmt;
 

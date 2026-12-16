@@ -2,6 +2,6 @@
 
 /**
  * A session's state. `working` means a run is active, whoever started it (user, queue, steer,
- * job completion, message, auto-continue).
+ * message, auto-continue).
  */
 export type SessionState = "starting" | "idle" | "working" | "awaiting_permission" | "awaiting_input" | "failed" | "dormant" | "interrupted" | "closed" | "unknown";

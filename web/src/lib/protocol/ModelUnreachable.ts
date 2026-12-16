@@ -12,11 +12,6 @@ export type ModelUnreachable = {
  */
 error: string, 
 /**
- * The last warning of the agent's sandbox proxy, when it logged one (e.g. a refused TLS
- * handshake).
- */
-proxy_log?: string | null, 
-/**
  * When the run failed.
  */
 at: UnixMillis, };

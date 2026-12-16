@@ -21,7 +21,7 @@ pub enum ContentPart {
         /// The image bytes, base64-encoded.
         data: String,
     },
-    /// A reference to a resource (usually a file on the session's machine).
+    /// A reference to a resource (usually a file in the session's working directory).
     Resource {
         /// The resource URI, e.g. `file:///home/alice/src/app/README.md`.
         uri: String,
@@ -53,11 +53,8 @@ pub struct DeviceRef {
     pub label: String,
 }
 
-/// A session on any machine, as the daemon refers to it: by the session's [`DaemonId`]. The UI
-/// maps the daemon id to a machine with [`crate::ui::Machine::daemon_id`].
-///
-/// With the agent daemon every session is local to it, so `daemon_id` is always the agent
-/// daemon's own id; the mailbox rework (R3) is expected to reduce peers to session ids.
+/// A session as the agent daemon refers to it: by the daemon's [`DaemonId`] and the session's
+/// id. Every session is local to the agent daemon, so `daemon_id` is always its own id.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 pub struct PeerRef {
     /// The daemon the session lives on.
@@ -79,7 +76,7 @@ pub enum PeerRelation {
     /// A child session.
     Child,
     /// A user-approved contact grant.
-    Grant,
+    ContactGrant,
     /// A relation this build doesn't know.
     #[serde(other)]
     Unknown,

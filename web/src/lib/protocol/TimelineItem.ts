@@ -4,7 +4,6 @@ import type { CompactionReason } from "./CompactionReason";
 import type { ContentPart } from "./ContentPart";
 import type { ContextUsage } from "./ContextUsage";
 import type { ItemId } from "./ItemId";
-import type { Job } from "./Job";
 import type { MessageDirection } from "./MessageDirection";
 import type { MessageId } from "./MessageId";
 import type { MessageOrigin } from "./MessageOrigin";
@@ -18,7 +17,6 @@ import type { RetryPhase } from "./RetryPhase";
 import type { RunOutcome } from "./RunOutcome";
 import type { RunState } from "./RunState";
 import type { RunTrigger } from "./RunTrigger";
-import type { SandboxLevel } from "./SandboxLevel";
 import type { Seq } from "./Seq";
 import type { SessionState } from "./SessionState";
 import type { Todo } from "./Todo";
@@ -164,11 +162,7 @@ usage: TokenUsage | null,
 /**
  * Its reported result, once done.
  */
-result: string | null, } | { "kind": "job", 
-/**
- * The job.
- */
-job: Job, } | { "kind": "session_message", 
+result: string | null, } | { "kind": "session_message", 
 /**
  * The message.
  */
@@ -294,9 +288,4 @@ model: string | null,
 /**
  * The new thinking level label.
  */
-thinking: string | null, 
-/**
- * The new sandbox level, set by the agent daemon when the user changes it (always a
- * change, unlike the other fields).
- */
-sandbox: SandboxLevel | null, } | { "kind": "unknown" });
+thinking: string | null, } | { "kind": "unknown" });

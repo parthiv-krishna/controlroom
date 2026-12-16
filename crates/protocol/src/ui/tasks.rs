@@ -1,64 +1,10 @@
-//! Projects and tasks (the kanban board).
-//!
-//! A project has no location: it is a named, colored group of tasks. A session belongs to the
-//! projects of the tasks that link it (possibly several); a session no task links is
-//! **Unassigned**. The controller computes the membership ([`super::FeedSession::project_ids`]);
-//! clients derive nothing.
-//!
-//! Projects and tasks belong to one profile each: a task's projects are all in its profile, and
-//! a task links only sessions of its profile (`policy_denied` otherwise). They change profile
-//! only with `profiles.move`.
+//! Tasks (the kanban board). A task links sessions; sessions linked to the same task may see
+//! and message each other.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ChecklistItemId, ProfileId, ProjectId, SessionId, TaskId, UnixMillis};
-
-/// A project: a named, colored group of tasks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct Project {
-    /// The project.
-    pub id: ProjectId,
-    /// Display name.
-    pub name: String,
-    /// A CSS color, e.g. `"#a78bfa"`.
-    pub color: String,
-    /// Its profile; `null` from a controller before profiles.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
-}
-
-/// Params of `projects.create`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ProjectsCreateParams {
-    /// Display name.
-    pub name: String,
-    /// A CSS color.
-    pub color: String,
-    /// Its profile. May be omitted while the owner has exactly one profile.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_id: Option<ProfileId>,
-}
-
-/// Params of `projects.update`. Absent fields are left unchanged.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ProjectsUpdateParams {
-    /// The project.
-    pub project_id: ProjectId,
-    /// New name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// New color.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-}
-
-/// Params of `projects.delete`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ProjectRef {
-    /// The project.
-    pub project_id: ProjectId,
-}
+use crate::ids::{ChecklistItemId, SessionId, TaskId, UnixMillis};
 
 /// A task's kanban column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -107,8 +53,7 @@ pub struct ChecklistItem {
     pub done: bool,
 }
 
-/// A kanban task. Sessions linked to the same task may see and message each other, and belong
-/// to the task's projects.
+/// A kanban task. Sessions linked to the same task may see and message each other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Task {
     /// The task.
@@ -121,11 +66,6 @@ pub struct Task {
     pub order: f64,
     /// Priority.
     pub priority: Priority,
-    /// Assigned projects, in assignment order.
-    pub project_ids: Vec<ProjectId>,
-    /// Its profile (its projects'); `null` from a controller before profiles.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
     /// Free-text notes.
     pub notes: String,
     /// Checklist.
@@ -152,13 +92,6 @@ pub struct TasksCreateParams {
     /// Priority; default `p2`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<Priority>,
-    /// Assigned projects; default none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub project_ids: Vec<ProjectId>,
-    /// Its profile: its projects' (when given, it must match them). Required without projects
-    /// unless the owner has exactly one profile.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_id: Option<ProfileId>,
     /// Notes; default empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
@@ -181,9 +114,6 @@ pub struct TasksUpdateParams {
     /// New priority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub priority: Option<Priority>,
-    /// New assigned projects (replaces the set).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project_ids: Option<Vec<ProjectId>>,
     /// New notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,

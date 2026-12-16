@@ -7,8 +7,7 @@ import type { Response } from "./Response";
 import type { SessionId } from "./SessionId";
 
 /**
- * Params of `request.respond`: answer a permission, question, dialog, sandbox, contact or
- * spawn request. The first answer wins; later ones get `already_resolved` with the winner.
+ * Params of `request.respond`: answer a permission, question, dialog or contact request. The first answer wins; later ones get `already_resolved` with the winner.
  */
 export type RequestRespondParams = { 
 /**

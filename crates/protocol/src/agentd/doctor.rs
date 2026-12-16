@@ -1,4 +1,4 @@
-//! `doctor.report`: the environment checks of a host daemon or of the agent daemon.
+//! `doctor.report`: the agent daemon's environment checks.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -33,38 +33,13 @@ pub struct DoctorCheck {
     pub detail: String,
 }
 
-/// How the daemon starts after a reboot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum BootStartMethod {
-    /// Linger plus a systemd user unit.
-    SystemdUser,
-    /// A `crontab` `@reboot` entry.
-    Cron,
-    /// Not at boot; on the next connection.
-    Lazy,
-    /// A method this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-/// The `controlroomd doctor` report, returned by `doctor.report`.
+/// The `controlroom-agentd doctor` report, returned by `doctor.report`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct DoctorReport {
     /// The daemon version that ran the checks.
     pub daemon_version: String,
     /// The Unix user the daemon runs as, if known.
     pub user: Option<String>,
-    /// Whether processes outlive logout (linger, `KillUserProcesses`, cgroups).
-    pub persistence: DoctorCheck,
-    /// The boot start method in use.
-    pub boot_start: BootStartMethod,
-    /// Details of the boot start choice.
-    pub boot_start_check: DoctorCheck,
-    /// Whether nono is available, with its version as the value.
-    pub nono: DoctorCheck,
-    /// The kernel's Landlock ABI version, when available.
-    pub landlock_abi: Option<u32>,
     /// The `agents.toml` that was read; `null` when absent and defaults apply.
     pub agents_config: Option<RemotePath>,
     /// Set when `agents.toml` exists but could not be used.

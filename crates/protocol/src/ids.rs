@@ -8,8 +8,7 @@
 //!   decode: a malformed one is a decode error.
 //! - **Opaque string ids** are chosen by someone who can't or shouldn't mint ULIDs: clients
 //!   ([`OpId`], [`DeviceId`]), the daemon's deterministic transcript fold ([`ItemId`],
-//!   [`RequestId`], which must come out the same on every re-fold), or the agent ([`CallId`],
-//!   pi's tool call ids).
+//!   [`RequestId`], which must come out the same on every re-fold).
 
 use std::fmt;
 use std::str::FromStr;
@@ -103,21 +102,9 @@ ulid_id! {
     SessionId
 }
 ulid_id! {
-    /// One daemon installation (one Unix user on one host, or the server's agent daemon),
-    /// generated on its first start and reported by `hello`. Daemon-side references to sessions
-    /// on *other* machines use it (see [`crate::session::PeerRef`]); the controller maps a host
-    /// daemon's id to its [`MachineId`].
+    /// One agent daemon installation, generated on its first start and reported by `hello`.
+    /// Daemon-side references to sessions use it (see [`crate::session::PeerRef`]).
     DaemonId
-}
-ulid_id! {
-    /// One workspace of a session (a `machine:path`), assigned by the agent daemon when the
-    /// session is created or the workspace added. The host daemon keys the workspace's sandbox
-    /// profile, shells and jobs by it.
-    WorkspaceId
-}
-ulid_id! {
-    /// A sandbox approval raised by a host daemon's webhook (`approval.request`).
-    ApprovalId
 }
 ulid_id! {
     /// One queued prompt in a session's queue.
@@ -128,12 +115,8 @@ ulid_id! {
     TodoId
 }
 ulid_id! {
-    /// A background job (a supervised process). Its log is `<cwd>/.controlroom/jobs/<id>.log`.
-    JobId
-}
-ulid_id! {
-    /// A grant: a sandbox grant on the daemon or a contact grant on the controller.
-    GrantId
+    /// A contact grant on the controller.
+    ContactGrantId
 }
 ulid_id! {
     /// A subscription sign-in running on the agent daemon (`models.login_start`).
@@ -164,24 +147,6 @@ ulid_id! {
     ControllerId
 }
 ulid_id! {
-    /// A profile: a tenant of one owner that owns machine entries, model accounts, projects,
-    /// tasks and sessions (see `docs/design/profiles-tenants.md`). Profiles are created and named
-    /// by the user; none is built in.
-    ProfileId
-}
-ulid_id! {
-    /// The controller's machine record. Not the same thing as the daemon's own [`DaemonId`].
-    MachineId
-}
-ulid_id! {
-    /// An additional SSH key stored by the controller.
-    KeyId
-}
-ulid_id! {
-    /// A project: a saved view over sessions and tasks.
-    ProjectId
-}
-ulid_id! {
     /// A task (a kanban item).
     TaskId
 }
@@ -195,9 +160,7 @@ ulid_id! {
 }
 ulid_id! {
     /// The lifetime of one process: a controller state feed (a new epoch invalidates every
-    /// [`Rev`] of the previous one, see [`crate::ui::StateCursor`]), or a host daemon (a new
-    /// epoch in the host `hello` means it restarted, so calls without a journaled result may
-    /// be `lost`).
+    /// [`Rev`] of the previous one, see [`crate::ui::StateCursor`]).
     Epoch
 }
 
@@ -238,31 +201,8 @@ string_id! {
     /// deterministically from the transcript; never the agent's raw JSON-RPC id.
     RequestId
 }
-string_id! {
-    /// A tool call on a host: pi's tool call id, or `<id>/<n>` for the steps of one tool (e.g.
-    /// an edit's read and write). The idempotency key of the whole path extension → agent
-    /// daemon → controller → host: a call resent with the same id never runs twice.
-    CallId
-}
-string_id! {
-    /// A shell on a host daemon: `<session id>/<shell name>` (see [`ShellId::of`]). Shell names
-    /// are unique within a session, so the id is unique on the host. Terminals attach with it
-    /// (`controlroomd pty attach <shell id>`).
-    ShellId
-}
 
-impl ShellId {
-    /// The id of `session`'s shell called `name`.
-    pub fn of(session: SessionId, name: &str) -> Self {
-        Self(format!("{session}/{name}"))
-    }
-}
 
-string_id! {
-    /// A host request the agent daemon asks the controller to forward (`hostops.request`).
-    /// Unique per agent daemon; for `tool.run` it is the call's [`CallId`].
-    HostOpId
-}
 
 // ---------------------------------------------------------------------------------------------
 // Positions and time
@@ -275,8 +215,8 @@ string_id! {
 )]
 pub struct Seq(pub u64);
 
-/// A position in a revisioned feed: a daemon's machine or sessions feed and outbox, a host
-/// daemon's job event log, or the controller's state feed. Revisions start at 1, so `Rev(0)`
+/// A position in a revisioned feed: the agent daemon's sessions feed or the controller's state
+/// feed. Revisions start at 1, so `Rev(0)`
 /// means "before the first change".
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS,
@@ -304,9 +244,9 @@ impl UnixMillis {
 // Remote paths
 // ---------------------------------------------------------------------------------------------
 
-/// A path on an execution machine: UTF-8, `/`-separated, and it may start with `~` (the remote
-/// user's home), which only the daemon expands. Never a `std::path::Path`, because the
-/// controller's platform says nothing about the remote one. On the wire a plain string.
+/// A path where the agent runs: UTF-8, `/`-separated, and it may start with `~` (the agent's
+/// home), which only the agent daemon expands. Never a `std::path::Path`, because the
+/// controller's platform says nothing about the agent's. On the wire a plain string.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 pub struct RemotePath(pub String);
 

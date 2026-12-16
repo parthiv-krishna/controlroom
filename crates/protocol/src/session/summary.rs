@@ -5,12 +5,12 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ItemId, ProfileId, Seq, SessionId, UnixMillis};
-use crate::session::{AutoContinueStatus, Request, SandboxInfo, Shell, Workspace};
+use crate::ids::{ItemId, Seq, SessionId, UnixMillis};
+use crate::session::{AutoContinueStatus, Request};
 use crate::timeline::{NoticeLevel, TokenUsage};
 
 /// A session's state. `working` means a run is active, whoever started it (user, queue, steer,
-/// job completion, message, auto-continue).
+/// message, auto-continue).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionState {
@@ -75,8 +75,8 @@ pub enum Attention {
     Unknown,
 }
 
-/// Attention counts over a session's descendants (child sessions on the same machine), so a
-/// collapsed parent can show what its subtree needs.
+/// Attention counts over a session's descendants (child sessions), so a collapsed parent can
+/// show what its subtree needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct AttentionRollup {
     /// Descendants needing an approval.
@@ -133,10 +133,6 @@ pub struct CredentialProblem {
 pub struct ModelUnreachable {
     /// The failed run's error, e.g. `Connection error.`.
     pub error: String,
-    /// The last warning of the agent's sandbox proxy, when it logged one (e.g. a refused TLS
-    /// handshake).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proxy_log: Option<String>,
     /// When the run failed.
     pub at: UnixMillis,
 }
@@ -155,16 +151,10 @@ pub struct TodoRollup {
 /// Work that continues without the agent running, and that will wake it later.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LiveWork {
-    /// Running background jobs.
-    pub jobs: u32,
     /// Running child sessions.
     pub children: u32,
     /// Outstanding mailbox asks awaiting a reply.
     pub asks: u32,
-    /// Tool calls waiting for an unreachable host, or past the grace period with their late
-    /// result still to come.
-    #[serde(default)]
-    pub host_calls: u32,
 }
 
 /// Context window usage, from the agent's usage reports.
@@ -256,13 +246,8 @@ pub struct SessionSummary {
     pub id: SessionId,
     /// The user-set name, if any.
     pub name: Option<String>,
-    /// The agent-reported title, if any. Clients show `name`, else `title`, else the primary
-    /// workspace.
+    /// The agent-reported title, if any. Clients show `name`, else `title`.
     pub title: Option<String>,
-    /// Its workspaces, the primary one first.
-    pub workspaces: Vec<Workspace>,
-    /// Its named shells, in creation order.
-    pub shells: Vec<Shell>,
     /// When it was created.
     pub created_at: UnixMillis,
     /// When anything in the summary last changed.
@@ -271,10 +256,6 @@ pub struct SessionSummary {
     pub closed_at: Option<UnixMillis>,
     /// The parent session, for subagents.
     pub parent_id: Option<SessionId>,
-    /// The session's profile, set at creation (a subagent's is its parent's) and changed only by
-    /// moving the session. `null` from an agent daemon before profiles.
-    #[serde(default)]
-    pub profile_id: Option<ProfileId>,
     /// The state.
     pub state: SessionState,
     /// How the last run ended.
@@ -308,15 +289,13 @@ pub struct SessionSummary {
     pub notices: Vec<OpenNotice>,
     /// The todo roll-up; `null` while the list is empty.
     pub todo: Option<TodoRollup>,
-    /// Background work that will wake the agent (jobs, children, asks, waiting host calls).
+    /// Background work that will wake the agent (children, asks).
     pub live_work: LiveWork,
     /// Agent options (model, thinking level, ...).
     pub options: Vec<SessionOption>,
     /// A live, ready agent process is attached: options can be changed and the agent's own
     /// requests answered. Clients disable option pickers while it is `false`.
     pub agent_live: bool,
-    /// The sandbox (one level for the agent and every workspace).
-    pub sandbox: SandboxInfo,
     /// Whether the agent session can be reattached after it stops.
     pub resumable: bool,
     /// The agent can't reach its model provider (see [`ModelUnreachable`]). Cleared once a run

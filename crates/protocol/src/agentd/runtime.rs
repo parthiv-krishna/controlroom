@@ -1,15 +1,13 @@
-//! Runtime commands: answering requests, dismissing notices, editing todos, managing jobs and
-//! revoking sandbox grants.
+//! Runtime commands: answering requests, dismissing notices and editing todos.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agentd::PromptResult;
-use crate::ids::{GrantId, ItemId, JobId, OpId, RequestId, SessionId, TodoId};
-use crate::session::{ContentPart, DeviceRef, Job, Request, Response, Todo, TodoStatus};
+use crate::ids::{ItemId, OpId, RequestId, SessionId, TodoId};
+use crate::session::{ContentPart, DeviceRef, Request, Response, Todo, TodoStatus};
 
-/// Params of `request.respond`: answer a permission, question, dialog, sandbox, contact or
-/// spawn request. The first answer wins; later ones get `already_resolved` with the winner.
+/// Params of `request.respond`: answer a permission, question, dialog or contact request. The first answer wins; later ones get `already_resolved` with the winner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct RequestRespondParams {
     /// Idempotency key; `then` is applied atomically under it.
@@ -131,100 +129,4 @@ pub struct TodoReorderParams {
     /// The editing device (see [`TodoAddParams::by`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<DeviceRef>,
-}
-
-/// Params of `job.list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobListParams {
-    /// The session.
-    pub id: SessionId,
-}
-
-/// Result of `job.list`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobListResult {
-    /// Every job of the session, newest first.
-    pub jobs: Vec<Job>,
-}
-
-/// Params of `job.logs`: read a range of a job's log (for humans; agents read the file).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobLogsParams {
-    /// The session.
-    pub id: SessionId,
-    /// The job.
-    pub job_id: JobId,
-    /// The first line to return, from 1; default: the last `max_lines` lines.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_line: Option<u64>,
-    /// At most this many lines; default and cap chosen by the daemon.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_lines: Option<u32>,
-}
-
-/// Result of `job.logs`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobLogs {
-    /// The number of the first returned line, from 1.
-    pub from_line: u64,
-    /// The lines, ANSI-stripped, without newlines.
-    pub lines: Vec<String>,
-    /// Lines in the log so far.
-    pub total_lines: u64,
-}
-
-/// Params of commands that only name a job: `job.kill`, `job.unfollow`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobOpParams {
-    /// Idempotency key.
-    pub op_id: OpId,
-    /// The session.
-    pub id: SessionId,
-    /// The job.
-    pub job_id: JobId,
-}
-
-/// Which output a follow covers.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum FollowFrom {
-    /// All output the agent hasn't been told about (the default), so following right after
-    /// starting the job can't miss lines.
-    #[default]
-    Unseen,
-    /// Only output from now on.
-    Now,
-}
-
-/// Params of `job.follow`: wake the agent on new (or matching) output. Calling it again updates
-/// the settings; following ends when the job exits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct JobFollowParams {
-    /// Idempotency key.
-    pub op_id: OpId,
-    /// The session.
-    pub id: SessionId,
-    /// The job.
-    pub job_id: JobId,
-    /// The batching window; default 15.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buffer_seconds: Option<u32>,
-    /// Only wake on lines matching this regex.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
-    /// Which output to cover; default `unseen`.
-    #[serde(default)]
-    pub from: FollowFrom,
-}
-
-/// Params of `sandbox.revoke`: remove a session's sandbox grant. A standing grant restarts the
-/// agent (resumed) so the profile change applies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct SandboxRevokeParams {
-    /// Idempotency key.
-    pub op_id: OpId,
-    /// The session.
-    pub id: SessionId,
-    /// The grant.
-    pub grant_id: GrantId,
 }
