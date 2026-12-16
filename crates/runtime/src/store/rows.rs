@@ -72,8 +72,8 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<SessionData> {
     })
 }
 
-/// The `kv` key of a session's self-healing state (kept out of the session row, whose schema is
-/// fixed until the first release).
+/// The `kv` key of a session's self-healing state: stored apart from the session row, only while
+/// it differs from the default, and written only when it changes.
 fn heal_key(id: &str) -> String {
     format!("heal:{id}")
 }
