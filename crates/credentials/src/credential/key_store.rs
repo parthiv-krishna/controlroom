@@ -2,8 +2,7 @@
 //!
 //! One JSON object, provider id → key, in a 0600 file only the agent daemon's user reads (its
 //! state dir is 0700 too). The agent daemon writes it; `controlroom-agentd credential` reads one
-//! key for nono's credential capture. Keys never enter a session's agent dir: sessions get
-//! placeholders.
+//! key at a time. Keys never enter a session's agent dir: sessions get placeholders.
 
 use std::collections::BTreeMap;
 

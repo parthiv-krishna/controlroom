@@ -1,9 +1,11 @@
-//! Host-side credential lookup for `controlroom-agentd credential <session> <provider>` (§11.3).
+//! Server-side credential lookup for `controlroom-agentd credential <session> <provider>`
+//! (§11.3).
 //!
-//! nono's `credential_capture` runs `controlroom-agentd credential` unsandboxed and injects its
-//! stdout into requests on the provider's route. A session's [`CredentialManifest`] (written
-//! next to, not inside, the sandboxed agent dir) says where each provider's real credential
-//! comes from ([`credential_source`]), so it never enters the sandbox:
+//! `controlroom-agentd credential` prints a provider's real credential for a session, for the
+//! injection into requests on the provider's route ([`crate::route`]). A session's
+//! [`CredentialManifest`] (written next to, not inside, the session's agent dir) says where
+//! each provider's real credential comes from ([`credential_source`]), so it never enters the
+//! agent's files:
 //!
 //! - API keys and pasted tokens, resolved from the user's real pi config as pi would, else
 //!   from the [`KeyStore`] ([`resolve_key`]);
@@ -67,10 +69,10 @@ pub struct OAuthAccount {
     pub provider: String,
 }
 
-/// How much longer than nono caches it a captured OAuth token must stay valid.
+/// How much longer than a route caches it a captured OAuth token must stay valid.
 pub const TOKEN_VALIDITY_MARGIN_SECS: u32 = 300;
 
-/// How long a captured token must stay valid when nono caches it for `cache_ttl_secs`: what
+/// How long a captured token must stay valid when a route caches it for `cache_ttl_secs`: what
 /// `controlroom-agentd credential --valid-for-secs` asks for.
 pub fn capture_validity_secs(cache_ttl_secs: u32) -> u32 {
     cache_ttl_secs + TOKEN_VALIDITY_MARGIN_SECS
@@ -116,7 +118,7 @@ pub enum CredentialError {
     /// An OAuth provider, but no helper to refresh its token.
     #[error(
         "provider {0} uses OAuth, which needs the controlroom-pi bundle's controlroom-pi-oauth \
-         (sandbox.toml `oauth_helper`)"
+         (credentials.toml `oauth_helper`)"
     )]
     NoOAuthHelper(String),
     /// The OAuth helper failed.

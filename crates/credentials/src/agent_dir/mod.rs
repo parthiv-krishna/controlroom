@@ -13,14 +13,10 @@
 //! get placeholder `auth.json` entries, custom gateways `models.json` entries, the defaults of
 //! new sessions override `settings.json`. The user's own config wins on a name clash.
 //!
-//! A session with a [`ProviderAllowList`] (its profile's model policy) gets only the listed
-//! providers, from both sources.
-//!
 //! It also writes `credentials.json` next to (not inside) `agent/`, telling
-//! `controlroomd credential` where the real keys live. Rebuilding (on restart) regenerates
+//! `controlroom-agentd credential` where the real keys live. Rebuilding (on restart) regenerates
 //! the files and keeps pi's sessions, `home/` and `tmp/`.
 
-mod allow;
 mod auth;
 mod models;
 mod settings;
@@ -32,7 +28,6 @@ use std::os::unix::fs::symlink;
 
 use serde_json::{Map, Value};
 
-pub use allow::ProviderAllowList;
 pub use auth::{FAR_FUTURE_MS, FakeAuth, fake_auth, stand_in, synthetic_access, unsigned_jwt};
 pub use models::sanitize_models;
 pub use settings::session_settings;
@@ -41,9 +36,8 @@ use crate::credential::{CredentialManifest, OAuthAccount, StoredKeys, models_api
 use crate::fsutil::{PathIoError, at, copy_tree, create_private_dir, write_atomic};
 use crate::layout::SessionLayout;
 use crate::paths::AbsPath;
-use crate::profile::{NonoProfile, ProfileError, check_profile_json};
 
-/// The value standing in for every real key or token inside the sandbox.
+/// The value standing in for every real key or token in the session's agent dir.
 pub const PLACEHOLDER: &str = "controlroom-placeholder";
 
 /// Files in the agent dir that are always generated, never copied.
@@ -65,12 +59,10 @@ pub struct AgentDirSpec {
     pub oauth_claims: BTreeMap<String, Vec<String>>,
     /// A directory copied into `tmp/` without overwriting (a pre-warmed jiti cache).
     pub tmp_seed: Option<AbsPath>,
-    /// The OAuth helper `controlroomd credential` runs for OAuth providers.
+    /// The OAuth helper `controlroom-agentd credential` runs for OAuth providers.
     pub oauth_helper: Option<AbsPath>,
     /// Providers managed outside the user's agent dir (Settings › Models).
     pub managed: ManagedProviders,
-    /// The only providers the session may use (its profile's model policy); `None`: all.
-    pub allowed_providers: Option<ProviderAllowList>,
 }
 
 /// Providers managed outside the user's agent dir, merged into the session's config.
@@ -78,7 +70,7 @@ pub struct AgentDirSpec {
 pub struct ManagedProviders {
     /// Providers whose API key is in [`Self::key_store`].
     pub key_providers: Vec<String>,
-    /// The key store `controlroomd credential` reads their keys from.
+    /// The key store `controlroom-agentd credential` reads their keys from.
     pub key_store: Option<AbsPath>,
     /// Accounts signed in with their own `auth.json`, by provider id. pi only knows sign-ins
     /// for its own provider ids, so the session sees an API key: the stand-in in
@@ -129,9 +121,6 @@ pub enum AgentDirError {
     /// A copy entry is absolute, escapes the agent dir, or names a generated file.
     #[error("invalid copy entry {0:?}")]
     InvalidCopy(String),
-    /// The generated profile failed validation.
-    #[error(transparent)]
-    Profile(#[from] ProfileError),
 }
 
 /// Creates or refreshes the session directories for `layout`.
@@ -140,7 +129,7 @@ pub fn build_session_dirs(
     spec: &AgentDirSpec,
 ) -> Result<BuiltAgentDir, AgentDirError> {
     create_private_dir(layout.root().as_path())?;
-    for dir in layout.sandbox_dirs() {
+    for dir in layout.agent_dirs() {
         create_private_dir(dir.as_path())?;
     }
     let agent = layout.agent();
@@ -202,25 +191,18 @@ pub fn build_agent_config(
         None => Ok(None),
     };
     let managed = &spec.managed;
-    let allowed = spec.allowed_providers.as_ref();
 
     let mut settings = session_settings(&read("settings.json")?.unwrap_or_default(), &spec.keep);
     settings.extend(managed.settings.clone());
-    allow::retain_default(&mut settings, allowed);
     write_json(&agent.join("settings.json"), &settings)?;
 
     let models_path = agent.join("models.json");
-    let mut user_models = read("models.json")?;
-    if let Some(models) = &mut user_models {
-        allow::retain_models(models, allowed);
-    }
-    let mut managed_models = managed.models.clone();
-    managed_models.retain(|provider, _| allow::admits(allowed, provider));
+    let user_models = read("models.json")?;
     let mut api_key_providers = user_models
         .as_ref()
         .map(models_api_key_providers)
         .unwrap_or_default();
-    match merge_models(user_models, &managed_models) {
+    match merge_models(user_models, &managed.models) {
         Some(models) => {
             let mut models = Value::Object(models);
             sanitize_models(&mut models);
@@ -229,8 +211,7 @@ pub fn build_agent_config(
         None => remove_if_exists(&models_path)?,
     }
 
-    let mut user_auth = read("auth.json")?.unwrap_or_default();
-    user_auth.retain(|provider, _| allow::admits(allowed, provider));
+    let user_auth = read("auth.json")?.unwrap_or_default();
     let mut fake = fake_auth(&user_auth, &spec.oauth_claims);
     api_key_providers.extend(fake.api_key_providers.iter().cloned());
     api_key_providers.sort();
@@ -244,8 +225,7 @@ pub fn build_agent_config(
         .key_providers
         .iter()
         .map(|p| (p, false))
-        .chain(managed.oauth_accounts.keys().map(|p| (p, true)))
-        .filter(|(p, _)| allow::admits(allowed, p));
+        .chain(managed.oauth_accounts.keys().map(|p| (p, true)));
     for (provider, signed_in) in providers {
         let configured =
             api_key_providers.contains(provider) || fake.oauth_providers.contains(provider);
@@ -305,18 +285,6 @@ fn merge_models(
 /// An `auth.json` API-key entry holding `stand_in`.
 fn placeholder_key(stand_in: &str) -> Value {
     serde_json::json!({"type": "api_key", "key": stand_in})
-}
-
-/// Checks `profile` with [`check_profile_json`] and writes it to `profile.json`.
-pub fn write_profile(layout: &SessionLayout, profile: &NonoProfile) -> Result<(), AgentDirError> {
-    check_profile_json(&profile.to_value())?;
-    create_private_dir(layout.root().as_path())?;
-    write_atomic(
-        layout.profile().as_path(),
-        profile.to_json_pretty().as_bytes(),
-        0o600,
-    )?;
-    Ok(())
 }
 
 fn check_copy_entry(rel: &str) -> Result<(), AgentDirError> {

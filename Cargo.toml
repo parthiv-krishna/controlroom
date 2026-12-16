@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.43"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 
@@ -13,7 +13,7 @@ controlroom-transcript = { path = "crates/transcript" }
 controlroom-supervisor = { path = "crates/supervisor" }
 controlroom-drivers = { path = "crates/drivers" }
 controlroom-runtime = { path = "crates/runtime" }
-controlroom-sandbox = { path = "crates/sandbox" }
+controlroom-credentials = { path = "crates/credentials" }
 controlroom-client-core = { path = "crates/client-core" }
 controlroom-controller = { path = "crates/controller" }
 

@@ -59,8 +59,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), PathIoEr
 /// Source symlinks are followed (home-manager links config into the Nix store), each
 /// directory at most once, so link cycles terminate. Anything that is neither a regular file
 /// nor a directory is skipped. Symlinks at the destination are removed rather than followed:
-/// destinations may be writable by the sandbox, which could otherwise redirect this
-/// unsandboxed copy elsewhere. Existing files are kept when `overwrite` is false.
+/// destinations may be writable by the agent, which could otherwise redirect this copy
+/// elsewhere. Existing files are kept when `overwrite` is false.
 pub fn copy_tree(from: &Path, to: &Path, overwrite: bool) -> Result<(), PathIoError> {
     copy_tree_inner(from, to, overwrite, &mut HashSet::new())
 }

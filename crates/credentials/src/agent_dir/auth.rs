@@ -1,10 +1,10 @@
 //! The session `auth.json`: fake tokens only (spec §11.3).
 //!
-//! - API-key providers get [`PLACEHOLDER`]; nono's proxy injects the real key, fetched
-//!   host-side by `controlroomd credential`.
+//! - API-key providers get [`PLACEHOLDER`]; the real key is injected on the provider's route,
+//!   fetched server-side by `controlroom-agentd credential`.
 //! - OAuth subscriptions get a synthetic unsigned JWT carrying only the non-secret claims pi
 //!   needs (e.g. an account id), a placeholder refresh token and a far-future expiry, so the
-//!   sandbox never attempts a refresh (an attempt would fail closed at the proxy). Opaque tokens
+//!   session never attempts a refresh. Opaque tokens
 //!   that pi tells apart by a marker keep it (see [`OPAQUE_MARKERS`]).
 
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ pub const FAR_FUTURE_MS: i64 = 4_102_444_800_000;
 /// real one's type prefix (`sk-ant-oat01-`), which is no secret.
 const OPAQUE_MARKERS: [&str; 1] = ["sk-ant-oat"];
 
-/// The sandbox auth document plus what the credential helper needs to know.
+/// The session's auth document plus what the credential helper needs to know.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FakeAuth {
     /// The `auth.json` written into the session agent dir.
@@ -110,7 +110,7 @@ fn fake_oauth(entry: &Value, claims: &[String]) -> Map<String, Value> {
     fake
 }
 
-/// What stands in for an OAuth access token inside the sandbox: for an opaque token pi tells
+/// What stands in for an OAuth access token in the session: for an opaque token pi tells
 /// apart by a marker, the placeholder behind its type prefix (as [`stand_in`]); otherwise an
 /// unsigned JWT carrying only the `claims` copied from the real token (e.g. an account id pi
 /// reads from it) and a far-future expiry.
@@ -130,7 +130,7 @@ pub fn synthetic_access(access: &str, claims: &[String]) -> String {
     unsigned_jwt(&payload)
 }
 
-/// What stands in for `credential` inside the sandbox: [`PLACEHOLDER`], behind the type prefix
+/// What stands in for `credential` in the session: [`PLACEHOLDER`], behind the type prefix
 /// of a token pi tells apart by a marker (e.g. a pasted Anthropic subscription token), so pi
 /// takes the same code path as with the real one. The prefix is no secret.
 pub fn stand_in(credential: &str) -> String {

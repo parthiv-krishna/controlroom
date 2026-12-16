@@ -18,7 +18,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 controlroom-fixture-tool = { path = "../fixture-tool" }
-controlroom-sandbox.workspace = true
+controlroom-credentials.workspace = true
 controlroom-transcript.workspace = true
 sha2 = "0.11"
 

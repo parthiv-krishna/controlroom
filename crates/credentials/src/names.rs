@@ -1,4 +1,4 @@
-//! Validated identifiers that end up in file paths, profile keys or helper argv.
+//! Validated identifiers that end up in file paths, configuration keys or helper argv.
 
 use std::fmt;
 
@@ -38,10 +38,10 @@ impl SessionId {
     }
 }
 
-/// A short identifier for providers, credential routes and mediated commands.
+/// A short identifier for providers and credential routes.
 ///
-/// Restricted to `[A-Za-z0-9._+-]` (nono's command-policy identifier alphabet), at most 64
-/// characters, and never `.`/`..`, so it is also safe as a path component and argv element.
+/// Restricted to `[A-Za-z0-9._+-]`, at most 64 characters, and never `.`/`..`, so it is safe as
+/// a path component and argv element.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct Name(String);
@@ -68,7 +68,7 @@ impl Name {
     }
 }
 
-/// A hostname allowed through the nono proxy (`api.example.com`).
+/// A hostname a credential route may name (`api.example.com`).
 ///
 /// Lowercase LDH labels only: no scheme, port, path or `*` wildcard, so an allowlist entry
 /// grants exactly one host. IPv4 literals and `localhost` are rejected so the proxy never

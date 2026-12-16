@@ -6,8 +6,8 @@ use super::PLACEHOLDER;
 
 /// Replaces, anywhere in the document, every `apiKey` value and every secret-looking header
 /// value with [`PLACEHOLDER`]. A header is secret if its name suggests a credential or its
-/// value is resolved at runtime (`!command` or `$ENV`). The real values are injected by
-/// nono's proxy, never seen by the sandbox.
+/// value is resolved at runtime (`!command` or `$ENV`). The real values are injected on the
+/// provider's route, never seen by the session.
 pub fn sanitize_models(value: &mut Value) {
     match value {
         Value::Object(map) => {

@@ -1,12 +1,10 @@
-//! The per-session directory layout owned by controlroomd (spec §11.1).
+//! The per-session directory layout owned by the agent daemon (spec §11.1).
 //!
 //! ```text
-//! <state>/sessions/<id>/agent/          PI_CODING_AGENT_DIR (sandbox read-write)
-//! <state>/sessions/<id>/home/           HOME (sandbox read-write)
-//! <state>/sessions/<id>/tmp/            TMPDIR (sandbox read-write)
-//! <state>/sessions/<id>/profile.json    generated nono profile (not visible to the sandbox)
-//! <state>/sessions/<id>/credentials.json  credential manifest (not visible to the sandbox)
-//! <state>/sessions/<id>/nono.log      nono's log: its proxy's warnings (not visible to the sandbox)
+//! <state>/sessions/<id>/agent/            PI_CODING_AGENT_DIR
+//! <state>/sessions/<id>/home/             HOME
+//! <state>/sessions/<id>/tmp/              TMPDIR
+//! <state>/sessions/<id>/credentials.json  credential manifest (for the token broker)
 //! ```
 
 use crate::names::SessionId;
@@ -43,33 +41,23 @@ impl SessionLayout {
         self.root.join("agent")
     }
 
-    /// The sandboxed `HOME`.
+    /// The agent's `HOME`.
     pub fn home(&self) -> AbsPath {
         self.root.join("home")
     }
 
-    /// The sandboxed `TMPDIR`.
+    /// The agent's `TMPDIR`.
     pub fn tmp(&self) -> AbsPath {
         self.root.join("tmp")
     }
 
-    /// The generated nono profile.
-    pub fn profile(&self) -> AbsPath {
-        self.root.join("profile.json")
-    }
-
-    /// The credential manifest read by `controlroomd credential`.
+    /// The credential manifest read by `controlroom-agentd credential`.
     pub fn credential_manifest(&self) -> AbsPath {
         self.root.join("credentials.json")
     }
 
-    /// nono's log (see [`crate::proxy`]).
-    pub fn nono_log(&self) -> AbsPath {
-        self.root.join("nono.log")
-    }
-
-    /// The directories the sandbox may read and write.
-    pub fn sandbox_dirs(&self) -> [AbsPath; 3] {
+    /// The agent's own directories.
+    pub fn agent_dirs(&self) -> [AbsPath; 3] {
         [self.agent(), self.home(), self.tmp()]
     }
 }
@@ -89,7 +77,10 @@ mod tests {
             l.agent().as_str(),
             "/home/alice/.local/share/controlroom/sessions/01HZY3K4M5N6P7Q8R9S0T1V2W3/agent"
         );
-        assert_eq!(l.profile().file_name(), Some("profile.json"));
+        assert_eq!(
+            l.credential_manifest().file_name(),
+            Some("credentials.json")
+        );
         assert!(l.root().contains(&l.tmp()));
     }
 }

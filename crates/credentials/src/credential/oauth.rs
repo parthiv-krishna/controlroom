@@ -1,9 +1,9 @@
 //! OAuth access tokens: read from pi's `auth.json`, refreshed by the controlroom-pi bundle's
 //! helper (`controlroom-pi-oauth`).
 //!
-//! The sandbox's `auth.json` only holds a synthetic token with a far-future expiry, so the
-//! sandboxed pi never refreshes (and a refresh attempted inside the sandbox fails closed: the
-//! provider's token endpoint is not on any route). The agent daemon is the only refresher: its
+//! A session's `auth.json` only holds a synthetic token with a far-future expiry, so the
+//! session's pi never refreshes (the provider's token endpoint is not on any route). The agent
+//! daemon is the only refresher: its
 //! token broker runs the helper ahead of expiry, and `controlroom-agentd credential` runs it only
 //! when the agent daemon can't be reached. The helper runs pi's own locked refresh against the
 //! real `auth.json`, so it coordinates with every pi process using it. An account added in
@@ -151,7 +151,7 @@ pub fn refresh_oauth_token(
 }
 
 /// Says on stderr that a stale lock was removed (this crate doesn't log; the agent daemon's
-/// stderr is its journal, and the credential command's goes to nono's capture log).
+/// stderr is its journal, and the credential command's goes to its caller).
 fn note_recovered(provider: &str, why: super::lock::Stale) {
     eprintln!("controlroom: removed a stale auth.json lock for {provider} ({why:?})");
 }

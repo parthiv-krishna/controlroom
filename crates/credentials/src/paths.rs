@@ -1,7 +1,7 @@
-//! Absolute host paths as validated UTF-8 strings.
+//! Absolute server paths as validated UTF-8 strings.
 //!
-//! nono profiles are JSON, so every path that ends up in one must be valid UTF-8. [`AbsPath`]
-//! guarantees that, plus absoluteness and a normalized form (no `.`/`..` components, no
+//! Paths end up in JSON files and argv, so they must be valid UTF-8. [`AbsPath`] guarantees
+//! that, plus absoluteness and a normalized form (no `.`/`..` components, no
 //! duplicate or trailing slashes), so ancestor checks are plain component comparisons.
 
 use std::fmt;

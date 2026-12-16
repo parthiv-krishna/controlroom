@@ -6,13 +6,13 @@ use serde_json::{Map, Value};
 /// source is on the keep-list survive.
 const RESOURCE_KEYS: [&str; 5] = ["packages", "extensions", "skills", "prompts", "themes"];
 
-/// Settings that must not carry over: a proxy would bypass nono's, and the session store
-/// must stay inside the session agent dir.
+/// Settings that must not carry over: a proxy of the user's would bypass the credential routes,
+/// and the session store must stay inside the session agent dir.
 const DROPPED_KEYS: [&str; 2] = ["httpProxy", "sessionDir"];
 
 /// Builds the session settings from the user's: resource lists filtered to `keep`,
-/// [`DROPPED_KEYS`] removed, and `"transport": "sse"` (nono's credential routes have no
-/// WebSocket upgrade rule, so pi's WebSocket attempt would only fail first).
+/// [`DROPPED_KEYS`] removed, and `"transport": "sse"` (credential routes forward plain HTTP
+/// requests, so pi's WebSocket attempt would only fail first).
 pub fn session_settings(user: &Map<String, Value>, keep: &[String]) -> Map<String, Value> {
     let mut out = user.clone();
     for key in DROPPED_KEYS {
