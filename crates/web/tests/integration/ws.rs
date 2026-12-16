@@ -38,9 +38,8 @@ async fn hello_and_the_state_feed_round_trip() {
     assert_eq!(hello["user"]["id"], "dev");
     assert_eq!(hello["push"], serde_json::Value::Null);
 
-    // The state feed works with zero machines.
+    // The state feed works without an agent daemon.
     let state = ws.ok("state.subscribe", json!({"since": null})).await;
-    assert_eq!(state["snapshot"]["machines"], json!([]));
     assert_eq!(state["snapshot"]["sessions"], json!([]));
     let devices = &state["snapshot"]["devices"];
     assert_eq!(devices[0]["device_id"], "laptop", "{devices}");

@@ -17,11 +17,6 @@ pub struct Config {
     pub public_url: Option<String>,
     /// Where the client store and the dev token live (default: `$STATE_DIRECTORY`).
     pub state_dir: Option<PathBuf>,
-    /// The master key file; relative paths are systemd credentials (default: the
-    /// `master-key` credential).
-    pub master_key_file: Option<PathBuf>,
-    /// The bundled `controlroomd-<arch>-linux` binaries (default: the package's own).
-    pub bundled_daemons_dir: Option<PathBuf>,
     /// The agent daemon's socket (default `/run/controlroom-agent/agentd.sock`).
     pub agentd_socket: Option<PathBuf>,
     /// How long a login lasts without use, in days (default 30, sliding).
@@ -111,15 +106,9 @@ pub struct Cli {
     /// The state directory.
     #[arg(long, env = "CONTROLROOM_WEB_STATE_DIR")]
     pub state_dir: Option<PathBuf>,
-    /// The master key file.
-    #[arg(long, env = "CONTROLROOM_WEB_MASTER_KEY_FILE")]
-    pub master_key_file: Option<PathBuf>,
     /// The auth mode.
     #[arg(long, value_enum, env = "CONTROLROOM_WEB_AUTH_MODE")]
     pub auth_mode: Option<AuthModeArg>,
-    /// The bundled daemons directory.
-    #[arg(long, env = "CONTROLROOM_WEB_BUNDLED_DAEMONS_DIR")]
-    pub bundled_daemons_dir: Option<PathBuf>,
     /// The agent daemon's socket.
     #[arg(long, env = "CONTROLROOM_WEB_AGENTD_SOCKET")]
     pub agentd_socket: Option<PathBuf>,
@@ -141,8 +130,6 @@ impl Config {
         set(&mut self.listen, &cli.listen);
         set(&mut self.public_url, &cli.public_url);
         set(&mut self.state_dir, &cli.state_dir);
-        set(&mut self.master_key_file, &cli.master_key_file);
-        set(&mut self.bundled_daemons_dir, &cli.bundled_daemons_dir);
         set(&mut self.agentd_socket, &cli.agentd_socket);
         if cli.auth_mode.is_some() {
             self.auth.mode = cli.auth_mode;

@@ -10,9 +10,7 @@ use axum::Router;
 use axum::http::HeaderValue;
 use axum::middleware::from_fn_with_state;
 use axum::routing::{any, get, post};
-use controlroom_controller::{
-    AuthPolicy, Controller, ControllerConfig, MasterKey, PushConfig, Tuning,
-};
+use controlroom_controller::{AuthPolicy, Controller, ControllerConfig, PushConfig, Tuning};
 use controlroom_protocol::ui::AuthMode;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -27,7 +25,7 @@ use crate::hardening;
 use crate::origin::OriginPolicy;
 use crate::secrets::{ensure_private_dir, read_text_secret};
 use crate::static_files::{self, Assets};
-use crate::{terminal, ws};
+use crate::ws;
 
 /// The server's version, reported in `hello` and to daemons.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -96,7 +94,7 @@ impl Server {
         &self.controller
     }
 
-    /// Stops accepting connections, closes every WebSocket (code 1001) and machine
+    /// Stops accepting connections, closes every WebSocket (code 1001) and the agent daemon
     /// connection, and waits for in-flight requests.
     pub async fn shutdown(self) -> anyhow::Result<()> {
         let _ = self.shutdown.send(());
@@ -139,10 +137,7 @@ async fn bind(listen: &Listen) -> anyhow::Result<Listener> {
 }
 
 /// Loads the secrets, starts the controller, binds the listener and starts serving.
-/// Refuses to start without a usable master key.
 pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<Server> {
-    let master_key = MasterKey::load_file(&settings.master_key_file)
-        .map_err(|e| anyhow::anyhow!("refusing to start: {e}"))?;
     ensure_private_dir(&settings.state_dir).with_context(|| {
         format!(
             "creating the state directory {}",
@@ -209,18 +204,11 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
         None => None,
     };
 
-    let host = url::Url::parse(&origin.public_origin)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_owned))
-        .unwrap_or_else(|| "localhost".into());
     let controller = Controller::start(ControllerConfig {
         store_path: settings.state_dir.join(STORE_FILE),
-        master_key,
-        bundled_daemons_dir: settings.bundled_daemons_dir.clone(),
         server_version: VERSION.to_owned(),
         auth: policy,
         push,
-        key_comment: controlroom_client_core::keys::default_comment(&host),
         agentd_socket: Some(settings.agentd_socket.clone()),
         tuning: Tuning {
             auth_session_ttl: settings.session_ttl,
@@ -287,10 +275,6 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/auth/callback", get(oidc::callback))
         .route("/auth/dev-token", get(dev_token::exchange))
         .route("/api/ws", get(ws::upgrade))
-        .route(
-            "/api/stream/terminal/{session}/{shell}",
-            get(terminal::upgrade),
-        )
         // Reserved (spec §19, §23): file transfer, served with `nosniff` and
         // `Content-Security-Policy: sandbox` from a separate content origin, and other byte
         // streams.

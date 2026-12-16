@@ -2,7 +2,6 @@
 //! validated into [`Settings`].
 //!
 //! The startup refusals live here, so they are testable without binding sockets:
-//! - no master key → refuse (it is never generated next to the database);
 //! - dev-token mode anywhere but a loopback TCP address, or with a non-loopback public URL →
 //!   refuse (so a non-loopback listener always needs OIDC);
 //! - OIDC without an https bare-origin `public_url`, issuer, client, secret or allow-list →
@@ -11,8 +10,8 @@
 //! Secrets come only from files. Relative secret paths name systemd credentials
 //! (`$CREDENTIALS_DIRECTORY/<name>`, from `LoadCredential=`).
 //!
-//! A deployment under systemd (`StateDirectory=`, `LoadCredential=master-key:…`,
-//! `oidc-client-secret:…`, `vapid-key:…`):
+//! A deployment under systemd (`StateDirectory=`, `LoadCredential=oidc-client-secret:…`,
+//! `vapid-key:…`):
 //!
 //! ```toml
 //! listen = "127.0.0.1:8080"            # or "unix:/run/controlroom/web.sock"
@@ -28,8 +27,8 @@
 //! vapid_key_file = "vapid-key"
 //! ```
 //!
-//! Development: `controlroom-web --state-dir /var/tmp/cr --master-key-file /var/tmp/cr-key
-//! --auth-mode dev-token` prints the sign-in URL.
+//! Development: `controlroom-web --state-dir /var/tmp/cr --auth-mode dev-token` prints the
+//! sign-in URL.
 
 mod file;
 mod listen;
@@ -49,12 +48,6 @@ pub const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 pub const DEFAULT_SESSION_TTL_DAYS: u32 = 30;
 /// The agent daemon's socket when none is configured (protocol §5).
 pub const DEFAULT_AGENTD_SOCKET: &str = "/run/controlroom-agent/agentd.sock";
-/// The master key's credential name when no file is configured.
-pub const MASTER_KEY_CREDENTIAL: &str = "master-key";
-
-/// The bundled daemons of this build: the `controlroom-web` Nix package sets
-/// `CONTROLROOM_BUNDLED_DAEMONS_DIR` at compile time to its own `share/controlroom/daemons`.
-pub const BUNDLED_DAEMONS_DIR: Option<&str> = option_env!("CONTROLROOM_BUNDLED_DAEMONS_DIR");
 
 /// The process environment that configuration depends on (systemd conventions).
 #[derive(Debug, Clone, Default)]
@@ -107,10 +100,6 @@ pub struct Settings {
     pub public_url: Option<Url>,
     /// The state directory.
     pub state_dir: PathBuf,
-    /// The master key file.
-    pub master_key_file: PathBuf,
-    /// The bundled daemons; `None`: machines can only use an installed daemon.
-    pub bundled_daemons_dir: Option<PathBuf>,
     /// The agent daemon's socket.
     pub agentd_socket: PathBuf,
     /// How long a login lasts without use.
@@ -168,14 +157,6 @@ pub struct PushSettings {
 /// Why the configuration is refused.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    /// No master key.
-    #[error(
-        "refusing to start: the master key is required. It encrypts the SSH keys in the \
-         database and is never generated next to it. Pass it with systemd \
-         LoadCredential={MASTER_KEY_CREDENTIAL}:<path>, master_key_file, --master-key-file or \
-         CONTROLROOM_WEB_MASTER_KEY_FILE"
-    )]
-    MissingMasterKey,
     /// Dev-token mode outside loopback.
     #[error(
         "refusing to start: {what} is not loopback and the auth mode is not oidc. dev-token \
@@ -222,14 +203,6 @@ impl Config {
 
     /// Validates and resolves the configuration.
     pub fn resolve(self, env: &Env) -> Result<Settings, ConfigError> {
-        let master_key_file = match &self.master_key_file {
-            Some(path) => env.secret_path(path)?,
-            None => env
-                .credentials_directory
-                .as_ref()
-                .map(|dir| dir.join(MASTER_KEY_CREDENTIAL))
-                .ok_or(ConfigError::MissingMasterKey)?,
-        };
         let listen = Listen::parse(self.listen.as_deref().unwrap_or(DEFAULT_LISTEN))?;
         let public_url = self
             .public_url
@@ -296,10 +269,6 @@ impl Config {
             listen,
             public_url,
             state_dir,
-            master_key_file,
-            bundled_daemons_dir: self
-                .bundled_daemons_dir
-                .or_else(|| BUNDLED_DAEMONS_DIR.map(PathBuf::from)),
             agentd_socket: self
                 .agentd_socket
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_AGENTD_SOCKET)),
@@ -394,7 +363,6 @@ mod tests {
         listen = "127.0.0.1:8080"
         public_url = "https://controlroom.example.com"
         state_dir = "/var/lib/controlroom"
-        master_key_file = "/run/keys/master-key"
         [auth.oidc]
         issuer = "https://id.example.com"
         client_id = "controlroom"
@@ -402,7 +370,7 @@ mod tests {
         allowed_subjects = ["alice"]
     "#;
 
-    const DEV: &str = "state_dir = \"/tmp/cr\"\nmaster_key_file = \"/tmp/mk\"\n";
+    const DEV: &str = "state_dir = \"/tmp/cr\"\n";
 
     #[test]
     fn oidc_resolves() {
@@ -424,13 +392,6 @@ mod tests {
             oidc.scopes,
             ["profile", "email", "groups", "offline_access"]
         );
-    }
-
-    #[test]
-    fn the_master_key_is_required() {
-        let err = resolve("state_dir = \"/tmp/cr\"").unwrap_err();
-        assert!(matches!(err, ConfigError::MissingMasterKey), "{err}");
-        assert!(err.to_string().contains("master key is required"));
     }
 
     #[test]
@@ -486,17 +447,13 @@ mod tests {
             .unwrap()
             .resolve(&env)
             .unwrap();
-        assert_eq!(
-            s.master_key_file,
-            Path::new("/run/credentials/controlroom.service/master-key")
-        );
         assert_eq!(s.state_dir, Path::new("/var/lib/controlroom"));
         assert_eq!(
             s.push.unwrap().vapid_key_file,
             Path::new("/run/credentials/controlroom.service/vapid")
         );
         // Without a credentials directory, a relative secret path is refused.
-        let err = resolve("state_dir = \"/tmp\"\nmaster_key_file = \"master-key\"").unwrap_err();
+        let err = resolve("state_dir = \"/tmp\"\n[push]\nvapid_key_file = \"vapid\"").unwrap_err();
         assert!(err.to_string().contains("CREDENTIALS_DIRECTORY"), "{err}");
     }
 

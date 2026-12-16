@@ -1,33 +1,8 @@
-//! Startup: refusals, the unix socket listener, and the binary's `--version`.
+//! Startup: the unix socket listener and the binary's `--version`.
 
-use controlroom_web::{Config, Env, StartOptions, start};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::common::*;
-
-#[tokio::test]
-async fn a_missing_or_bad_master_key_is_refused() {
-    let dir = state_dir();
-    for (name, contents) in [("missing", None), ("short", Some(&b"tiny"[..]))] {
-        let path = dir.path().join(name);
-        if let Some(contents) = contents {
-            std::fs::write(&path, contents).unwrap();
-        }
-        let toml = format!(
-            "listen = \"127.0.0.1:0\"\nstate_dir = {:?}\nmaster_key_file = {path:?}\n",
-            dir.path().join("state")
-        );
-        let settings = Config::from_toml(&toml)
-            .unwrap()
-            .resolve(&Env::default())
-            .unwrap();
-        let err = start(settings, StartOptions::default())
-            .await
-            .err()
-            .expect("refused");
-        assert!(err.to_string().contains("refusing to start"), "{err}");
-    }
-}
 
 #[tokio::test]
 async fn serves_on_a_unix_socket_with_oidc() {
@@ -38,12 +13,11 @@ async fn serves_on_a_unix_socket_with_oidc() {
     // The identity provider is only contacted at sign-in.
     let toml = format!(
         "listen = \"unix:{}\"\npublic_url = \"{PUBLIC_ORIGIN}\"\nstate_dir = {:?}\n\
-         master_key_file = {:?}\n[auth.oidc]\nissuer = \"https://id.example.com\"\n\
+         [auth.oidc]\nissuer = \"https://id.example.com\"\n\
          client_id = \"controlroom\"\nclient_secret_file = {secret:?}\n\
          allowed_subjects = [\"alice\"]\n",
         socket.display(),
         dir.path().join("state"),
-        dir.path().join("master-key"),
     );
     let server = start_toml(&toml).await;
     assert_eq!(server.local_addr(), None);

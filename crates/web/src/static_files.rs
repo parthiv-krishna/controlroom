@@ -5,7 +5,7 @@
 //! Source maps are never embedded.
 //!
 //! - `/` and the files of the build are served; the app uses relative asset paths and hash
-//!   routes (`#/s/<machine>/<session>`), so it lives at the root.
+//!   routes (`#/s/<session>`), so it lives at the root.
 //! - SPA fallback: an unknown single-segment path without an extension gets `index.html`
 //!   (deeper paths would break the relative asset URLs, so they are 404s, as are unknown files
 //!   and anything under `api/` and `auth/`).
@@ -133,7 +133,7 @@ pub(crate) async fn serve(
     file_response("index.html", index, head)
 }
 
-/// `/api/files/…` and `/api/stream/…` (but terminals), reserved for file transfer and other
+/// `/api/files/…` and `/api/stream/…`, reserved for file transfer and other
 /// byte streams.
 pub(crate) async fn reserved() -> Response {
     (StatusCode::NOT_IMPLEMENTED, "reserved\n").into_response()

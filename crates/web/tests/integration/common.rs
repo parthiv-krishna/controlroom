@@ -74,19 +74,16 @@ pub fn client() -> reqwest::Client {
         .unwrap()
 }
 
-/// A fresh state directory with a master key.
+/// A fresh state directory.
 pub fn state_dir() -> Arc<tempfile::TempDir> {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("master-key"), [42u8; 32]).unwrap();
-    Arc::new(dir)
+    Arc::new(tempfile::tempdir().unwrap())
 }
 
 /// The TOML lines every test server shares.
 pub fn base_toml(dir: &tempfile::TempDir) -> String {
     format!(
-        "listen = \"127.0.0.1:0\"\nstate_dir = {:?}\nmaster_key_file = {:?}\n",
+        "listen = \"127.0.0.1:0\"\nstate_dir = {:?}\n",
         dir.path().join("state"),
-        dir.path().join("master-key"),
     )
 }
 
@@ -277,14 +274,6 @@ impl Ws {
         )
         .await;
         hello
-    }
-
-    /// The next message from the server (none in time is a failure).
-    pub async fn next(&mut self) -> Option<Message> {
-        tokio::time::timeout(TIMEOUT, self.stream.next())
-            .await
-            .expect("a message in time")
-            .map(Result::unwrap)
     }
 
     /// Waits for the server's close frame; returns its code.

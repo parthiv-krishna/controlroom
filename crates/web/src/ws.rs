@@ -6,7 +6,7 @@
 //! - Browser frames go to [`controlroom_controller::UiSender::send`], which waits while the
 //!   connection is at its concurrency cap; the socket isn't read meanwhile, so backpressure
 //!   reaches the browser through TCP. Outbound frames are written by a separate task.
-//! - Binary frames are refused (reserved for terminal streams); messages are capped at
+//! - Binary frames are refused (reserved for byte streams); messages are capped at
 //!   [`MAX_MESSAGE_BYTES`].
 //! - Close codes: [`CLOSE_UNAUTHENTICATED`] (logout, device or login revoked, allow-list
 //!   change: check `auth/session`), 1013 when the tab fell behind (reconnect and catch up),
@@ -54,7 +54,7 @@ impl IntoResponse for Refused {
     }
 }
 
-/// Admits a WebSocket upgrade (this one and the terminal streams'): an allowed `Origin`, then
+/// Admits a WebSocket upgrade: an allowed `Origin`, then
 /// a live login session.
 pub(crate) fn admit(state: &AppState, headers: &HeaderMap) -> Result<Authenticated, Refused> {
     // Browsers always send Origin on WebSocket upgrades; anything else is refused.
