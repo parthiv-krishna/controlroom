@@ -263,11 +263,11 @@ def sessions() -> None:
     work = guest_ok("cd ~/work/build-* && pwd").strip()
     assert work.startswith("/home/agent/work/build-"), work
     # pi runs as `agent` with no capabilities; the daemon as `controlroom` with only what
-    # starting pi needs.
+    # starting pi and stopping it need.
     caps = guest_ok("for p in $(pgrep -u agent -f 'pi.*--mode rpc'); do grep -E '^Cap(Eff|Prm|Amb)' /proc/$p/status; done")
     assert caps.strip() and all(line.split()[1] == "0000000000000000" for line in caps.splitlines()), caps
     daemon = guest_ok("grep -E '^CapAmb' /proc/$(pgrep -u controlroom -f 'controlroom-agentd serve')/status")
-    assert daemon.split()[1] == "00000000000000c0", daemon
+    assert daemon.split()[1] == "00000000000000e0", daemon
     before = connections()
     guest_ok("sudo systemctl restart controlroom-agentd")
     wait_connected(ALPHA, before)
@@ -289,6 +289,46 @@ def sessions() -> None:
     )
     tools = {t["function"]["name"] for t in first.get("tools", [])}
     assert {"bash", "read", "edit", "write", "ask_user", "todo", "notify_user"} <= tools, tools
+    # Restarting the session's agent ends its old pi in the VM: its supervisor (the daemon's user)
+    # may signal what it started as `agent`.
+    known = json.loads(guest_ok("sudo -u controlroom controlroom-agentd ctl call sessions.subscribe '{}'"))
+    build = next(s for s in known["snapshot"]["sessions"] if s["name"] == "build")
+    supervisor = f"/var/lib/controlroom/sessions/{build['id']}/supervisor.json"
+    old = json.loads(guest_ok(f"sudo cat {supervisor}"))["child_pid"]
+    restart = json.dumps({"op_id": "e2e-restart", "id": build["id"]})
+    guest_ok(f"sudo -u controlroom controlroom-agentd ctl call session.restart {shlex.quote(restart)}")
+    server.wait_until_succeeds(in_guest(f"! ps -p {old}"), timeout=timedelta(minutes=1))
+    server.wait_until_succeeds(in_guest(f"sudo test -e {supervisor}"), timeout=timedelta(minutes=1))
+
+
+def terminals() -> None:
+    """A terminal into agent-alpha's VM from the browser: a login shell as `agent` without
+    capabilities in the session's directory under its own supervisor, nothing of it in
+    agent-beta's VM; closed from its tab while it runs `sleep 1000`, it ends, the command too."""
+    spec = Spec("terminals")
+    opened = spec.step("terminal")
+    terminal = f"/var/lib/controlroom/terminals/{opened['id']}"
+    info = json.loads(guest_ok(f"sudo cat {terminal}/supervisor.json"))
+    shell = guest_ok(f"ps -o user=,args= -p {info['child_pid']}").split()
+    assert shell[0] == "agent" and shell[-1] == "-l", shell
+    caps = guest_ok(f"grep -E '^Cap(Eff|Prm|Amb)' /proc/{info['child_pid']}/status")
+    assert all(line.split()[1] == "0000000000000000" for line in caps.splitlines()), caps
+    cwd = guest_ok(f"sudo readlink /proc/{info['child_pid']}/cwd").strip()
+    assert cwd == opened["dir"], (cwd, opened)
+    rc, _ = guest(f"sudo test -e {terminal}", BETA)
+    assert rc != 0, "agent-beta has agent-alpha's terminal"
+    spec.release("terminal")
+    spec.step("terminal-sleeping")
+    server.wait_until_succeeds(in_guest("pgrep -u agent -f '^sleep 1000$'"))
+    sleeping = guest_ok("pgrep -u agent -f '^sleep 1000$'").split()
+    spec.release("terminal-sleeping")
+    closed = spec.step("terminal-closed")
+    guest_ok(f"sudo test ! -e {terminal}")
+    for pid in [str(info["child_pid"]), *sleeping]:
+        server.wait_until_succeeds(in_guest(f"! ps -p {pid}"), timeout=timedelta(seconds=30))
+    server.succeed(f"journalctl -u controlroom | grep 'terminal closed' | grep -q {closed['id']}")
+    spec.release("terminal-closed")
+    spec.finish()
 
 
 def push_subscribe() -> None:
@@ -445,6 +485,7 @@ try:
     boot()
     models()
     sessions()
+    terminals()
     push_subscribe()
     notices()
     schedules()

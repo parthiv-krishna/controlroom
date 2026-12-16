@@ -297,7 +297,9 @@ in
     };
 
     # The agent daemon (spec §6, §11.1). It runs as `controlroom` with ambient CAP_SETUID and
-    # CAP_SETGID, only to start pi as `agent` through setpriv, which drops every capability.
+    # CAP_SETGID, only to start pi and the user's terminals as `agent` through setpriv, which
+    # drops every capability, and CAP_KILL, which its supervisors inherit to stop what they
+    # started as `agent` (a session's pi, a terminal's shell).
     # No NoNewPrivileges (nor the options implying it): pi keeps the agent's sudo. Detached
     # supervisors outlive restarts (KillMode=process): the next daemon reconnects to them.
     systemd.services.controlroom-agentd = {
@@ -329,6 +331,7 @@ in
         User = "controlroom";
         Group = "controlroom";
         AmbientCapabilities = [
+          "CAP_KILL"
           "CAP_SETUID"
           "CAP_SETGID"
         ];
