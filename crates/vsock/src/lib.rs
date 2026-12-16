@@ -8,10 +8,13 @@
 //!   (the guest agent daemon listens on [`AGENTD_PORT`]);
 //! - guest → host: a guest connection to [`HOST_CID`], port `P`, reaches whatever listens on the
 //!   Unix socket `<socket>_P`: the agent's egress proxy on [`EGRESS_PORT`], which the guest
-//!   reaches through the [`bridge`] (`controlroom-vmbridge`).
+//!   reaches through the [`bridge`] (`controlroom-vmbridge`);
+//! - the guest's service notifications on [`notify::NOTIFY_PORT`] (microvm.nix's), of which the
+//!   [`notify`] filter (`controlroom-vmnotify`) passes on only `READY=1`.
 
 pub mod bridge;
 pub mod hybrid;
+pub mod notify;
 
 /// The guest agent daemon's port.
 pub const AGENTD_PORT: u32 = 1024;
