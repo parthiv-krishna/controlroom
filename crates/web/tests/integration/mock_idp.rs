@@ -51,7 +51,7 @@ struct Groups {
 
 impl AdditionalClaims for Groups {}
 
-struct CodeGrant {
+struct IssuedCode {
     nonce: String,
     challenge: String,
     redirect_uri: String,
@@ -64,7 +64,7 @@ struct Idp {
     client_secret: String,
     key: CoreRsaPrivateSigningKey,
     user: Mutex<MockUser>,
-    code_grants: Mutex<HashMap<String, CodeGrant>>,
+    issued_codes: Mutex<HashMap<String, IssuedCode>>,
     access_tokens: Mutex<HashMap<String, MockUser>>,
     counter: AtomicU64,
 }
@@ -101,7 +101,7 @@ impl MockIdp {
             key: CoreRsaPrivateSigningKey::from_pem(RSA_PEM, Some(JsonWebKeyId::new("k1".into())))
                 .unwrap(),
             user: Mutex::new(user),
-            code_grants: Mutex::default(),
+            issued_codes: Mutex::default(),
             access_tokens: Mutex::default(),
             counter: AtomicU64::new(1),
         });
@@ -175,9 +175,9 @@ async fn authorize(
         );
     }
     let code = s.unique("code");
-    s.code_grants.lock().unwrap().insert(
+    s.issued_codes.lock().unwrap().insert(
         code.clone(),
-        CodeGrant {
+        IssuedCode {
             nonce: get("nonce"),
             challenge: get("code_challenge"),
             redirect_uri: get("redirect_uri"),
@@ -214,36 +214,36 @@ async fn token(
     if get("grant_type") != "authorization_code" {
         return bad("unsupported_grant_type", "authorization_code only");
     }
-    let Some(code_grant) = s.code_grants.lock().unwrap().remove(&get("code")) else {
+    let Some(issued) = s.issued_codes.lock().unwrap().remove(&get("code")) else {
         return bad("invalid_grant", "unknown or used code");
     };
-    if get("redirect_uri") != code_grant.redirect_uri {
+    if get("redirect_uri") != issued.redirect_uri {
         return bad("invalid_grant", "redirect_uri mismatch");
     }
     let challenge = BASE64URL_NOPAD.encode(&sha2::Sha256::digest(get("code_verifier").as_bytes()));
-    if challenge != code_grant.challenge {
+    if challenge != issued.challenge {
         return bad("invalid_grant", "PKCE verification failed");
     }
     let access_token = AccessToken::new(s.unique("access"));
     s.access_tokens
         .lock()
         .unwrap()
-        .insert(access_token.secret().clone(), code_grant.user.clone());
+        .insert(access_token.secret().clone(), issued.user.clone());
     let now = chrono::Utc::now();
     let claims = IdTokenClaims::<Groups, CoreGenderClaim>::new(
         IssuerUrl::new(s.issuer.clone()).unwrap(),
         vec![Audience::new(s.client_id.clone())],
         now + chrono::Duration::seconds(300),
         now,
-        StandardClaims::new(SubjectIdentifier::new(code_grant.user.subject.clone())),
+        StandardClaims::new(SubjectIdentifier::new(issued.user.subject.clone())),
         Groups {
-            groups: code_grant
+            groups: issued
                 .user
                 .groups_in_id_token
-                .then(|| code_grant.user.groups.clone()),
+                .then(|| issued.user.groups.clone()),
         },
     )
-    .set_nonce(Some(Nonce::new(code_grant.nonce)));
+    .set_nonce(Some(Nonce::new(issued.nonce)));
     let id_token = IdToken::<
         Groups,
         CoreGenderClaim,

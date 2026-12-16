@@ -54,13 +54,13 @@ const server = http.createServer((req, res) => {
       return;
     }
     const form = new URLSearchParams(body);
-    const grantType = form.get("grant_type");
+    const flow = form.get("grant_type");
     const subject = form.get("refresh_token") ?? form.get("code") ?? form.get("device_code");
-    appendFileSync(log, `${grantType} ${subject}\n`);
-    if (grantType === "refresh_token") {
+    appendFileSync(log, `${flow} ${subject}\n`);
+    if (flow === "refresh_token") {
       if (subject === "rt-revoked") error(res, 400, "invalid_grant", "the refresh token was revoked");
       else tokens(res);
-    } else if (grantType === "authorization_code") {
+    } else if (flow === "authorization_code") {
       if (subject === "good") tokens(res);
       else error(res, 400, "invalid_grant", "the code is not valid");
     } else if (polled.has(subject)) {

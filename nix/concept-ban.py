@@ -3,9 +3,10 @@
 #   python3 concept-ban.py <tree> <rules.toml>
 #
 # The rules file (nix/concept-ban.toml) holds the banned patterns and the allowlist. Every
-# tracked text file is scanned except the files the rules exclude (README.md, LICENSE and the
-# rules file itself). A match is allowed when an allowlist entry's `path` glob matches the file
-# and its `match` regex matches a span of the same line that covers the match.
+# tracked text file is scanned except the files the rules exclude (README.md, LICENSE, the
+# rules file and the self-test samples). A match is allowed when an allowlist entry's `path`
+# glob matches the file and its `match` regex matches a span of the same line that covers the
+# match.
 import fnmatch
 import os
 import re

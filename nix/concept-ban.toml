@@ -2,22 +2,25 @@
 #
 # Banned: the removed architecture (execution hosts and their daemon, the sandbox and its
 # grants, sessions spanning hosts, tenants and groupings of the old design) and use-case terms.
-# Matching is case-insensitive on whole words and identifier components (snake_case, kebab-case
-# and CamelCase); `grant` is banned as a word, so a contact grant (`contact grant`,
-# `contact_grant`, `ContactGrant`) passes.
+# Matching is on whole words and identifier components: case-insensitive for words, snake_case
+# and kebab-case, case-sensitive for CamelCase and lowerCamelCase. `grant` is banned as a
+# component except in a contact grant (`contact grant`, `contact_grant`, `ContactGrant`).
 banned = [
   '(?i)(?<![a-z0-9])(machine|workspace|profile|project|controlroomd|nono|landlock|sandbox[_-]level|host[_-]call|hostops|outage|ssh|homelab|loki|prometheus|grafana|logql)s?(?![a-z0-9])',
   '(?<![A-Z])(Machine|Workspace|Profile|Project|Controlroomd|Nono|Landlock|SandboxLevel|HostCall|HostOps|Hostops|Outage|Ssh|Homelab|Loki|Prometheus|Grafana|Logql)s?(?![a-z])',
-  '(?i)(?<![a-z0-9_])(?<!contact )(?<!contact-)grants?(?![a-z0-9_])',
+  '(?<![A-Za-z0-9])(?:(machine|workspace|profile|project|controlroomd|nono|landlock|hostops|outage|ssh|homelab|loki|prometheus|grafana|logql)s?(?=[A-Z])|(sandboxLevel|hostCall|hostOps)s?(?![a-z]))',
+  '(?i)(?<![a-z0-9])(?<!contact[_ -])grants?(?![a-z0-9])',
+  '(?<![A-Z])(?<![Cc]ontact)Grants?(?![a-z])',
+  '(?<![A-Za-z0-9])grants?(?=[A-Z])',
 ]
 
 # Not scanned.
-exclude = ["README.md", "LICENSE", "nix/concept-ban.toml"]
+exclude = ["README.md", "LICENSE", "nix/concept-ban.toml", "nix/concept-ban-samples.txt"]
 
 # Each entry: a path glob, a regex whose match on the same line covers the term, and why.
 [[allow]]
 path = "*Cargo.toml"
-match = '^\[workspace[^\]]*\]$|^[a-z0-9_.-]+\.workspace = true$|workspace = true|^members = |^\[profile\.[a-z]+\]$'
+match = '^\[workspace[^\]]*\]$|workspace = true|^\[profile\.[a-z]+\]$'
 reason = "Cargo's own workspace and build profiles"
 
 [[allow]]
@@ -84,3 +87,8 @@ reason = "the standard OIDC `profile` scope"
 path = "AGENTS.md"
 match = 'no `homelab`, `loki`, `prometheus`, `grafana`, `logql` and the$'
 reason = "the rule that lists the banned use-case terms"
+
+[[allow]]
+path = "*"
+match = '(?<![a-z0-9_])(grant_types?|invalid_grant|unsupported_grant_type)(?![a-z0-9_])'
+reason = "OAuth's standard parameter and error names"

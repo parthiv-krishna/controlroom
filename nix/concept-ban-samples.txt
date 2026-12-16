@@ -1,0 +1,16 @@
+# The concept-ban self-test (nix/concept-ban.nix): each line below, alone in a file, must fail
+# the gate. One sample per pattern form: word, snake_case, CamelCase, lowerCamelCase.
+machine
+sandbox_level
+Workspaces
+machineId
+profileOptions
+sshKey
+sandboxLevel
+hostCall
+grant
+grant_id
+revoked_grants
+SandboxGrant
+GrantKind
+grantType
