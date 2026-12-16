@@ -1,10 +1,11 @@
 // What a session needs from the user, for its single attention line above the transcript: its
-// agent when the session waits on it (stopped or failed with something queued or a request open),
-// open requests (they act in the timeline), open agent notices, the session problem (a credential
-// its model requests can't get; a failed run whose model provider couldn't be reached), and the
-// session's own state when it needs a hand (failed, interrupted, asleep, archived). The most urgent
-// comes first; the line shows it and counts the rest. A paused auto-continue isn't on the line:
-// its switch in the panel bar shows it (model/autocontinue).
+// agent when the session waits on it (stopped or failed while the session has something queued, a
+// request open, or a state that needs a hand: see `blockedOn`), open requests (they act in the
+// timeline), open agent notices, the session problem (a credential its model requests can't get; a
+// failed run whose model provider couldn't be reached), and the session's own state when it needs
+// a hand (failed, interrupted, asleep, archived). The most urgent comes first; the line shows it
+// and counts the rest. A paused auto-continue isn't on the line: its switch in the panel bar shows
+// it (model/autocontinue).
 import type { Agent, CredentialProblem, SessionSummary, OpenNotice, Request } from '../protocol';
 import { blockedOn } from './agents';
 

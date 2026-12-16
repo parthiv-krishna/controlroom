@@ -10,7 +10,7 @@
 </script>
 
 {#each agents as a (a.name)}
-  <button class="row" data-agent={a.name} aria-label="Open the page of {a.name}" onclick={() => app.openAgent(a.name)}>
+  <button class="row" data-agent={a.name} aria-label="Open the page of {a.name} ({STATE_LABELS[a.state]}{a.config_changed ? ', Update waiting' : ''})" onclick={() => app.openAgent(a.name)}>
     <AgentDot agent={a} /><b>{a.name}</b>
     <span class="state" title={agentDetail(a)}>{STATE_LABELS[a.state]}</span>
     {#if a.config_changed}<span class="small muted">Update waiting</span>{/if}

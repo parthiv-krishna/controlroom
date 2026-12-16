@@ -1,9 +1,13 @@
 // Presentation of server-owned state: one icon language for sessions (spec §13). Nothing here
 // computes session state or attention; it only maps the summary's fields to icons and labels.
-import type { Attention, SessionSummary, SessionState } from '../protocol';
+import type { Agent, Attention, SessionSummary, SessionState } from '../protocol';
+import { agentDetail, agentDown, isCached } from './agents';
 
-/** A session's icon (`notice`: an open agent warning or error). */
-export type StatusKind = 'working' | 'attention' | 'asking' | 'notice' | 'complete' | 'done' | 'stopped' | 'idle' | 'archived';
+/**
+ * A session's icon (`notice`: an open agent warning or error; `paused`: busy when its agent went
+ * down).
+ */
+export type StatusKind = 'working' | 'attention' | 'asking' | 'notice' | 'complete' | 'done' | 'stopped' | 'idle' | 'archived' | 'paused';
 
 /** The session's attention as the UI counts it: none while closed. */
 export function attentionOf(s: { state: SessionState; attention: Attention | null }): Exclude<Attention, 'unknown'> | null {
@@ -54,6 +58,26 @@ export function statusLabel(s: SessionSummary): string {
     case 'done': return 'Complete';
     default: return s.state === 'dormant' ? 'Asleep' : 'Idle';
   }
+}
+
+/** A session's status as shown: its icon, label and tooltip; `still` stops the working orb. */
+export interface ShownStatus {
+  kind: StatusKind;
+  label: string;
+  title: string;
+  still: boolean;
+}
+
+/**
+ * A session's status as shown, given its agent. A cached session (its agent doesn't run) shows
+ * nothing moving: busy while its agent is down, it is "Paused"; busy while its agent is out of
+ * reach (starting, or unknown), it keeps its last state, still. Either way the tooltip says why.
+ */
+export function displayStatus(s: SessionSummary, agent: Agent | undefined): ShownStatus {
+  const label = statusLabel(s);
+  if (!agent || !isCached(agent) || !busy(s)) return { kind: statusKind(s), label, title: label, still: false };
+  if (agentDown(agent)) return { kind: 'paused', label: 'Paused', title: agentDetail(agent), still: true };
+  return { kind: statusKind(s), label, title: agentDetail(agent), still: true };
 }
 
 // ------------------------------------------------------------------------------------------- time

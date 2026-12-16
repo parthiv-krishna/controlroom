@@ -5,9 +5,9 @@
   // parent and task chips, and the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
-  import { agentDetail, namesAgents } from '../model/agents';
+  import { agentDetail, agentDown, isCached, namesAgents } from '../model/agents';
   import { displayName } from '../model/filters';
-  import { statusKind, statusLabel } from '../model/status';
+  import { displayStatus } from '../model/status';
   import { columnLabel, tasksFor } from '../model/tasks';
   import type { SessionDetail, UiSessionSummary } from '../protocol';
   import EditableTitle from '../ui/EditableTitle.svelte';
@@ -19,7 +19,11 @@
 
   let { s, detail }: { s: UiSessionSummary; detail: SessionDetail | null } = $props();
   const app = useApp();
-  const agent = $derived(namesAgents(app.client.feed.agentList) ? app.client.feed.agents.get(s.agent) : undefined);
+  const own = $derived(app.client.feed.agents.get(s.agent));
+  const agent = $derived(namesAgents(app.client.feed.agentList) ? own : undefined);
+  const status = $derived(displayStatus(s, own));
+  /** Why Restart agent waits: the session's agent doesn't run. */
+  const restartWaits = $derived(isCached(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
   const tasks = $derived(tasksFor(app.tasks, s));
   const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);
@@ -32,7 +36,7 @@
     { label: schedules ? `Schedules (${schedules})` : 'Schedules', checked: schedulesShown, run: () => (app.view.panels['schedules:' + key] = !schedulesShown) },
     { label: tasks.length ? 'Tasks…' : 'Link to task…', run: () => (app.view.modal = { kind: 'link-tasks', session: { id: s.id } }) },
     ...(s.state !== 'closed'
-      ? [{ label: 'Restart agent', hint: 'Relaunch with the current credentials, model access and defaults', disabled: !online || s.state === 'starting', run: () => void app.restartAgent(s) }]
+      ? [{ label: 'Restart agent', hint: restartWaits ?? 'Relaunch with the current credentials, model access and defaults', disabled: !online || s.state === 'starting' || !!restartWaits, run: () => void app.restartAgent(s) }]
       : []),
     s.unread
       ? { label: 'Mark read', disabled: !online, run: () => app.markRead(s) }
@@ -47,7 +51,7 @@
 <div class="head" data-pane="header">
   <div class="title">
     <EditableTitle heading value={displayName(s)} editKey={key} onsave={(name) => app.client.call('session.update', { ...onSession(s), name })} />
-    <span class="status" title={statusLabel(s)}><StatusIcon kind={statusKind(s)} /> {statusLabel(s)}</span>
+    <span class="status" title={status.title}><StatusIcon kind={status.kind} still={status.still} /> {status.label}</span>
     <span class="sp"></span>
     <ActionMenu label="Session actions" {actions} />
   </div>

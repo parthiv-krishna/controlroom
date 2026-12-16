@@ -1,9 +1,10 @@
 <script lang="ts">
   // Search, the two-pane Filter menu (State, Task), Group by, active filter chips, and
   // "+ Session" (disabled while no agent is declared). With one agent, a line while it doesn't run
-  // (with Start when it is stopped); two or more show their state in their group headers.
+  // (with Start when it is stopped), except on desktop while the open session's attention line
+  // says it (the session waits on it); two or more show their state in their group headers.
   import { useApp } from '../app/app.svelte';
-  import { agentDetail, agentProblem } from '../model/agents';
+  import { agentDetail, agentProblem, blockedOn } from '../model/agents';
   import { FACETS, STATES, filterCount, type FacetKey } from '../model/filters';
   import { GROUPS } from '../model/grouping';
   import { dismissable } from '../ui/actions';
@@ -15,8 +16,14 @@
   const n = $derived(filterCount(view.filters));
   const groupLabel = $derived(GROUPS.find(([g]) => g === app.prefs.group)?.[1] ?? 'Task');
   const feed = app.client.feed;
-  /** The only agent, while it doesn't run. */
-  const away = $derived(feed.agentList.length === 1 && feed.agentList[0].state !== 'running' ? feed.agentList[0] : null);
+  /** The only agent (with one). */
+  const only = $derived(feed.agentList.length === 1 ? feed.agentList[0] : null);
+  /** The only agent, while it doesn't run and the open session's attention line doesn't say so. */
+  const away = $derived.by(() => {
+    if (!only || only.state === 'running') return null;
+    const shown = app.desk && !view.agentPage && app.current;
+    return shown && blockedOn(shown, only) ? null : only;
+  });
 
   interface Opt {
     value: string;

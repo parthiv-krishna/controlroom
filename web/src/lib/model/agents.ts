@@ -43,7 +43,7 @@ export const agentActions = (agent: Agent): ('start' | 'stop' | 'restart')[] => 
 
 /**
  * The agent New session starts on unless the user picks another: the agent of the group the user
- * is in (the open session's), else the first running one.
+ * is in (the open Agent page's or session's), else the first running one.
  */
 export function defaultAgent(agents: readonly Agent[], inGroup?: string): Agent | undefined {
   return agents.find((a) => a.name === inGroup) ?? agents.find((a) => a.state === 'running') ?? agents[0];
@@ -53,12 +53,21 @@ export function defaultAgent(agents: readonly Agent[], inGroup?: string): Agent 
 export const isCached = (agent: Agent | undefined): boolean => !!agent && agent.state !== 'running';
 
 /**
- * Whether an open session waits on its agent: it has something queued or a request unanswered
- * while its agent is stopped or failed (the only time the attention line names the agent).
+ * Whether `agent` is down: stopped or failed, so its sessions don't run until it is started (a
+ * starting agent's, or one in a state this build doesn't know, may still run out of reach).
+ */
+export const agentDown = (agent: Agent | undefined): boolean => !!agent && (agent.state === 'stopped' || agent.state === 'failed');
+
+/**
+ * Whether an open session waits on its agent: its agent is down while the session has something
+ * queued, a request unanswered, or a state that needs a hand (interrupted, asleep, a failed run
+ * it can resume). The only time the attention line names the agent, so that it leads with Start
+ * rather than an action the agent can't take.
  */
 export function blockedOn(s: SessionSummary, agent: Agent | undefined): boolean {
-  if (!agent || (agent.state !== 'stopped' && agent.state !== 'failed') || s.state === 'closed') return false;
-  return s.queue.len > 0 || s.requests.some((r) => r.state === 'pending');
+  if (!agentDown(agent) || s.state === 'closed') return false;
+  const needsHand = s.state === 'interrupted' || s.state === 'dormant' || (s.state === 'failed' && s.resumable);
+  return needsHand || s.queue.len > 0 || s.requests.some((r) => r.state === 'pending');
 }
 
 /** The models of an agent's catalog: those on the accounts it declares. */

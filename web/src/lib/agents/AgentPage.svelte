@@ -1,8 +1,8 @@
 <script lang="ts">
   // An agent's page (#/a/<agent>), in place of the session (a full screen with ‹ back on phones):
-  // its name and state (a failure's reason, a waiting update), Start or Stop and Restart; what its
-  // Nix file declares (memory and vCPUs, the model accounts it may use, its routes, the hosts it
-  // may reach); while it runs, its session settings and its daemon's checks; and its egress log.
+  // its name, state (a failure's reason, a waiting update), memory and vCPUs, and Start or Stop and
+  // Restart; what else its Nix file declares (the model accounts it may use, its routes, the hosts
+  // it may reach); while it runs, its session settings and its daemon's checks; and its egress log.
   import { useApp } from '../app/app.svelte';
   import { STATE_LABELS, agentActions, agentDetail } from '../model/agents';
   import type { DoctorReport } from '../protocol';
@@ -31,6 +31,8 @@
     {#if agent}
       <span class="state" title={agentDetail(agent)}><AgentDot {agent} />{STATE_LABELS[agent.state]}</span>
       {#if agent.config_changed}<span class="small muted" title="Its configuration changed: it restarts once no session is busy">Update waiting</span>{/if}
+      <span class="small muted" title="Memory" data-memory>{agent.declaration.memory} MiB</span>
+      <span class="small muted" title="Virtual CPUs" data-vcpus>{agent.declaration.vcpus} vCPU{agent.declaration.vcpus === 1 ? '' : 's'}</span>
       <span class="sp"></span>
       {#each agentActions(agent) as a (a)}
         <button class="btn sm" aria-label="{LABELS[a]} {name}" disabled={!online} onclick={() => app.agentAction(name, a)}>{LABELS[a]}</button>
@@ -45,8 +47,6 @@
   {:else}
     {@const d = agent.declaration}
     {#if agent.state === 'failed' && agent.error}<div class="small bad-t" role="status">{agent.error}</div>{/if}
-    <div class="sec-h">Resources</div>
-    <div class="facts"><span data-memory>{d.memory} MiB</span><span data-vcpus>{d.vcpus} vCPU{d.vcpus === 1 ? '' : 's'}</span></div>
     <div class="sec-h">Model accounts</div>
     <div class="facts" data-accounts>
       {#each d.accounts as account (account)}<span class="tag">{account}</span>{:else}<span class="muted small">None</span>{/each}
@@ -60,7 +60,7 @@
       {#each d.egress_allow as host (host)}<span class="tag mono">{host}</span>{:else}<span class="muted small">None</span>{/each}
     </div>
     {#if agent.state === 'running'}
-      <div class="sec-h">Sessions</div>
+      <div class="sec-h">Session settings</div>
       <ServerSessions agent={name} />
       {#if doctor}<div class="sec-h">Checks</div><DoctorView {doctor} />{/if}
     {/if}

@@ -1,15 +1,19 @@
 <script lang="ts">
   // The queue: items in send order (an item being handed over shows "sending" and stays until the
   // agent has it), send now, reorder, edit, remove; auto-send; a paused queue resumes. A send-now
-  // waiting for a safe point says so in the header.
+  // waiting for a safe point says so in the header. While the session's agent doesn't run nothing
+  // is sent: no "sending" and no Send now.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
+  import { isCached } from '../model/agents';
   import { contentText, textContent } from '../model/misc';
   import type { SessionSummary, QueueItem } from '../protocol';
 
   let { s, items }: { s: SessionSummary; items: QueueItem[] } = $props();
   const app = useApp();
   const online = $derived(app.client.online);
+  const feed = app.client.feed;
+  const cached = $derived(isCached(feed.agents.get(feed.sessions.get(s.id)?.agent ?? '')));
 
   async function edit(q: QueueItem) {
     const text = await app.dialogs.ask({ title: 'Edit queued message', value: contentText(q.content), multiline: true, ok: 'Save' });
@@ -21,22 +25,22 @@
 <div class="queue" class:one={items.length === 1} aria-label="Queue">
   <div class="qh">
     <b>Queue</b> <span class="muted">({s.queue.len})</span>
-    {#if s.queue.send_now_pending}<span class="pending"><span class="spin"></span> sending after this step</span>{/if}
+    {#if s.queue.send_now_pending && !cached}<span class="pending"><span class="spin"></span> sending after this step</span>{/if}
     {#if s.queue.paused}<span class="paused">paused</span><button class="btn xs primary" disabled={!online} onclick={() => app.client.call('queue.resume', onSession(s))}>Resume</button>{/if}
     <label class="auto" title="Send next when a turn ends">
       <input type="checkbox" checked={s.queue.auto_send} disabled={!online} onchange={(e) => app.client.call('session.update', { ...onSession(s), auto_send: e.currentTarget.checked })} /> Auto-send
     </label>
   </div>
   {#each items as q, i (q.id)}
-    <div class="item" class:sending={q.sending}>
+    <div class="item" class:sending={q.sending && !cached}>
       <span class="i">{i + 1}</span>
       <span class="text" title={contentText(q.content)}>{contentText(q.content)}</span>
       {#if q.origin.kind === 'schedule'}<span class="chip">schedule: {q.origin.name}</span>{/if}
-      {#if q.sending}
+      {#if q.sending && !cached}
         <span class="chip sendchip" title="Sending"><span class="spin"></span> sending</span>
       {:else}
         <span class="ra">
-        <button class="btn xs" disabled={!online} onclick={() => app.client.call('queue.send_now', { ...onSession(s), queue_id: q.id })}>⚡ Send now</button>
+        {#if !cached}<button class="btn xs" disabled={!online} onclick={() => app.client.call('queue.send_now', { ...onSession(s), queue_id: q.id })}>⚡ Send now</button>{/if}
         <button class="btn xs ghost" title="Move up" aria-label="Move up" disabled={!online || i === 0} onclick={() => reorder(q, i - 1)}>↑</button>
         <button class="btn xs ghost" title="Move down" aria-label="Move down" disabled={!online || i === items.length - 1} onclick={() => reorder(q, i + 1)}>↓</button>
         <button class="btn xs ghost" title="Edit" aria-label="Edit" disabled={!online} onclick={() => edit(q)}>✎</button>

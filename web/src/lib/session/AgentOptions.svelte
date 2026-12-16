@@ -8,7 +8,7 @@
   import { onSession, useApp } from '../app/app.svelte';
   import { modelLabel } from '../model/accounts';
   import { agentModels } from '../model/agents';
-  import type { SessionSummary } from '../protocol';
+  import type { ModelChoice, SessionSummary } from '../protocol';
   import Dropdown, { type Option } from '../ui/Dropdown.svelte';
 
   let { s }: { s: SessionSummary } = $props();
@@ -21,13 +21,17 @@
     if (s.options.some((o) => o.kind === 'model')) app.catalog.ensure();
   });
 
-  /** The model choices: the catalog's on the agent's accounts, and the current model. */
+  const valueOf = (m: ModelChoice) => `${m.provider}/${m.id}`;
+  /** The model choices: the catalog's on the agent's accounts, and the current model (named as the whole catalog names it). */
   function models(current: string): Option[] {
     const choices = agentModels(app.catalog.models, agent).map((m) => {
-      const value = `${m.provider}/${m.id}`;
+      const value = valueOf(m);
       return { value, label: modelLabel(app.accounts.list, value, m.name) };
     });
-    if (!choices.some((c) => c.value === current)) choices.unshift({ value: current, label: modelLabel(app.accounts.list, current, current.slice(current.indexOf('/') + 1)) });
+    if (!choices.some((c) => c.value === current)) {
+      const name = app.catalog.models.find((m) => valueOf(m) === current)?.name ?? current.slice(current.indexOf('/') + 1);
+      choices.unshift({ value: current, label: modelLabel(app.accounts.list, current, name) });
+    }
     return choices;
   }
   const set = (id: string, value: string | boolean) => app.client.call('session.set_option', { ...onSession(s), option_id: id, value });

@@ -1,9 +1,9 @@
 <script lang="ts">
   // New session: its agent (picked when there are two or more; by default the agent of the group
-  // it was started from or of the open session, else the first running one), name, tasks (pre-filled when
-  // started from a task, incl. "+ New task …"), first message, and optionally its working
-  // directory in the agent's VM (by default ~/work/<name>-<id8>, created if missing). Creating
-  // needs the agent to run; a stopped one can be started from here.
+  // it was started from, of the open Agent page or of the open session, else the first running
+  // one), name, tasks (pre-filled when started from a task, incl. "+ New task …"), first message,
+  // and optionally its working directory in the agent's VM (by default ~/work/<name>-<id8>,
+  // created if missing). Creating needs the agent to run; a stopped one can be started from here.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { NewSessionPreset } from '../app/view.svelte';
   import { describeError } from '../api/errors';
@@ -24,7 +24,7 @@
   const named = $derived(namesAgents(feed.agentList));
   let picked = $state<string | null>(null);
   // svelte-ignore state_referenced_locally
-  const inGroup = preset.agent ?? app.current?.agent;
+  const inGroup = preset.agent ?? app.view.agentPage ?? app.current?.agent;
   const agent = $derived((picked ? feed.agents.get(picked) : undefined) ?? defaultAgent(feed.agentList, inGroup));
   const problem = $derived(agentProblem(agent, named));
   // svelte-ignore state_referenced_locally

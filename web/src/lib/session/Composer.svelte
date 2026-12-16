@@ -1,9 +1,10 @@
 <script lang="ts">
   // The composer: Enter sends (queues while the agent is busy), Shift+Enter is a newline, Esc
-  // stops a running turn. Disabled while offline or when archived; the draft is kept until the call
-  // succeeds.
+  // stops a running turn (not while the session's agent doesn't run: its turn can't be reached).
+  // Disabled while offline or when archived; the draft is kept until the call succeeds.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
+  import { isCached } from '../model/agents';
   import { textContent } from '../model/misc';
   import { busy } from '../model/status';
   import type { SessionSummary } from '../protocol';
@@ -12,6 +13,8 @@
   const app = useApp();
   const key = $derived(s.id);
   const isBusy = $derived(busy(s));
+  const feed = app.client.feed;
+  const stoppable = $derived(isBusy && !isCached(feed.agents.get(feed.sessions.get(s.id)?.agent ?? '')));
   const disabled = $derived(!app.client.online || s.state === 'closed');
   const placeholder = $derived(
     s.state === 'closed' ? 'Archived' : !app.client.online ? 'Not connected' : isBusy ? 'Queue a message…' : s.state === 'dormant' && !s.resumable ? 'Start fresh to continue' : 'Message…',
@@ -36,7 +39,7 @@
       void send();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      if (isBusy && !disabled) void stop();
+      if (stoppable && !disabled) void stop();
       else (e.currentTarget as HTMLElement).blur();
     }
   }
@@ -45,7 +48,7 @@
 <div class="composer" data-pane="composer">
   <textarea id="composer-{s.id}" rows={app.desk ? 2 : 1} {placeholder} {disabled} aria-label="Message" bind:value={app.view.drafts[key]} onkeydown={onkey}></textarea>
   <div class="acts">
-    {#if isBusy}<button class="btn danger" title="Stop (Esc)" {disabled} onclick={stop}><span class="kbd">Esc</span> Stop</button>{/if}
+    {#if stoppable}<button class="btn danger" title="Stop (Esc)" {disabled} onclick={stop}><span class="kbd">Esc</span> Stop</button>{/if}
     <button class="btn primary" disabled={disabled || sending || !(app.view.drafts[key] ?? '').trim()} onclick={send}><span class="kbd">↵</span> {isBusy ? 'Queue' : 'Send'}</button>
   </div>
 </div>

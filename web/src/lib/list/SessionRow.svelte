@@ -5,11 +5,12 @@
   // filling up, todo progress, subagent roll-up, fold.
   // Rows drag onto a task (card or group header) to link the session. A session whose agent doesn't
   // run is dimmed: it is the agent's last saved summary (the agent's state shows in its header or
-  // the line under the filters, not on every row).
+  // the line under the filters, not on every row), and nothing on it moves (model/status
+  // `displayStatus`).
   import { useApp } from '../app/app.svelte';
   import { isCached } from '../model/agents';
   import { displayName } from '../model/filters';
-  import { attentionOf, statusKind, statusLabel } from '../model/status';
+  import { attentionOf, displayStatus } from '../model/status';
   import type { SessionSummary } from '../protocol';
   import ContextMeter, { ctxLevel } from '../ui/ContextMeter.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -31,7 +32,9 @@
   const att = $derived(attentionOf(s));
   const ru = $derived(s.rollup);
   const feed = app.client.feed;
-  const cached = $derived(isCached(feed.agents.get(feed.sessions.get(s.id)?.agent ?? '')));
+  const own = $derived(feed.agents.get(feed.sessions.get(s.id)?.agent ?? ''));
+  const cached = $derived(isCached(own));
+  const status = $derived(displayStatus(s, own));
 
   function dragstart(e: DragEvent) {
     e.dataTransfer?.setData('application/x-cr-session', s.id);
@@ -63,7 +66,7 @@
   {onclick}
   {onkeydown}
 >
-  <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={statusKind(s)} title={statusLabel(s)} /></span>
+  <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={status.kind} still={status.still} title={status.label === status.title ? status.label : `${status.label}: ${status.title}`} /></span>
   <div class="main">
     <div class="name">
       <span class="nm">{displayName(s)}</span>{#if cached}<span class="vh">, cached</span>{/if}

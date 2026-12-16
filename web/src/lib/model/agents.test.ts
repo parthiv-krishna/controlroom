@@ -3,6 +3,7 @@ import { RpcError, describeError, stoppedAgent } from '../api/errors';
 import { loadFixture } from '../../test/fixture';
 import type { Agent, ModelChoice, SessionSummary } from '../protocol';
 import { agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, isCached, namesAgents } from './agents';
+import { displayStatus, statusKind, statusLabel } from './status';
 
 const agent = (name: string, state: Agent['state'], accounts: string[] = []): Agent => ({
   name,
@@ -50,6 +51,31 @@ describe('agents', () => {
     expect(blockedOn(queued, agent('agent-alpha', 'running'))).toBe(false);
     expect(blockedOn(queued, agent('agent-alpha', 'starting'))).toBe(false);
     expect(blockedOn({ ...queued, state: 'closed' }, agent('agent-alpha', 'stopped'))).toBe(false);
+  });
+
+  it('a session waits on its down agent also when its state needs a hand', () => {
+    const quiet = loadFixture().snapshot.sessions.find((s) => s.state === 'idle' && !s.requests.length)!;
+    const stopped = agent('agent-alpha', 'stopped');
+    expect(blockedOn({ ...quiet, state: 'interrupted' }, stopped)).toBe(true);
+    expect(blockedOn({ ...quiet, state: 'dormant' }, agent('agent-alpha', 'failed'))).toBe(true);
+    expect(blockedOn({ ...quiet, state: 'failed', resumable: true }, stopped)).toBe(true);
+    expect(blockedOn({ ...quiet, state: 'failed', resumable: false }, stopped)).toBe(false);
+    expect(blockedOn({ ...quiet, state: 'dormant' }, agent('agent-alpha', 'starting'))).toBe(false);
+    expect(blockedOn({ ...quiet, state: 'dormant' }, agent('agent-alpha', 'running'))).toBe(false);
+  });
+
+  it("a cached busy session is paused while its agent is down, and still while it is out of reach", () => {
+    const working = loadFixture().snapshot.sessions.find((s) => s.state === 'working')!;
+    const idle = loadFixture().snapshot.sessions.find((s) => s.state === 'idle')!;
+    expect(displayStatus(working, agent('agent-alpha', 'running'))).toEqual({ kind: 'working', label: 'Working', title: 'Working', still: false });
+    const stopped = agent('agent-alpha', 'stopped');
+    expect(displayStatus(working, stopped)).toEqual({ kind: 'paused', label: 'Paused', title: agentDetail(stopped), still: true });
+    const failed = { ...agent('agent-alpha', 'failed'), error: "its VM's unit failed" };
+    expect(displayStatus({ ...working, state: 'awaiting_permission' }, failed)).toEqual({ kind: 'paused', label: 'Paused', title: "its VM's unit failed", still: true });
+    const starting = agent('agent-alpha', 'starting');
+    expect(displayStatus(working, starting)).toEqual({ kind: 'working', label: 'Working', title: agentDetail(starting), still: true });
+    // Not busy: as it is, whatever the agent.
+    expect(displayStatus(idle, stopped)).toEqual({ kind: statusKind(idle), label: statusLabel(idle), title: statusLabel(idle), still: false });
   });
 
   it("an agent's models are the catalog's on its accounts; an account names its agents", () => {

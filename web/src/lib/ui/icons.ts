@@ -17,6 +17,7 @@ export const ICONS = {
   check: [stroke('M3.2 8.6l3.1 3.1 6.6-7', 2.2)],
   cross: [stroke('M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6', 2.2)],
   clock: [stroke(circle(8, 8, 5.9), 1.6), stroke('M8 4.9V8l2.2 1.5', 1.6)],
+  pause: [stroke('M5.6 3.6v8.8M10.4 3.6v8.8', 2.2)],
   archive: [stroke('M2.8 2.6h10.4a1 1 0 0 1 1 1v1.4a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1V3.6a1 1 0 0 1 1-1z'), stroke('M3 6v6.4a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.4 8.6h3.2')],
   unarchive: [stroke('M3.5 6.5A5 5 0 1 1 3 9.5', 1.6), stroke('M3.2 2.8v3.9h3.9', 1.6)],
   pin: [stroke('M6 2h4l-.6 4 2.6 2.4H4L6.6 6z', 1.4), stroke('M8 8.4V14', 1.4)],

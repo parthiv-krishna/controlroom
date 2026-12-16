@@ -65,7 +65,8 @@ test('new session dialog: a typed directory, and no create while the agent is aw
 });
 
 test('one stopped agent: the line under the filters offers Start', async ({ page }) => {
-  await start(page, S.blog);
+  // A session that doesn't wait on the agent (one that does says it on its attention line instead).
+  await start(page, S.svelte);
   await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'stopped') }]);
   const line = page.locator('[data-agent-link]');
   await expect(line).toHaveText('Agent stopped Start');

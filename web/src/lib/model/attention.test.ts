@@ -45,5 +45,9 @@ describe('attentionItems', () => {
     const quiet: SessionSummary = { ...busy, requests: [], notices: [], credential_problem: null, state: 'idle', queue: { ...busy.queue, len: 0 } };
     expect(keys(on(quiet, 'stopped'))).toEqual([]);
     expect(keys(on({ ...quiet, queue: { ...quiet.queue, len: 2 } }, 'stopped'))).toEqual(['agent']);
+    // A state that needs a hand leads with the agent too: Wake or Resume can't work while it is down.
+    expect(keys(on({ ...quiet, state: 'dormant', resumable: true }, 'stopped'))).toEqual(['agent', 'state']);
+    expect(keys(on({ ...quiet, state: 'interrupted' }, 'failed'))).toEqual(['agent', 'state']);
+    expect(keys(on({ ...quiet, state: 'dormant', resumable: true }, 'starting'))).toEqual(['state']);
   });
 });
