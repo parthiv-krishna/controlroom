@@ -203,7 +203,7 @@ impl Egress {
                 "controlroom egress: no destination host\n",
             );
         };
-        let entry = Entry {
+        let mut entry = Entry {
             ts: 0,
             agent: self.agent.clone(),
             kind: if method == Method::CONNECT {
@@ -225,7 +225,14 @@ impl Egress {
         };
         let target = match self.target(&host) {
             Ok(target) => target,
-            Err(reason) => return self.deny(entry, started, StatusCode::FORBIDDEN, &reason),
+            Err(account) => {
+                if method != Method::CONNECT {
+                    entry.kind = Kind::Route;
+                }
+                entry.route = Some(format!("account:{account}"));
+                let reason = format!("account {account} is not declared for this agent");
+                return self.deny(entry, started, StatusCode::FORBIDDEN, &reason);
+            }
         };
         if method == Method::CONNECT {
             if nested {
@@ -261,7 +268,7 @@ impl Egress {
     }
 
     /// The route `host` names: a file route, a declared account, or none; an undeclared
-    /// account's host is refused.
+    /// account (the error) is refused.
     fn target(&self, host: &str) -> Result<Option<Target>, String> {
         if let Some(route) = self.routes.find(host) {
             return Ok(Some(Target::File(route)));
@@ -270,7 +277,7 @@ impl Egress {
             Some(account) if self.accounts.declares(account) => {
                 Ok(Some(Target::Account(account.to_owned())))
             }
-            Some(account) => Err(format!("account {account} is not declared for this agent")),
+            Some(account) => Err(account.to_owned()),
             None => Ok(None),
         }
     }
