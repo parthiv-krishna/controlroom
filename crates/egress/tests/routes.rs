@@ -6,9 +6,15 @@ mod common;
 
 use std::time::Duration;
 
-use common::{MockHttpApi, PLACEHOLDER, SECRET, Seen, connect, log_entries, proxy, request};
+use axum::Router;
+use axum::http::StatusCode;
+use axum::http::header::LOCATION;
+use common::{
+    MockHttpApi, PLACEHOLDER, SECRET, Seen, UPSTREAM_COOKIE, connect, log_entries, proxy, request,
+};
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
 
 fn forge_seen(uri: &str) -> Seen {
     Seen {
@@ -248,7 +254,7 @@ async fn a_missing_secret_is_a_marked_503_until_a_reload_reads_it() {
 }
 
 #[tokio::test]
-async fn the_binary_reads_its_secrets_again_on_sighup() {
+async fn the_binary_reads_its_secrets_again_on_sighup_and_logs_to_stderr() {
     let upstream = MockHttpApi::start().await;
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("log")).unwrap();
@@ -261,9 +267,18 @@ async fn the_binary_reads_its_secrets_again_on_sighup() {
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_controlroom-egress"))
         .arg("--config")
         .arg(&config)
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
+    let (lines_tx, mut stderr_lines) = tokio::sync::mpsc::unbounded_channel();
+    let stderr = child.stderr.take().unwrap();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let _ = lines_tx.send(line);
+        }
+    });
     let socket = dir.path().join("vsock.sock_3128");
     let user = "GET /api/v1/user HTTP/1.1\r\nHost: forge.internal";
     let until = |expected: &'static str| {
@@ -291,5 +306,98 @@ async fn the_binary_reads_its_secrets_again_on_sighup() {
     rustix::process::kill_process(pid, rustix::process::Signal::HUP).unwrap();
     until("HTTP/1.1 200").await;
     assert_eq!(upstream.seen(), vec![forge_seen("/base/api/v1/user")]);
+    let logged = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(line) = stderr_lines.recv().await {
+            if let Ok(entry) = serde_json::from_str::<serde_json::Value>(&line)
+                && entry["route"] == "forge"
+                && entry["status"] == 200
+            {
+                return entry;
+            }
+        }
+        panic!("stderr closed");
+    })
+    .await
+    .expect("the allowed request on stderr");
+    assert_eq!(logged["path"], "/api/v1/user");
     child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn credentialed_routes_drop_the_upstreams_cookies() {
+    let upstream = MockHttpApi::start().await;
+    let proxy = proxy(upstream.port, json!({})).await;
+    let cookie = format!("set-cookie: {UPSTREAM_COOKIE}\r\n");
+    let credentialed = request(
+        &proxy.socket,
+        "GET /api/v1/user HTTP/1.1\r\nHost: forge.internal",
+        "",
+    )
+    .await;
+    assert!(credentialed.starts_with("HTTP/1.1 200"), "{credentialed}");
+    assert!(
+        !credentialed.to_ascii_lowercase().contains("set-cookie"),
+        "{credentialed}"
+    );
+    // A route without a credential passes the upstream's answer as it is.
+    let plain = request(
+        &proxy.socket,
+        "GET /status HTTP/1.1\r\nHost: api.internal",
+        "",
+    )
+    .await;
+    assert!(plain.to_ascii_lowercase().contains(&cookie), "{plain}");
+}
+
+#[tokio::test]
+async fn redirects_go_back_to_the_guest_unfollowed() {
+    // The forge's upstream redirects everything to another server.
+    let elsewhere = MockHttpApi::start().await;
+    let location = format!("http://127.0.0.1:{}/stolen", elsewhere.port);
+    let redirecting = Router::new().fallback({
+        let location = location.clone();
+        move || async move { (StatusCode::FOUND, [(LOCATION, location)]) }
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, redirecting).await });
+
+    let proxy = proxy(port, json!({})).await;
+    let response = request(
+        &proxy.socket,
+        "GET /api/v1/user HTTP/1.1\r\nHost: forge.internal",
+        "",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 302"), "{response}");
+    assert!(
+        response
+            .to_ascii_lowercase()
+            .contains(&format!("location: {location}\r\n")),
+        "{response}"
+    );
+    // The credential never went there.
+    assert!(elsewhere.seen().is_empty(), "{:?}", elsewhere.seen());
+    let entries = log_entries(&proxy.log, 1).await;
+    assert_eq!(entries[0]["status"], 302);
+}
+
+#[tokio::test]
+async fn an_upstream_failure_logs_neither_the_upstream_nor_the_query() {
+    // Nothing listens on the forge's upstream (port 1).
+    let proxy = proxy(1, json!({})).await;
+    let response = request(
+        &proxy.socket,
+        "GET /api/v1/user?q=guest-query-value HTTP/1.1\r\nHost: forge.internal",
+        "",
+    )
+    .await;
+    assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+    let entries = log_entries(&proxy.log, 1).await;
+    let reason = entries[0]["reason"].as_str().unwrap();
+    assert!(reason.starts_with("upstream: "), "{reason}");
+    let log = std::fs::read_to_string(&proxy.log).unwrap();
+    for leak in ["guest-query-value", "127.0.0.1", "/base"] {
+        assert!(!log.contains(leak), "{leak}: {log}");
+    }
 }

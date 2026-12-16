@@ -1,11 +1,11 @@
 //! Account routes: `<account>.models.internal` for each account the agent declares, with the
 //! route and the token from the accounts service's credentials socket
 //! ([`controlroom_credentials::credentials_socket`]), each cached for the route's
-//! `cache_ttl_secs`.
+//! `cache_ttl_secs` (an error for a few seconds). Concurrent misses of an account share one call.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -18,6 +18,7 @@ use hyper::header::{HeaderName, HeaderValue};
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
+use tokio::sync::Mutex;
 
 use crate::config::{ACCOUNTS_DOMAIN, AccountsConfig, check_format};
 use crate::routes::header_value;
@@ -27,6 +28,10 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A token is asked to stay valid this much longer than it is cached.
 const TOKEN_MARGIN_SECS: u32 = 300;
+
+/// How long an error answer is reused, so that a signed-out or unavailable account doesn't make
+/// every request of the agent a call to the accounts service.
+const ERROR_TTL: Duration = Duration::from_secs(5);
 
 /// An account's route, ready to use.
 #[derive(Debug)]
@@ -78,14 +83,42 @@ pub fn account_of(host: &str) -> Option<&str> {
 /// The agent's accounts and the credentials socket.
 pub struct Accounts {
     socket: PathBuf,
-    names: HashSet<String>,
-    cache: Mutex<HashMap<String, Cached>>,
+    accounts: HashMap<String, Account>,
 }
 
+/// One declared account's answers. Each lock is held across its call to the socket, so
+/// concurrent misses wait for that one call and then share its answer.
 #[derive(Default)]
-struct Cached {
-    route: Option<(Arc<ResolvedRoute>, Instant)>,
-    token: Option<(HeaderValue, Instant)>,
+struct Account {
+    route: Mutex<Option<Cached<Arc<ResolvedRoute>>>>,
+    token: Mutex<Option<Cached<HeaderValue>>>,
+}
+
+/// An answer, kept until `until`: a route or token for the route's `cache_ttl_secs`, an error
+/// for [`ERROR_TTL`].
+struct Cached<T> {
+    answer: Result<T, String>,
+    until: Instant,
+}
+
+impl<T: Clone> Cached<T> {
+    /// `answer`, kept until `until` if it is a value.
+    fn new(answer: &Result<T>, until: Instant) -> Self {
+        match answer {
+            Ok(value) => Self {
+                answer: Ok(value.clone()),
+                until,
+            },
+            Err(err) => Self {
+                answer: Err(format!("{err:#}")),
+                until: Instant::now() + ERROR_TTL,
+            },
+        }
+    }
+
+    fn fresh(&self) -> Option<Result<T>> {
+        (Instant::now() < self.until).then(|| self.answer.clone().map_err(|err| anyhow!(err)))
+    }
 }
 
 impl Accounts {
@@ -93,47 +126,77 @@ impl Accounts {
     pub fn new(config: Option<&AccountsConfig>) -> Self {
         Self {
             socket: config.map(|c| c.socket.clone()).unwrap_or_default(),
-            names: config
-                .map(|c| c.names.iter().cloned().collect())
+            accounts: config
+                .map(|c| {
+                    c.names
+                        .iter()
+                        .map(|name| (name.clone(), Account::default()))
+                        .collect()
+                })
                 .unwrap_or_default(),
-            cache: Mutex::default(),
         }
     }
 
     /// Whether the agent declares `account`.
     pub fn declares(&self, account: &str) -> bool {
-        self.names.contains(account)
+        self.accounts.contains_key(account)
     }
 
-    /// The account's route, cached.
+    fn account(&self, account: &str) -> Result<&Account> {
+        self.accounts
+            .get(account)
+            .ok_or_else(|| anyhow!("account {account} is not declared for this agent"))
+    }
+
+    /// The account's route, cached (an error too, briefly).
     pub async fn route(&self, account: &str) -> Result<Arc<ResolvedRoute>> {
-        if let Some((route, until)) = self.cached(account, |c| c.route.clone())
-            && Instant::now() < until
-        {
-            return Ok(route);
+        let mut cached = self.account(account)?.route.lock().await;
+        if let Some(answer) = cached.as_ref().and_then(Cached::fresh) {
+            return answer;
         }
+        let answer = self.fetch_route(account).await;
+        let until = answer
+            .as_ref()
+            .map_or(Instant::now(), |route| Instant::now() + route.ttl);
+        *cached = Some(Cached::new(&answer, until));
+        answer
+    }
+
+    async fn fetch_route(&self, account: &str) -> Result<Arc<ResolvedRoute>> {
         let answer: AccountRoute = self
             .call(&Request::Route {
                 account: account.to_owned(),
             })
             .await?;
-        let route = Arc::new(ResolvedRoute::new(answer).context("the account's route")?);
-        let until = Instant::now() + route.ttl;
-        self.store(account, |c| c.route = Some((route.clone(), until)));
-        Ok(route)
+        Ok(Arc::new(
+            ResolvedRoute::new(answer).context("the account's route")?,
+        ))
     }
 
-    /// The header carrying the account's token on `route`, cached.
+    /// The header carrying the account's token on `route`, cached (an error too, briefly).
     pub async fn credential(
         &self,
         account: &str,
         route: &ResolvedRoute,
     ) -> Result<(HeaderName, HeaderValue)> {
-        if let Some((value, until)) = self.cached(account, |c| c.token.clone())
-            && Instant::now() < until
-        {
-            return Ok((route.header.clone(), value));
+        let mut cached = self.account(account)?.token.lock().await;
+        if let Some(answer) = cached.as_ref().and_then(Cached::fresh) {
+            return answer.map(|value| (route.header.clone(), value));
         }
+        let answer = self.fetch_token(account, route).await;
+        let until = answer.as_ref().map_or(Instant::now(), |(_, until)| *until);
+        let answer = answer.map(|(value, _)| value);
+        *cached = Some(Cached::new(&answer, until));
+        answer.map(|value| (route.header.clone(), value))
+    }
+
+    /// A token and how long it may be cached: the route's `cache_ttl_secs`, at most until it
+    /// expires.
+    async fn fetch_token(
+        &self,
+        account: &str,
+        route: &ResolvedRoute,
+    ) -> Result<(HeaderValue, Instant)> {
         let ttl_secs = u32::try_from(route.ttl.as_secs()).unwrap_or(u32::MAX);
         let answer: AccountToken = self
             .call(&Request::Token {
@@ -147,18 +210,7 @@ impl Accounts {
             let left = Duration::from_millis(expires_at.saturating_sub(crate::log::now_ms()));
             until = until.min(Instant::now() + left);
         }
-        self.store(account, |c| c.token = Some((value.clone(), until)));
-        Ok((route.header.clone(), value))
-    }
-
-    fn cached<T>(&self, account: &str, get: impl FnOnce(&Cached) -> Option<T>) -> Option<T> {
-        let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache.get(account).and_then(get)
-    }
-
-    fn store(&self, account: &str, set: impl FnOnce(&mut Cached)) {
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-        set(cache.entry(account.to_owned()).or_default());
+        Ok((value, until))
     }
 
     /// One request and its answer, on a connection of its own.

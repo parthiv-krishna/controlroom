@@ -49,8 +49,9 @@ pub struct Config {
     /// What other traffic may leave.
     pub policy: PolicyConfig,
     /// Destination networks no policy opens, checked on the resolved addresses (so an
-    /// allowlisted name that resolves into one stays closed). Routes aren't subject to them:
-    /// they are how declared services are reached.
+    /// allowlisted name that resolves into one stays closed). This host's own (non-loopback)
+    /// addresses are refused as well, whatever this says. Routes aren't subject to them: they
+    /// are how declared services are reached.
     #[serde(default = "default_denied_networks")]
     pub deny_networks: Vec<IpNet>,
     /// Caps and timeouts.
@@ -176,7 +177,10 @@ fn default_format() -> String {
     "Bearer {}".to_owned()
 }
 
-/// Loopback, unspecified, private (RFC 1918, ULA), link-local, CGNAT and multicast.
+/// Loopback, unspecified, private (RFC 1918, ULA), link-local, CGNAT, IETF protocol
+/// assignments, benchmarking, multicast, reserved (including broadcast), IPv4-compatible IPv6
+/// and local-use NAT64. (IPv4 addresses inside IPv6 ones are checked as IPv4 too: see
+/// [`crate::networks`].)
 pub fn default_denied_networks() -> Vec<IpNet> {
     [
         "0.0.0.0/8",
@@ -185,10 +189,14 @@ pub fn default_denied_networks() -> Vec<IpNet> {
         "127.0.0.0/8",
         "169.254.0.0/16",
         "172.16.0.0/12",
+        "192.0.0.0/24",
         "192.168.0.0/16",
+        "198.18.0.0/15",
         "224.0.0.0/4",
-        "::/128",
+        "240.0.0.0/4",
+        "::/96",
         "::1/128",
+        "64:ff9b:1::/48",
         "fc00::/7",
         "fe80::/10",
         "ff00::/8",

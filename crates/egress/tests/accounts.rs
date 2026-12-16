@@ -4,6 +4,9 @@
 
 mod common;
 
+use std::path::Path;
+use std::time::Duration;
+
 use common::{FakeAccounts, MockHttpApi, PLACEHOLDER, Seen, log_entries, request, start};
 use serde_json::{Value, json};
 
@@ -12,9 +15,16 @@ const TOKEN: &str = "account-token-value";
 /// A proxy whose agent declares `work`, `expired` and `gone`; the accounts service knows
 /// `work` (an `x-api-key` account on the mock upstream) and `expired` (signed out).
 async fn setup() -> (MockHttpApi, FakeAccounts, common::Proxy) {
+    setup_with(FakeAccounts::start).await
+}
+
+/// [`setup`], with the accounts service `start`ed as given.
+async fn setup_with(
+    start_accounts: fn(&Path, Value) -> FakeAccounts,
+) -> (MockHttpApi, FakeAccounts, common::Proxy) {
     let upstream = MockHttpApi::start().await;
     let dir = tempfile::tempdir().unwrap();
-    let accounts = FakeAccounts::start(
+    let accounts = start_accounts(
         dir.path(),
         json!({
             "work": {
@@ -181,4 +191,69 @@ async fn an_unreachable_accounts_service_is_a_marked_503() {
             .contains("unreachable"),
         "{entries:?}"
     );
+}
+
+#[tokio::test]
+async fn error_answers_are_reused_for_a_few_seconds() {
+    let (_upstream, accounts, proxy) = setup().await;
+    for _ in 0..3 {
+        for account in ["expired", "gone"] {
+            let response = request(
+                &proxy.socket,
+                &format!("GET /v1/models HTTP/1.1\r\nHost: {account}.models.internal"),
+                "",
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 503"), "{response}");
+        }
+    }
+    // Signed out: the route, then one token call; unknown: one route call.
+    assert_eq!(
+        methods(&accounts.requests()),
+        ["route expired", "token expired", "route gone"]
+    );
+    let entries = log_entries(&proxy.log, 6).await;
+    for pair in entries.chunks(2) {
+        assert!(
+            pair[0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("sign in again")
+        );
+        assert!(
+            pair[1]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("no such account")
+        );
+    }
+}
+
+#[tokio::test]
+async fn concurrent_misses_of_an_account_share_one_call() {
+    let (upstream, accounts, proxy) = setup_with(FakeAccounts::start_held).await;
+    let guests: Vec<_> = (0..8)
+        .map(|_| {
+            let socket = proxy.socket.clone();
+            tokio::spawn(async move {
+                request(
+                    &socket,
+                    "POST http://work.models.internal/v1/messages HTTP/1.1\r\nHost: work.models.internal",
+                    "{}",
+                )
+                .await
+            })
+        })
+        .collect();
+    // The first call is held; the others queue behind it (the pause only gives them time to
+    // arrive: they share the call's answer whenever they do).
+    accounts.requests_at_least(1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    accounts.release();
+    for guest in guests {
+        let response = guest.await.unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    }
+    assert_eq!(methods(&accounts.requests()), ["route work", "token work"]);
+    assert_eq!(upstream.seen().len(), 8);
 }

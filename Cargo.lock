@@ -620,6 +620,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "ipnet",
+ "nix",
  "reqwest",
  "rustix",
  "serde",

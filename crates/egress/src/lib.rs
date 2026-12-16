@@ -10,7 +10,8 @@
 //!   requests matching the route's `METHOD /path-glob` rules (on the normalized path) go out.
 //!   A credential that can't be produced is a 503 marked `x-controlroom-credential-problem`.
 //! - **CONNECT `host:port`**: a TCP tunnel (TLS passes through uninspected) when the
-//!   [policy] allows the destination and it resolves outside the denied networks. A CONNECT to
+//!   [policy] allows the destination and it resolves outside the denied networks and this
+//!   host's own addresses ([networks]). A CONNECT to
 //!   a route's host on port 80 is served by the proxy itself, as routes, one level deep.
 //! - **anything else** (cleartext to a host that isn't a route) is refused.
 //!
@@ -21,6 +22,7 @@ pub mod accounts;
 pub mod config;
 mod limits;
 pub mod log;
+pub mod networks;
 pub mod policy;
 mod proxy;
 pub mod routes;

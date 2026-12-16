@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
+use axum::http::header::SET_COOKIE;
 use axum::http::{HeaderMap, Uri};
 use axum::routing::any;
 use controlroom_egress::Egress;
@@ -17,11 +18,14 @@ use controlroom_egress::config::Config;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
+use tokio::sync::Semaphore;
 
 /// The real secret of the `forge` route.
 pub const SECRET: &str = "real-secret-value";
 /// What the guest holds instead.
 pub const PLACEHOLDER: &str = "controlroom-placeholder";
+/// The session cookie [`MockHttpApi`] sets.
+pub const UPSTREAM_COOKIE: &str = "session=upstream-session";
 
 /// What an upstream saw of one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +38,8 @@ pub struct Seen {
     pub api_key: Option<String>,
 }
 
-/// A mock HTTP API that records each request and answers with its body length.
+/// A mock HTTP API that records each request and answers with its body length and a session
+/// cookie.
 pub struct MockHttpApi {
     pub port: u16,
     pub seen: Arc<Mutex<Vec<Seen>>>,
@@ -62,7 +67,10 @@ impl MockHttpApi {
                             authorization: header("authorization"),
                             api_key: header("x-api-key"),
                         });
-                        format!("upstream got {} bytes", body.len())
+                        (
+                            [(SET_COOKIE, UPSTREAM_COOKIE)],
+                            format!("upstream got {} bytes", body.len()),
+                        )
                     },
                 ),
             )
@@ -94,29 +102,39 @@ pub async fn echo() -> u16 {
 }
 
 /// A stand-in for the accounts service's credentials socket: answers each request line with
-/// `answers[account][method]` and records the requests.
+/// `answers[account][method]` and records the requests. A held one answers only once
+/// [`FakeAccounts::release`]d.
 pub struct FakeAccounts {
     pub socket: PathBuf,
     pub requests: Arc<Mutex<Vec<Value>>>,
+    gate: Arc<Semaphore>,
 }
 
 impl FakeAccounts {
     pub fn start(dir: &Path, answers: Value) -> Self {
+        let accounts = Self::start_held(dir, answers);
+        accounts.release();
+        accounts
+    }
+
+    pub fn start_held(dir: &Path, answers: Value) -> Self {
         let socket = dir.join("credentials.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let requests: Arc<Mutex<Vec<Value>>> = Arc::default();
         let answers: Arc<HashMap<String, Value>> =
             Arc::new(serde_json::from_value(answers).unwrap());
-        let recorded = requests.clone();
+        let gate = Arc::new(Semaphore::new(0));
+        let (recorded, held) = (requests.clone(), gate.clone());
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                let (answers, recorded) = (answers.clone(), recorded.clone());
+                let (answers, recorded, held) = (answers.clone(), recorded.clone(), held.clone());
                 tokio::spawn(async move {
                     let (read, mut write) = stream.into_split();
                     let mut lines = BufReader::new(read).lines();
                     while let Ok(Some(line)) = lines.next_line().await {
                         let request: Value = serde_json::from_str(&line).unwrap();
                         recorded.lock().unwrap().push(request.clone());
+                        drop(held.acquire().await.unwrap());
                         let account = request["account"].as_str().unwrap();
                         let method = request["method"].as_str().unwrap();
                         let answer = answers
@@ -131,11 +149,36 @@ impl FakeAccounts {
                 });
             }
         });
-        Self { socket, requests }
+        Self {
+            socket,
+            requests,
+            gate,
+        }
+    }
+
+    /// Lets every answer, held or to come, go out.
+    pub fn release(&self) {
+        self.gate
+            .add_permits(Semaphore::MAX_PERMITS - self.gate.available_permits());
     }
 
     pub fn requests(&self) -> Vec<Value> {
         self.requests.lock().unwrap().clone()
+    }
+
+    /// The recorded requests once there are at least `n`.
+    pub async fn requests_at_least(&self, n: usize) -> Vec<Value> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let requests = self.requests();
+                if requests.len() >= n {
+                    return requests;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the accounts requests")
     }
 }
 

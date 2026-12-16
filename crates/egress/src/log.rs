@@ -4,6 +4,10 @@
 //! The file rotates by size (`<path>.1` is the newest old file). Denied requests are
 //! rate-limited: past the window's quota they are only counted, and the count is written as
 //! one `suppressed` line when the window ends. Allowed requests are always written.
+//!
+//! Every line also goes to stderr, the unit's journal: the guest decides how fast the file
+//! rotates (cheap allowed requests push old lines out), but not how long the journal keeps
+//! them.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -167,14 +171,15 @@ impl RequestLog {
     }
 
     fn append(&self, state: &mut State, line: &impl Serialize) {
-        let mut line = match serde_json::to_vec(line) {
+        let mut line = match serde_json::to_string(line) {
             Ok(line) => line,
             Err(err) => {
                 eprintln!("egress: encoding a log line: {err}");
                 return;
             }
         };
-        line.push(b'\n');
+        line.push('\n');
+        eprint!("{line}");
         if state.size > 0 && state.size + line.len() as u64 > self.max_bytes {
             match self.rotate() {
                 Ok((file, size)) => {
@@ -186,7 +191,7 @@ impl RequestLog {
         }
         match state
             .file
-            .write_all(&line)
+            .write_all(line.as_bytes())
             .and_then(|()| state.file.flush())
         {
             Ok(()) => state.size += line.len() as u64,

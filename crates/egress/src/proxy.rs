@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::pin::Pin;
@@ -33,6 +33,7 @@ use crate::accounts::{Accounts, account_of};
 use crate::config::{Config, Limits};
 use crate::limits::{Activity, Tracked, limited};
 use crate::log::{Decision, Entry, Kind, RequestLog, now_ms};
+use crate::networks::{self, Refusal};
 use crate::policy::{self, Policy, Verdict};
 use crate::routes::{FileRoute, FileRoutes};
 
@@ -61,6 +62,10 @@ const HOP_BY_HOP: &[&str] = &[
 
 /// The guest's credential headers, removed from every credentialed request.
 const GUEST_CREDENTIALS: &[&str] = &["authorization", "x-api-key"];
+
+/// Response headers removed from every credentialed request's answer: a session the upstream
+/// issues for the injected credential would let the guest act outside the route's rules.
+const UPSTREAM_SESSIONS: &[&str] = &["set-cookie", "set-cookie2"];
 
 /// What a request to a route's host goes to.
 enum Target {
@@ -393,14 +398,27 @@ impl Egress {
         Response::new(empty())
     }
 
-    /// Connects to `host:port`, trying its addresses outside the denied networks in order.
+    /// Connects to `host:port`, trying its addresses outside the denied networks and this
+    /// host's own addresses in order.
     async fn dial(&self, host: &str, port: u16) -> Result<TcpStream> {
-        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+        let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
             .await
             .with_context(|| format!("resolving {host}"))?
-            .filter(|addr| !self.denied(addr.ip()))
             .collect();
+        let host_addresses = networks::host_addresses().context("listing this host's addresses")?;
+        let mut addrs = Vec::new();
+        let mut host_address = false;
+        for addr in resolved {
+            match networks::refusal(addr.ip(), &self.deny_networks, &host_addresses) {
+                None => addrs.push(addr),
+                Some(Refusal::HostAddress) => host_address = true,
+                Some(Refusal::DeniedNetwork) => {}
+            }
+        }
         if addrs.is_empty() {
+            if host_address {
+                bail!("{host} resolves only to denied networks or this host's own addresses");
+            }
             bail!("{host} resolves only to denied networks");
         }
         let mut last = None;
@@ -412,14 +430,6 @@ impl Egress {
             }
         }
         bail!(last.unwrap_or_default())
-    }
-
-    fn denied(&self, ip: IpAddr) -> bool {
-        let ip = match ip {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-            v4 => v4,
-        };
-        self.deny_networks.iter().any(|net| net.contains(&ip))
     }
 
     /// Forwards a request on a route: checks its path and method, sets its credential.
@@ -489,13 +499,15 @@ impl Egress {
         let url = upstream_url(&upstream, &path, req.uri().query());
         let mut headers = forwarded_headers(req.headers());
         headers.remove(hyper::header::HOST);
+        let credentialed = credential.is_some();
         if let Some((name, value)) = credential {
             for guest in GUEST_CREDENTIALS {
                 headers.remove(*guest);
             }
             headers.insert(name, value);
         }
-        self.forward(req, url, headers, entry, started).await
+        self.forward(req, url, headers, credentialed, entry, started)
+            .await
     }
 
     /// A 503 marked with the credential that couldn't be produced.
@@ -522,12 +534,14 @@ impl Egress {
         response
     }
 
-    /// Sends the request upstream and streams the answer back, logging it when it ends.
+    /// Sends the request upstream and streams the answer back, logging it when it ends. On a
+    /// `credentialed` request, the cookies the upstream sets stay out of the answer.
     async fn forward(
         self: Arc<Self>,
         req: Request<Incoming>,
         url: reqwest::Url,
         headers: HeaderMap,
+        credentialed: bool,
         mut entry: Entry,
         started: Instant,
     ) -> Response<ProxyBody> {
@@ -546,7 +560,8 @@ impl Egress {
             Ok(response) => response,
             Err(err) => {
                 entry.status = StatusCode::BAD_GATEWAY.as_u16();
-                entry.reason = Some(format!("upstream: {err}"));
+                // Without the URL: it holds the upstream and the guest's query.
+                entry.reason = Some(format!("upstream: {}", err.without_url()));
                 entry.bytes_up = up.load(Ordering::Relaxed);
                 self.finish(entry, started);
                 return text(
@@ -559,6 +574,11 @@ impl Egress {
         let mut builder = Response::builder().status(response.status().as_u16());
         if let Some(out) = builder.headers_mut() {
             *out = forwarded_headers(response.headers());
+            if credentialed {
+                for cookie in UPSTREAM_SESSIONS {
+                    out.remove(*cookie);
+                }
+            }
         }
         let stream = response.bytes_stream().map_err(io::Error::other).boxed();
         let logged = Logged {
