@@ -28,7 +28,8 @@ crates/transcript    record format, writer, reader/tail, seq index
 crates/supervisor    detached per-process pipe and its socket protocol
 crates/drivers       Driver trait, PiDriver, FakeDriver
 crates/runtime       session runtime library (no sockets; IO via traits)
-crates/credentials   per-session agent dir, credential manifest and helpers, credential routes
+crates/credentials   per-session agent dir, credential manifest and helpers, credential routes and their
+                     path rules, the credentials socket's messages
 crates/agentd        bin controlroom-agentd (pi sessions on the server)
 crates/egress        bin controlroom-egress (one agent's egress proxy)
 crates/vsock         vsock ports, the hybrid vsock handshake; bin controlroom-vmbridge (the guest's egress bridge)

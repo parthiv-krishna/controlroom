@@ -574,6 +574,7 @@ name = "controlroom-credentials"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "percent-encoding",
  "rustix",
  "serde",
  "serde_json",

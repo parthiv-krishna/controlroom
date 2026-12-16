@@ -1,4 +1,4 @@
-//! The per-session directory layout owned by the agent daemon (spec §11.1).
+//! The per-session directory layout owned by the agent daemon (spec §11.4).
 //!
 //! ```text
 //! <state>/sessions/<id>/agent/            PI_CODING_AGENT_DIR

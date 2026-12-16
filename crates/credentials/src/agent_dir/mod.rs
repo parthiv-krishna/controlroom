@@ -1,4 +1,4 @@
-//! The per-session pi agent directory (spec §11.1).
+//! The per-session pi agent directory (spec §11.4).
 //!
 //! [`build_session_dirs`] creates `agent/`, `home/` and `tmp/` under the session root and
 //! fills `agent/` from the user's real pi agent dir, which is only ever read:
