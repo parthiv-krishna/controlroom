@@ -1,7 +1,7 @@
 <script lang="ts">
   // The session's schedules (spec §8.1): the server wakes the agent with a canned message on a cron
-  // or interval spec. Add, edit, enable, run now, delete; next run, a run waiting for an unreachable
-  // machine, and recent runs come from the server. Closed sessions can't have enabled schedules.
+  // or interval spec. Add, edit, enable, run now, delete; next run, a pending (retried) run, and
+  // recent runs come from the server. Closed sessions can't have enabled schedules.
   // Shown unfolded from its summary in the panel bar (count and next run) or ⋯ › Schedules.
   import { useApp } from '../app/app.svelte';
   import { formatIn, humanSchedule, inTime, localZone, parseCron, runText, runWhen } from '../model/schedule';
@@ -106,7 +106,7 @@
         <div class="small">
           {#if x.enabled && x.next_run}<span title={inTime(x.next_run, now)}>next {formatIn(x.next_run, x.timezone)}</span>{:else}<span class="muted">off</span>{/if}
           {#if last}{', '}<button class="out o-{last.outcome}" title="Last run {ago(last.until ?? last.at, now)}: show recent runs" onclick={() => (history = history === x.id ? null : x.id)}>{runText(last)}</button>{/if}
-          {#if x.pending_run}{', '}<span class="pending" data-pending title="The {formatIn(x.pending_run, x.timezone)} run is retried until the next run, then missed.">waiting for the machine</span>{/if}
+          {#if x.pending_run}{', '}<span class="pending" data-pending title="The {formatIn(x.pending_run, x.timezone)} run is retried until the next run, then missed.">retrying</span>{/if}
         </div>
         {#if history === x.id}
           <div class="hist small">

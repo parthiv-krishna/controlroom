@@ -1,4 +1,4 @@
-// Every call has a client-side timeout (protocol §2.4): 30 s, longer for known slow methods.
+// Every call has a client-side timeout (protocol §2): 30 s, longer for known slow methods.
 import type { UiMethod } from '../protocol';
 
 const DEFAULT_TIMEOUT_MS = 30_000;

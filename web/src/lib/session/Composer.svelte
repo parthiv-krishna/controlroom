@@ -1,7 +1,7 @@
 <script lang="ts">
   // The composer: Enter sends (queues while the agent is busy), Shift+Enter is a newline, Esc
-  // stops a running turn. Disabled while offline, on a disconnected machine or when archived; the
-  // draft is kept until the call succeeds.
+  // stops a running turn. Disabled while offline or when archived; the draft is kept until the call
+  // succeeds.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { textContent } from '../model/misc';

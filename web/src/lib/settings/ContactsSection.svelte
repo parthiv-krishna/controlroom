@@ -9,7 +9,7 @@
   const app = useApp();
   const feed = app.client.feed;
   const online = $derived(app.client.online);
-  const grants = $derived(feed.contactGrantList);
+  const contactGrants = $derived(feed.contactGrantList);
   const nameOf = (id: SessionId) => {
     const s = feed.sessions.get(id);
     return s ? displayName(s) : 'missing session';
@@ -20,7 +20,7 @@
   }
 </script>
 
-{#each grants as g (g.id)}
+{#each contactGrants as g (g.id)}
   {@const by = g.by ? (feed.devices.get(g.by.device_id)?.label ?? g.by.label) : null}
   <div class="row" title="Granted {ago(g.granted_at)}{by ? ` by ${by}` : ''}">
     <div class="pair"><button class="linkish" onclick={() => open(g.from)}>{nameOf(g.from)}</button>{' '}<span class="muted">⇄</span>{' '}<button class="linkish" onclick={() => open(g.to)}>{nameOf(g.to)}</button></div>

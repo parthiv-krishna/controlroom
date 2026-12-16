@@ -1,7 +1,7 @@
 <script lang="ts">
   // A subagent (child session): its title and state (or outcome), one line; its result opens on
-  // click (its usage is in its own header). A child on this controller's machines can be opened, and
-  // its live tail followed here (a second subscription).
+  // click (its usage is in its own header). A child in this controller's feed can be opened, and its
+  // live tail followed here (a second subscription).
   import { useApp } from '../../app/app.svelte';
   import type { ItemOf } from '../../state/timeline.svelte';
   import Markdown from '../../ui/Markdown.svelte';

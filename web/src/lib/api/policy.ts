@@ -1,4 +1,4 @@
-// What a call may do across a dropped connection (spec §13, protocol §7):
+// What a call may do across a dropped connection (spec §13, protocol §6):
 //
 // - reads change nothing, so they are sent again after a reconnect;
 // - commands carrying an `op_id` are idempotent on the server (a repeat returns the first
