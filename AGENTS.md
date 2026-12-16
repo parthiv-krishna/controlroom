@@ -7,8 +7,10 @@ controlroom is a self-hosted web app for supervising pi coding-agent sessions, r
 
 - **pi only.** ACP is out of the design: no AcpDriver, no pi-acp, no ACP fixtures or fake-agent ACP mode.
   The `Driver` trait stays (PiDriver plus FakeDriver for tests).
-- **pi runs with its builtin tools in the agent daemon.** **Temporary:** unconfined, in the session's own directory,
-  until each agent runs in a microVM of its own (the next lanes: VM runtime, credential proxy, agents).
+- **Agents are microVMs.** Each agent is declared in its own Nix file and runs as a microVM (no NIC, vsock only) whose
+  only way out is its egress proxy, which injects credentials on declared routes (spec §3, §11). pi runs inside with its
+  builtin tools. **Temporary:** until the guest agent daemon lands, the host agent daemon still runs pi unconfined, in
+  the session's own directory on the server.
 - **The UI reimplements the functionality of the design mockup** (`controlroom-artifacts/design/mockup-src`), not its code.
   The mockup and its fake backend contain shortcuts; write clean, idiomatic code.
 - **No use-case terminology.** How someone deploys controlroom is a usage detail, not a design input. Code, tests,
@@ -28,6 +30,8 @@ crates/drivers       Driver trait, PiDriver, FakeDriver
 crates/runtime       session runtime library (no sockets; IO via traits)
 crates/credentials   per-session agent dir, credential manifest and helpers, credential routes
 crates/agentd        bin controlroom-agentd (pi sessions on the server)
+crates/egress        bin controlroom-egress (one agent's egress proxy)
+crates/vsock         vsock ports, the hybrid vsock handshake; bin controlroom-vmbridge (the guest's egress bridge)
 crates/controller    client store, hub, UI API, attention, scheduler, agent daemon client
 crates/web           bin controlroom-web (axum shell)
 crates/fake-agent    scriptable fake pi-RPC agent
@@ -35,7 +39,7 @@ crates/fixture-tool  records and sanitizes pi-RPC transcripts
 crates/e2e           end-to-end tests: the controller with the real agent daemon (test-only)
 web/                 Svelte 5 SPA
 fixtures/            sanitized recordings (committed)
-nix/                 rust.nix, web.nix (more later)
+nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host module and guest), tests/
 ```
 
 ## Commands

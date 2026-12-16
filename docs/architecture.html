@@ -51,12 +51,12 @@ th{background:var(--panel)}
 <a href="#runtime">8. Agent runtime primitives</a>
 <a href="#tools">9. Agent tools &amp; front ends</a>
 <a href="#policy">10. Contact policy</a>
-<a href="#isolation">11. Isolation and credentials</a>
+<a href="#isolation">11. Isolation, egress and credentials</a>
 <a href="#controller">12. Controller &amp; web server</a>
 <a href="#ui">13. UI</a>
 <a href="#deploy">14. Deployment &amp; packaging</a>
 <a href="#bugs">16. Known-bug checklist</a>
-<a href="#plan">17. Next lanes</a>
+<a href="#plan">17. Lanes</a>
 <a href="#process">18. Process rules</a>
 <a href="#future">19. Future features</a>
 <a href="#open">20. Open questions</a>
@@ -65,15 +65,16 @@ th{background:var(--panel)}
 <main>
 <h1>controlroom: architecture</h1>
 <p class="sub">This document is the build spec. A <b>prototype</b> at <code>../controlroom-old</code> validated many of these ideas; proven parts of it were ported selectively. The wire contract is <code>docs/protocol.md</code> (source of truth: <code>crates/protocol</code>); deployment is <code>docs/deployment.md</code>.</p>
-<div class="call warn"><b>Where this branch stands:</b> controlroom is one server. Its <b>agent daemon</b> (<code>controlroom-agentd</code>) runs every pi session with pi's <b>builtin tools</b>, in the session's own directory on the server. The next lanes make each agent a microVM of its own (the controller reaches it over vsock) behind an HTTP proxy that injects credentials and enforces an allowlist. <b>Temporary:</b> until then pi runs <b>unconfined</b>, as the agent daemon's user, and model requests carry the sessions' stand-in credentials (only a provider that accepts them, such as the test suites' mock model, answers).</div>
+<div class="call warn"><b>Where this branch stands:</b> controlroom is one server whose <b>agents are microVMs</b>, each declared in its own Nix file, with one egress proxy per agent as its only way out (§3, §11). Built: the egress proxy (<code>controlroom-egress</code>), the guest's egress bridge (<code>controlroom-vmbridge</code>), the agent host module (<code>services.controlroom.agents</code>) and the agent manifest v1 (§14.2). <b>Planned</b> (§17): the accounts service, the agent daemon inside each VM, the controller's agent manager and the agents UI. <b>Temporary:</b> until the guest agent daemon lands, the <b>host agent daemon</b> (<code>controlroom-agentd</code>, <code>services.controlroom.agent</code>) still runs every pi session with pi's builtin tools in the session's own directory on the server, <b>unconfined</b>, as the agent daemon's user; its model requests carry the sessions' stand-in credentials (only a provider that accepts them, such as the test suites' mock model, answers).</div>
 
 <h2 id="summary">0. Summary</h2>
 <p>controlroom is a self-hosted web app for supervising pi coding-agent sessions. Its architecture:</p>
 <ul>
-<li><b>One deployment model:</b> a persistent web server (PWA, OIDC) and the agent daemon next to it.</li>
+<li><b>One deployment model:</b> one server runs the web server (PWA, OIDC), the host services and the agents.</li>
+<li><b>An agent is a microVM and a tenant:</b> declared in its own Nix file (resources, model accounts, routes, allowlist, packages), with its own disks and its own egress proxy. pi runs inside with its builtin tools and full access to its VM.</li>
 <li><b>Agent-neutral core:</b> a <b>driver</b> (native pi RPC) folds raw stdio into one <b>timeline model</b>. The protocol and UI never see agent-specific payloads.</li>
-<li><b>The agent daemon as the agent runtime:</b> subagents as child sessions, a mailbox, injection, a shared todo list with auto-continue, and non-blocking questions. Agents reach these through the controlroom pi extension.</li>
-<li><b>Credentials stay with the agent daemon:</b> sessions get stand-ins; the daemon holds the real keys and sign-ins and refreshes OAuth tokens (11.3).</li>
+<li><b>The agent daemon as the agent runtime:</b> subagents as child sessions, a mailbox, injection, a shared todo list with auto-continue, and non-blocking questions. Agents reach these through the controlroom pi extension. It runs in each agent's VM (planned; today on the server).</li>
+<li><b>Secrets never enter a VM:</b> the guest holds stand-ins; its egress proxy injects the real credentials on declared routes, from secret files or from the accounts service (11.2, 11.3).</li>
 <li><b>Protocol 1.0:</b> agent-neutral and tolerant of additions.</li>
 </ul>
 <div class="call ok"><b>What carries over:</b> the hard, proven parts. Those are the detached supervisor, the transcript as the source of truth, exactly-once recovery algorithms, OIDC and request hardening, Web Push, the UI shell, Nix packaging, and the test scenarios. Each was <i>ported deliberately</i> (reviewed, adapted, known bugs fixed).</div>
@@ -93,34 +94,59 @@ Silence is never treated as failure.</li>
 <h2 id="decisions">2. Decisions (final)</h2>
 <table>
 <tr><th>Area</th><th>Decision</th></tr>
-<tr><td>Deployment</td><td><b>One persistent web server</b> (OIDC, with dev-token for development), reached from any browser or as an installable PWA, and the agent daemon on the same server. No desktop app.</td></tr>
+<tr><td>Deployment</td><td><b>One persistent server</b>: the web server (OIDC, with dev-token for development), reached from any browser or as an installable PWA, the host services (§3) and the agents' microVMs. No desktop app.</td></tr>
+<tr><td>Agents</td><td><b>An agent is a microVM</b> (cloud-hypervisor through microvm.nix, no NIC, vsock only) and the <b>tenant</b> boundary: sessions, files and model accounts belong to one agent. Each is declared in its own Nix file (<code>services.controlroom.agents.&lt;name&gt;</code>); controlroom never creates agents, it discovers them from the manifest (§14.2).</td></tr>
+<tr><td>Egress</td><td>One proxy process per agent, its own system user, as the VM's only way out: <b>routes</b> (virtual hosts with injected credentials and default-deny path rules), <b>CONNECT</b> by a pluggable policy (an allowlist today) outside denied networks, and a JSON-lines log. No TLS interception.</td></tr>
 <tr><td>Languages</td><td>Rust (agent daemon, controller, web server). TypeScript + Svelte 5 + Vite for the UI, embedded in the web binary. Protocol types are defined in Rust; TS is generated (ts-rs) and drift-checked in CI.</td></tr>
-<tr><td>Transport</td><td>Browser ↔ server: one WebSocket per tab carrying JSON-RPC. Controller ↔ agent daemon: a local unix socket. Extension ↔ agent daemon: a per-session unix socket.</td></tr>
-<tr><td>Agents</td><td><b>pi only, through the native PiDriver</b> (<code>pi --mode rpc</code>) plus <code>@controlroom/pi</code>. ACP is out of scope. The <code>Driver</code> trait stays (for <code>FakeDriver</code> tests). pi keeps its <b>builtin tools</b>; the extension adds the runtime's tools.</td></tr>
-<tr><td>Source of truth</td><td>The agent daemon owns sessions (global). Each session's raw stdio transcript is authoritative, and the timeline and state are derived from it. The controller owns client data: tasks, contact grants, schedules, devices and push subscriptions.</td></tr>
-<tr><td>Isolation</td><td><b>Temporary:</b> none. pi runs as the agent daemon's user in its session directory until agents run in VMs.</td></tr>
+<tr><td>Transport</td><td>Browser ↔ server: one WebSocket per tab carrying JSON-RPC. Controller ↔ agent daemon: vsock port 1024 through cloud-hypervisor's hybrid vsock socket (planned; today a local unix socket). Extension ↔ agent daemon: a per-session unix socket.</td></tr>
+<tr><td>Harness</td><td><b>pi only, through the native PiDriver</b> (<code>pi --mode rpc</code>) plus <code>@controlroom/pi</code>. ACP is out of scope. The <code>Driver</code> trait stays (for <code>FakeDriver</code> tests). pi keeps its <b>builtin tools</b>; the extension adds the runtime's tools.</td></tr>
+<tr><td>Source of truth</td><td>Each agent's daemon owns that agent's sessions. Each session's raw stdio transcript is authoritative, and the timeline and state are derived from it. The controller owns client data: tasks, contact grants, schedules, devices and push subscriptions, and keys sessions by <code>(agent, session)</code> (§3.1).</td></tr>
+<tr><td>Isolation</td><td>The VM boundary plus the egress proxy (§3.1, §11). <b>Temporary:</b> none, while sessions still run in the host agent daemon.</td></tr>
 <tr><td>Agent runtime</td><td>The agent daemon is the runtime. The <code>@controlroom/pi</code> extension is a thin front end. Third-party pi-subagents, pi-intercom, pi-background-tasks and pi-goal are <b>not</b> loaded in controlroom-launched pi.</td></tr>
 <tr><td>Contact policy</td><td>Sessions on the same task can see and message each other. A parent and its child always can. Anything else needs user approval. Messaging fails closed and always reports the outcome to the agent.</td></tr>
-<tr><td>Compatibility</td><td>Starts at <b>protocol 1.0</b>. The client store's and the agent daemon's schemas are at version 1 and edited in place until the first release, with no migration code: an older database is refused, and the user starts over (<code>docs/deployment.md</code>).</td></tr>
+<tr><td>Compatibility</td><td>Starts at <b>protocol 1.0</b>. The client store's and the agent daemon's schemas are at version 1 and edited in place until the first release, with no migration code: an older database is refused, and the user starts over (<code>docs/deployment.md</code>). The move to microVM agents is a hard cut: no migrations, no compatibility layers.</td></tr>
 <tr><td>Conventions</td><td>American spelling. No real hostnames, usernames, domains or deployment contexts in code, docs, tests, fixtures or commit messages (use example.com, alice, devbox). <code>README.md</code> is human-only.</td></tr>
 </table>
 
 <h2 id="arch">3. Architecture</h2>
-<pre><code>Browser ──WS──► controlroom-web (axum: OIDC, UI API, push, static)                 server (always on)
-                  └─ controller: store · hub · scheduler · attention
-                       │ unix socket (agent daemon API)
-                       ▼
-               controlroom-agentd
-                 runtime: sessions · queue · reconcile · injection · todos · questions ·
-                 mailbox · subagents · transcripts · credential broker
-                 supervisors ──► $SHELL -lc 'exec controlroom-pi --mode rpc …'  (cwd: the session's work/)
-                                  └─ @controlroom/pi ⇄ agent socket (ask_user, todo, notify_user)</code></pre>
+<pre><code>Browser ─WS─► controlroom-web + controller                         [host, user controlroom]
+               │  manifest /etc/controlroom/agents.json
+               │  systemd through polkit: microvm@&lt;a&gt; (start, stop, restart)
+               │  per agent: CH hybrid-vsock socket ──► guest controlroom-agentd (vsock port 1024)
+               │  models API over a unix socket
+               ▼
+           controlroom-accounts                                 [host, own user]       (planned)
+             keys, gateways, sign-ins, presets, token broker, probes
+             credentials socket ◄── egress (the peer's uid names the agent)
+           controlroom-egress-&lt;a&gt;, one per agent                [host, user cr-egress-&lt;a&gt;]
+             ◄── vsock port 3128 ── guest controlroom-vmbridge
+             routes (model accounts, forge, declared HTTP APIs, binary cache): credentials injected
+             CONNECT by policy (allowlist) outside denied networks; JSON-lines log
+microvm@&lt;a&gt;: cloud-hypervisor, no NIC; virtiofs /nix/store read-only + scratch overlay;
+             /home and /var/lib/controlroom volumes (btrfs subvolume per agent when available)
+   controlroom-agentd (user controlroom; runtime, supervisors, transcripts, sqlite)   (planned)
+     └─ pi --mode rpc (user agent, builtin tools) + @controlroom/pi
+   controlroom-vmbridge (127.0.0.1:80 and :3128 → host vsock port 3128)</code></pre>
 <table>
 <tr><th>Piece</th><th>Lives on</th><th>Role</th></tr>
-<tr><td><code>controlroom-web</code> + controller</td><td>server, hardened <code>DynamicUser</code></td><td>Auth, UI API, client store, hub, scheduler, attention and push. Restarts on deploys; sessions keep running meanwhile.</td></tr>
-<tr><td><code>controlroom-agentd</code></td><td>server, own user and unit (<code>KillMode=process</code>)</td><td>The runtime (sessions, queue, reconcile, injection, todos, questions, mailbox, subagents, transcripts), drivers and <code>agent</code> supervisors. Owns model credentials. Outlives web restarts and its own upgrades.</td></tr>
-<tr><td>pi + <code>@controlroom/pi</code></td><td>server, one supervised process per session</td><td>The agent, with pi's builtin tools in the session's work directory. <b>Temporary:</b> unconfined.</td></tr>
+<tr><td><code>controlroom-web</code> + controller</td><td>host, hardened unit</td><td>Auth, UI API, client store, hub, scheduler, attention and push; the agent manager (planned): reads the manifest, connects to each agent over vsock, starts and stops agents through polkit. Holds no provider secrets. Restarts on deploys; agents keep running meanwhile.</td></tr>
+<tr><td><code>controlroom-accounts</code> (planned)</td><td>host, own user</td><td>Today's credential half of the host agent daemon: the store of keys, gateways, OAuth sign-ins and presets, the token broker and its refresher, login and probes. Serves the controller (models API) and the egress processes (credentials socket, 11.2).</td></tr>
+<tr><td><code>controlroom-egress-&lt;a&gt;</code></td><td>host, user <code>cr-egress-&lt;a&gt;</code></td><td>The agent's only way out (11.2).</td></tr>
+<tr><td><code>microvm@&lt;a&gt;</code></td><td>host, microvm.nix's user <code>microvm</code></td><td>cloud-hypervisor and virtiofsd running the agent's VM (11.1).</td></tr>
+<tr><td><code>controlroom-agentd</code></td><td>guest, user <code>controlroom</code> (planned); today on the host</td><td>The runtime (sessions, queue, reconcile, injection, todos, questions, mailbox, subagents, transcripts), drivers and <code>agent</code> supervisors, for its one agent. Outlives controller restarts and its own upgrades. State on the VM's <code>/var/lib/controlroom</code> volume.</td></tr>
+<tr><td>pi + <code>@controlroom/pi</code></td><td>guest, user <code>agent</code> (planned); today on the host</td><td>The agent, one supervised process per session, with pi's builtin tools in the session's work directory. Inside the VM it has full access (passwordless sudo).</td></tr>
+<tr><td><code>controlroom-vmbridge</code></td><td>guest</td><td>Bridges the guest's <code>127.0.0.1:80</code> (route hosts) and <code>:3128</code> (<code>http(s)_proxy</code>) to the host's vsock port 3128, where the agent's egress listens.</td></tr>
 </table>
+<h3 id="trust">3.1 Trust boundaries</h3>
+<ul>
+<li><b>The guest is untrusted.</b> pi runs as <code>agent</code> with root in its VM, so everything the guest sends (agent daemon API traffic, feeds, notices, session ids) is input from a tenant. The controller keys everything by <code>(agent_id, session_id)</code>, with <code>agent_id</code> taken from the connection (the agent's vsock socket), never from <code>hello</code>; a session id already owned by another agent is rejected. Controller-owned facts (devices, contact grants, schedules, push targets, origins) never come from the guest. Push, notices and feed traffic are rate-limited per agent, with bounded per-agent queues (planned).</li>
+<li><b>Identity is the socket path.</b> The VM has no NIC: vsock is its only link, and cloud-hypervisor maps it to Unix sockets on the host. A guest connection to host port 3128 reaches its own agent's egress; the controller reaches the guest through the agent's <code>vsock.sock</code>. File permissions decide who may open which socket (14.2).</li>
+<li><b>Secrets stay on the host.</b> Model accounts live in the accounts service; declared secrets (forge tokens, HTTP API keys) are files read only by their agent's egress. The guest holds stand-ins. The controller process holds no provider secrets.</li>
+<li><b>One identity per egress.</b> Each agent's egress runs as its own user, holds only its agent's file secrets, can ask the credentials socket only for the accounts its agent declares, and can't reach the agent's <code>vsock.sock</code> or another agent's sockets, logs or credentials.</li>
+<li><b>The store is public to agents.</b> Every VM sees the host's <code>/nix/store</code> read-only: never put secrets in the store, and agent configurations are not private from other agents.</li>
+<li><b>Contact grants between sessions of one agent are UX, not a security control:</b> those sessions share a VM and its disks. Contact never crosses agents.</li>
+<li><b>Residual risks:</b> an agent can use an injected credential on the paths its route allows, and can exfiltrate through any allowlisted host or its model provider. Uplink bandwidth is shared. The VMM, the guest kernel and virtiofsd are the isolation's attack surface: keep them current.</li>
+</ul>
 <h3>Invariants (carried over from the prototype; they must hold)</h3>
 <ol>
 <li><b>Log before write:</b> every line sent to an agent goes into the transcript (and is fsynced) before the agent sees it.</li>
@@ -143,9 +169,11 @@ crates/
                  timeline store, injection, todos/auto-continue, children, mailbox.
                  Library only: no sockets, IO via traits; FakeDriver unit tests
   credentials/   per-session agent dir builder, credential manifest and helpers, credential
-                 routes, layout and names
+                 routes and their path rules, the credentials socket's messages, layout and names
   agentd/        bin controlroom-agentd: serve (agent daemon API, agent sockets), supervise,
                  ctl, doctor, credential, login
+  egress/        bin controlroom-egress: one agent's egress proxy (routes, CONNECT policy, log)
+  vsock/         vsock ports, cloud-hypervisor's hybrid vsock handshake; bin controlroom-vmbridge
   controller/    client store, hub (+ event bus), rpc/* (split), attention, scheduler,
                  agent daemon client
   web/           axum shell: OIDC/dev-token, hardening, ws, push, static
@@ -155,7 +183,8 @@ crates/
 extensions/pi/   @controlroom/pi (TypeScript pi extension)
 web/             Svelte SPA (src/lib/protocol generated)
 fixtures/        pi-rpc/   (sanitized, committed)
-nix/             rust.nix web.nix pi.nix module.nix agent-module.nix tests/ (NixOS VM tests)</code></pre>
+nix/             rust.nix web.nix pi.nix module.nix agent-module.nix tests/ (NixOS VM tests)
+                 microvm/ (agents.nix: services.controlroom.agents; guest.nix: the VM's base)</code></pre>
 
 <h2 id="protocol">5. Protocol (agent-neutral)</h2>
 <h3>5.1 Principles</h3>
@@ -191,6 +220,7 @@ nix/             rust.nix web.nix pi.nix module.nix agent-module.nix tests/ (Nix
 <tr><td><code>agent_live, resumable, model_unreachable?, credential_problem?</code></td><td>See 6.6 and 11.3</td></tr>
 </table>
 <h3>5.3 Agent daemon API (controller ↔ controlroom-agentd)</h3>
+<p>One agent daemon per agent, reached over vsock port 1024 through the agent's hybrid vsock socket (<code>CONNECT 1024</code>, then <code>OK</code>), with the same line-JSON protocol (planned; today the host agent daemon's local unix socket). The connection names the agent, not <code>hello</code> (§3.1).</p>
 <ul>
 <li><code>hello</code> (versions, capabilities, daemon id, controller id, role). <b>A daemon serves exactly one controller at a time:</b> a hello from a different controller is rejected while one is connected (a typed conflict error); a hello from the same controller replaces its old connection, so reconnects work. A local debugging client (<code>ctl</code>) connects with a debug role.</li>
 <li><code>sessions.subscribe {since_rev}</code>: summaries feed, with a snapshot fallback. A persisted rev log survives restarts; a resubscribe from a known rev gets the changes after it.</li>
@@ -219,7 +249,7 @@ nix/             rust.nix web.nix pi.nix module.nix agent-module.nix tests/ (Nix
 <p>A per-session unix socket and token (§9): <code>hello</code>, <code>question.ask|withdraw</code>, <code>todo.list|add|update</code>, <code>notify</code>, and the <code>state</code> notification (todos, open questions, auto-continue). Details: <code>docs/protocol.md</code> §7.</p>
 
 <h2 id="daemon">6. Agent daemon: supervisor, runtime, drivers</h2>
-<p>The runtime, the drivers and the <code>agent</code> supervisors run in the <b>agent daemon</b> on the server (<code>agent.sqlite</code>).</p>
+<p>The runtime, the drivers and the <code>agent</code> supervisors run in the <b>agent daemon</b> (<code>agent.sqlite</code>): planned in each agent's VM as the user <code>controlroom</code>, with its state on the VM's <code>/var/lib/controlroom</code> volume and pi's supervisors started as <code>agent</code>; today one agent daemon on the server.</p>
 <h3>6.1 Supervisor</h3>
 <ul>
 <li>flock single writer, log-then-fsync-then-write, partial-tail recovery, one writer role, exit drain, setsid re-exec, SIGHUP ignored, <code>meta</code> record, <code>sync</code>.</li>
@@ -324,7 +354,7 @@ It pauses with attention when only blocked items remain, after 3 runs with no pr
 
 <h2 id="tools">9. Agent tools and front ends</h2>
 <ul>
-<li><b>pi's builtin tools</b> (<code>read write edit bash grep find ls</code>) work in the session's work directory on the server. <b>Temporary:</b> unconfined.</li>
+<li><b>pi's builtin tools</b> (<code>read write edit bash grep find ls</code>) work in the session's work directory: in the agent's VM, next to its files (planned); today on the server, <b>temporarily</b> unconfined. Network tools go through the agent's egress (11.2): <code>http(s)_proxy</code> point at the guest's bridge, and route hosts resolve to it.</li>
 <li><b>controlroom's tools</b>, from <code>@controlroom/pi</code>:
 <ul>
 <li><code>ask_user {questions}</code>: always non-blocking; <code>{"withdraw": question_id}</code>;</li>
@@ -353,18 +383,44 @@ It pauses with attention when only blocked items remain, after 3 runs with no pr
 <li>Message contents are visible in both sessions' timelines.</li>
 </ul>
 
-<h2 id="isolation">11. Isolation and credentials</h2>
-<div class="call warn"><b>Temporary:</b> pi runs as the agent daemon's user, in its session's work directory, with nothing confining it: it can read what that user can, including other sessions' files and the daemon's state. Run only trusted work until agents run in VMs.</div>
-<p>Each session's agent dir holds stand-ins, and the real keys and sign-ins live with the agent daemon (11.3); until the VM lane, pi runs unconfined as the agent daemon's user and can read them. The credential routes and the broker are in place for the proxy lane, which injects the real credentials into model requests.</p>
-<h3>11.1 Per-session layout (owned by the agent daemon)</h3>
-<pre><code>sessions/&lt;id&gt;/agent/   PI_CODING_AGENT_DIR: generated settings.json (keep-list, "transport":"sse"),
-                        sanitized models.json (no literal keys), auth.json with FAKE tokens,
-                        npm → pinned extension bundle, pi sessions/
-sessions/&lt;id&gt;/home/    HOME                      sessions/&lt;id&gt;/tmp/  TMPDIR (seed jiti cache)
-sessions/&lt;id&gt;/work/    pi's cwd
-sessions/&lt;id&gt;/credentials.json  the credential manifest (for the broker)
-sessions/&lt;id&gt;/launch.env        the launch's environment (session id, agent socket, token)</code></pre>
-<h3>11.3 Credentials</h3>
+<h2 id="isolation">11. Isolation, egress and credentials</h2>
+<div class="call warn"><b>Temporary:</b> until the guest agent daemon lands (§17), sessions run in the host agent daemon: pi runs as its user, in its session's work directory, with nothing confining it, and can read what that user can, including other sessions' files, the daemon's state and the real keys and sign-ins (11.3). Run only trusted work there. 11.4 describes that layout.</div>
+<h3 id="vm">11.1 The agent VM</h3>
+<ul>
+<li><b>Hypervisor:</b> cloud-hypervisor through microvm.nix, run by <code>microvm@&lt;a&gt;</code> as microvm.nix's user <code>microvm</code>. <b>No NIC:</b> vsock is the only link, through cloud-hypervisor's hybrid vsock (a Unix socket per VM on the host; a guest connection to host port <i>P</i> lands on <code>&lt;socket&gt;_P</code>). The vsock CID is a constant: identity is the socket path.</li>
+<li><b>Store:</b> the host's <code>/nix/store</code> over virtiofs, read-only, under a writable overlay that is <b>scratch</b>, recreated at every start (the guest's Nix database lives on its tmpfs root, and a persistent overlay would go stale against the host's store). The guest's nix-daemon substitutes only from the agent's declared caches, through its routes, and its flake registry pins <code>nixpkgs</code> to the agent's declared nixpkgs. Durable tools belong in the agent's Nix file.</li>
+<li><b>Volumes:</b> <code>/home</code> (the agent's home, its work directories and pi's sessions) and <code>/var/lib/controlroom</code> (the guest agent daemon's state, kept apart from what the agent can fill), ext4 images in the agent's <code>volumes</code> directory, a btrfs subvolume when the state directory is on btrfs (a snapshot of an agent is one subvolume snapshot). The root is a tmpfs.</li>
+<li><b>Users:</b> <code>agent</code> (pi and the console; passwordless sudo: full access inside) and <code>controlroom</code> (the guest agent daemon, planned).</li>
+<li><b>Clock:</b> <code>ptp_kvm</code> and chrony with the PHC as its reference clock, stepping large offsets: correct time without a network, also after the VM was stopped.</li>
+<li><b>From the Nix file:</b> packages and extra NixOS modules, pi's settings, <code>AGENTS.md</code> and skills (under <code>/etc/controlroom/pi</code>, for the guest agent daemon to put into pi's agent dir), git identity for the forge. Providers and stand-ins come at runtime from the controller (<code>models.configure</code>, planned).</li>
+<li><b>Upgrades:</b> a host switch never restarts a running VM (<code>restartIfChanged = false</code>). The controller detects a changed configuration from microvm.nix's <code>booted</code> and <code>current</code> links and restarts the agent at a safe point (planned). A restart keeps <code>/home</code>, <code>/var/lib/controlroom</code> and pi's sessions; the store overlay and the root are reset.</li>
+<li><b>Idle stop</b> (planned): an agent with no running session and no live work for N minutes is stopped; a call addressed to it starts it again (a cold boot of several seconds). No memory snapshots.</li>
+</ul>
+<h3 id="egress">11.2 Egress</h3>
+<p>One <code>controlroom-egress</code> process per agent (<code>controlroom-egress-&lt;a&gt;.service</code>, user <code>cr-egress-&lt;a&gt;</code>), configured by a JSON file generated from the agent's declaration, listening on the agent's <code>vsock.sock_3128</code>. In the guest, <code>controlroom-vmbridge</code> forwards <code>127.0.0.1:80</code> and <code>127.0.0.1:3128</code> to it; the guest's <code>http_proxy</code>/<code>https_proxy</code> point at <code>:3128</code> (<code>NODE_USE_ENV_PROXY=1</code> for pi), and the hosts of file routes resolve to <code>127.0.0.1</code>. Each request is one of:</p>
+<ul>
+<li><b>A route:</b> plain HTTP to a virtual host, forwarded to the route's upstream (HTTP or HTTPS). Two kinds:
+<ul>
+<li><b>File routes</b> (<code>routes.&lt;name&gt;</code>, <code>&lt;name&gt;.internal</code> or a declared host): forge, declared HTTP APIs and binary caches. A credentialed one has a secret file (systemd <code>LoadCredential</code>), read at start and again on reload (<code>systemctl reload</code> refreshes the credential and sends SIGHUP).</li>
+<li><b>Account routes</b> at <code>&lt;account&gt;.models.internal</code>, one for each account the agent's <code>models.accounts</code> lists: the route (upstream origin, header, format, path rules) and the token come from the accounts service's credentials socket at request time, cached briefly. An account the agent doesn't declare is refused (403, logged).</li>
+</ul></li>
+<li><b>Credentials:</b> on a credentialed route the proxy removes the guest's <code>authorization</code> and <code>x-api-key</code> and sets the route's header (e.g. <code>Authorization: Bearer &lt;secret&gt;</code>). A credentialed route requires <code>METHOD path-glob</code> rules (<code>*</code> one segment or part of one, <code>**</code> any number), <b>default-deny</b>, matched on the normalized path: percent-decoded, dot segments resolved (a <code>..</code> that would leave the base is refused), empty segments dropped; the normalized path is what goes upstream, below the upstream's base path. An optional method list applies to any route.</li>
+<li><b>Credential problems:</b> when a credential can't be produced (a missing or empty secret, the accounts service unreachable, an account signed out or failing to refresh), the proxy answers <code>503</code> with <code>x-controlroom-credential-problem: &lt;account or route&gt;</code> and a short body. The runtime treats that as a credential problem, not a connection error, so it doesn't self-heal-restart (planned).</li>
+<li><b>CONNECT <code>host:port</code>:</b> a TCP tunnel when the policy allows it and the name resolves outside the <b>denied networks</b> (loopback, unspecified, RFC 1918, CGNAT, link-local, ULA and multicast by default; overridable per agent). The resolved addresses are checked and dialed, so a name that resolves into a denied network stays closed (DNS rebinding). The policy is a trait; <code>allowlist</code> (<code>host[:port]</code>, port 443 by default, <code>*.domain</code> for subdomains) is the only one today. TLS passes through uninspected: no TLS interception. A CONNECT to a route's host on port 80 is served by the proxy itself, as routes (Node's proxy support tunnels <code>http://</code> too), with one level of nesting.</li>
+<li><b>Anything else</b> (cleartext HTTP to a host that isn't a route) is refused.</li>
+</ul>
+<p><b>Limits:</b> caps on concurrent connections and tunnels, an idle timeout and a total timeout per connection, and systemd limits on the unit (<code>MemoryMax</code>, <code>TasksMax</code>, <code>LimitNOFILE</code>).</p>
+<p><b>Log:</b> one JSON line per request or tunnel, written when it ends, never with a secret: <code>{ts, agent, kind: route|connect|http, method, host, port, route?, path?, status, decision: allowed|denied, reason?, bytes_up, bytes_down, duration_ms}</code>. Denied lines are rate-limited; what is dropped is counted in a <code>suppressed</code> line. The file (<code>/var/log/controlroom-egress/&lt;a&gt;/egress.jsonl</code>) rotates by size (10 MiB, three old files), readable by the controller's group (the Agent page's egress log, planned).</p>
+<p><b>The credentials socket</b> (served by the accounts service, planned): one Unix socket, reachable by the egress users only. The service maps the peer's uid to an agent through the manifest's <code>egress_user</code> and serves only the accounts that agent declares. Line-JSON, one request and one answer per line:</p>
+<pre><code>{"method":"route","account":"work"}
+  → {"ok":{"upstream":"https://api.example.com","header":"authorization","format":"Bearer {}",
+          "allow":["POST /v1/messages","GET /v1/models"],"cache_ttl_secs":60}}
+{"method":"token","account":"work","valid_for_secs":360}
+  → {"ok":{"token":"…","expires_at":1767225600000}}
+any → {"error":{"kind":"unknown_account|not_declared|signed_out|refresh_failed|unavailable","message":"…"}}</code></pre>
+<p><code>valid_for_secs</code> asks for a token valid at least that long (the broker's validity semantics, 11.3); <code>expires_at</code> is unix ms, absent for keys. The egress caches a route and a token for the route's <code>cache_ttl_secs</code>. <b>Residual risk:</b> an agent can use an injected credential on the paths its rules allow, and send data to any allowlisted host.</p>
+<h3 id="credentials">11.3 Credentials</h3>
+<p>Planned: these move from the host agent daemon into <code>controlroom-accounts</code> (§3), which serves the controller's Settings › Models and the egress processes' credentials socket (11.2); a VM never holds a real credential, and rotating a key or refreshing a token needs no relaunch. Today they live in the host agent daemon, as follows. Each session's agent dir holds stand-ins (11.4).</p>
 <ul>
 <li><b>Two sources, one launch:</b> providers are configured in <b>Settings › Models</b> (stored by the agent daemon in <code>&lt;state&gt;/models/</code>: metadata in <code>providers.json</code>, keys in the 0600 <code>keys.json</code>) or declaratively on the server (Nix: <code>credentials.toml</code> routes, pi's <code>models.json</code>/<code>settings.json</code>, <code>LoadCredential</code>), shown read-only in the UI. Each launch merges them; <b>the server's configuration wins on a name clash</b> (a provider is the server's when <code>credentials.toml</code> routes it, <code>models.json</code> defines it or <code>auth.json</code> holds a key for it), and the UI shows the clash. Changes apply to new launches: a running agent launched before a change is replaced by the agent daemon right before its next run (6.6), so a provider added in Settings › Models reaches it without a restart. The session's ⋯ menu keeps <b>Restart agent</b> as the manual escape hatch (<code>session.restart</code>, logged with the device): a fresh launch (agent dir, credential routes and defaults) that resumes the conversation (a running turn stops, after a one-line confirm). A model request that fails at the connection level anyway restarts the agent once (self-healing, 6.6).</li>
 <li><b>Routes from the UI</b> come only from presets checked against pi's provider code (Anthropic <code>x-api-key</code>, OpenAI <code>Authorization: Bearer</code> for <code>POST /v1/responses</code>, Google <code>x-goog-api-key</code>, OpenRouter, and the subscriptions Anthropic and ChatGPT/Codex) and from explicit custom OpenAI-compatible gateways (<code>POST &lt;base path&gt;/chat/completions</code>), so the proxy's allow-list stays deliberate. Models come from pi (<code>controlroom-pi-models list</code> on the merged config), never from presets.</li>
@@ -375,13 +431,22 @@ sessions/&lt;id&gt;/launch.env        the launch's environment (session id, agen
 <li><b>Named accounts</b> (e.g. personal and work subscriptions): a preset or a UI gateway can have several accounts (<code>models.add_account {provider, name}</code>, <code>models.rename_account</code>, <code>models.remove</code>), each with its own key, pasted token or sign-in. pi keeps one credential per provider id, so <b>each added account is a provider of its own for pi</b>, with an id derived from its name when added (<code>anthropic-work</code>; kept on rename; never a preset's, a server-declared, a stored or a pi-known id). The provider itself is its first account: the credential stored before accounts existed is the account <code>default</code>, unchanged and renamable. A launch defines each added account in the session's <code>models.json</code> with its provider's models (pi's own definitions, fetched by <code>controlroom-pi-models list --definitions &lt;provider&gt;</code> when Settings › Models is opened or changed and kept in <code>models/definitions.json</code>, so no model ids are hard-coded; a gateway account copies its gateway's entry), gives it its provider's route under its own id, and puts an API-key stand-in in the session <code>auth.json</code>: the placeholder for a key, <code>sk-ant-oat01-controlroom-placeholder</code> for an Anthropic subscription token or sign-in (pi takes its subscription path by that marker whatever the provider id), and for a ChatGPT sign-in an unsigned JWT with only the account claim (pi reads the account id from whatever key it sends). pi has sign-in flows only for its own provider ids, so an account never gets an <code>oauth</code> entry; nothing pi does on its own provider id beyond the request (e.g. per-plan model filtering) applies to an account. An account's sign-in is <b>its own pi <code>auth.json</code></b> in <code>models/accounts/&lt;id&gt;/</code> (0700), keyed by the provider pi signed in to: the UI's sign-in runs pi's login there, and the token broker refreshes it there (the manifest's <code>oauth_accounts</code> tell <code>controlroom-agentd credential</code> which) with pi's locked refresh, so refreshes never cross accounts and the agent daemon stays the only refresher. Each account's key is under its own id in <code>keys.json</code>. Switching account in a session is a model change; usage is attributed per account from the provider of each model call (the reply's, else the session's current model's), summed by the runtime in hourly buckets per session and shown per account in Settings › Models (last 24 hours, 7 days, all time, over the sessions not deleted); the header's usage line names the account of the session's model when its provider has several. A server-declared preset keeps its server credential as its first account and can still get UI accounts; non-preset server providers get none (no verified route to copy).</li>
 <li><b>Defaults</b> (provider, model, thinking level) set in Settings › Models override the server's <code>settings.json</code> in each new session's settings; the server's file is never rewritten. They can name an account; without defaults pi prefers a provider's first account (its own provider ids come before the accounts').</li>
 <li><b>Provider keys in the agent daemon's environment</b> (<code>OPENAI_API_KEY</code>, …: pi's env-key table) are removed at startup, so a session never inherits them.</li>
-<li><b>Residual risk</b> (with the proxy lane): an agent can <i>use</i> the injected credential on allowed hosts, so endpoint policies are mandatory. Never put secrets in argv, because <code>/proc/*/cmdline</code> is readable.</li>
+<li><b>Never put secrets in argv</b>: <code>/proc/*/cmdline</code> is readable.</li>
 </ul>
+<h3>11.4 Per-session layout (the host agent daemon, temporary)</h3>
+<pre><code>sessions/&lt;id&gt;/agent/   PI_CODING_AGENT_DIR: generated settings.json (keep-list, "transport":"sse"),
+                        sanitized models.json (no literal keys), auth.json with FAKE tokens,
+                        npm → pinned extension bundle, pi sessions/
+sessions/&lt;id&gt;/home/    HOME                      sessions/&lt;id&gt;/tmp/  TMPDIR (seed jiti cache)
+sessions/&lt;id&gt;/work/    pi's cwd
+sessions/&lt;id&gt;/credentials.json  the credential manifest (for the broker)
+sessions/&lt;id&gt;/launch.env        the launch's environment (session id, agent socket, token)</code></pre>
 <h2 id="controller">12. Controller and web server</h2>
 <ul>
 <li><b>Client store</b> (owner-scoped repos, dangling task links allowed; schema version 1), attention, push and dedup, OIDC, hardening and static serving.</li>
 <li><b>Hub</b> with an <b>event bus</b> (summary changes). Sessions come from the agent daemon (global). Policy and the timeline cache subscribe to the bus.</li>
-<li><b>Agent daemon client:</b> one local socket connection; resubscribes (<code>sessions.subscribe</code>, open sessions) after a reconnect; the scheduler fires <code>session.prompt</code> on it.</li>
+<li><b>Agent manager</b> (planned): reads the manifest (14.2) at start and on change; one agent daemon client per agent over its vsock socket, reconnecting with backoff; starts, stops and restarts agents through <code>systemctl</code> (polkit allows only the declared units); agent state <code>stopped | starting | running | failed</code>, plus <code>config_changed</code>; feeds merged across agents.</li>
+<li><b>Agent daemon client:</b> today one local socket connection; resubscribes (<code>sessions.subscribe</code>, open sessions) after a reconnect; the scheduler fires <code>session.prompt</code> on it.</li>
 <li><b>RPC:</b> split by namespace, pass-through methods table-driven. Concurrency is capped per WebSocket connection, and sockets close on logout or expiry.</li>
 <li><b>Store writes</b> touch only the columns that changed. Whole-row read-modify-write across an <code>await</code> caused the prototype's lost-update bug.</li>
 <li><b>Auth:</b> sessions are tagged with the auth mode and subject, and the allow-list is re-checked on every request.</li>
@@ -421,33 +486,79 @@ sessions/&lt;id&gt;/launch.env        the launch's environment (session id, agen
 <li><b>PWA resume:</b> when the page comes back (<code>visibilitychange</code> to visible, <code>pageshow</code>, <code>resume</code>, <code>online</code>), a closed connection reconnects at once instead of waiting out its backoff, and an open one is probed (it may be half-open after a suspend: an unanswered probe drops and reconnects it).</li>
 </ul></li>
 <li><b>Testing:</b> Playwright against the real <code>controlroom-web</code> plus <code>fake-agent</code> and pi-RPC fixtures. A small fixture-replay mock is kept for design work only. There is <b>no</b> second TypeScript implementation of the daemon.</li>
-<li><b>Keyboard: vim-forward</b> (Settings \u203a General can turn each part off):
+<li><b>Keyboard: vim-forward</b> (Settings › General can turn each part off):
 <ul>
 <li><b>Pane focus with <code>Ctrl-h/j/k/l</code></b>, like vim-tmux-navigator. It moves focus spatially between visible panes (rail, session list, timeline, todo, notifications, tasks board) and works from inside text fields.
 </li>
 <li><b>Lists and the timeline:</b> <code>j/k</code> move, <code>h/l</code> collapse or expand (groups, tree nodes, timeline items), <code>gg</code>/<code>G</code> go to top or bottom, <code>Enter</code>/<code>o</code> open, <code>/</code> search, <code>n/N</code> next or previous match, <code>gr</code> cycles the grouping.</li>
-<li><b><code>:</code> opens the command palette</b> (the same as \u2318K), with commands like <code>:approve</code>, <code>:new</code>, <code>:task</code>, <code>:goto &lt;session&gt;</code>, <code>:settings</code>.</li>
+<li><b><code>:</code> opens the command palette</b> (the same as ⌘K), with commands like <code>:approve</code>, <code>:new</code>, <code>:task</code>, <code>:goto &lt;session&gt;</code>, <code>:settings</code>.</li>
 <li><b>The composer</b> has an optional vim mode (CodeMirror plus vim, off by default because Enter-to-send changes). In vim mode, normal-mode <code>Enter</code> sends and <code>i</code> starts insert.</li>
 </ul></li>
 </ul>
 
 <h2 id="deploy">14. Deployment and packaging</h2>
 <ul>
-<li><b>Nix flake</b> (crane plus rust-overlay):
+<li><b>Nix flake</b> (crane plus rust-overlay; microvm.nix pinned):
 <ul>
 <li><code>controlroom-agentd</code> and <code>controlroom-web</code> (with the UI embedded);</li>
+<li><code>controlroom-egress</code> and <code>controlroom-vmbridge</code>;</li>
 <li><code>web-dist</code> (pnpm fetchDeps);</li>
 <li><code>controlroom-pi</code> (pinned pi, <code>@controlroom/pi</code>, a launcher that applies the keep-list, the OAuth and models helpers), used by the agent daemon only;</li>
 <li>checks: clippy, fmt, tests, web-check, TS drift, the concept-ban gate, NixOS VM tests.</li>
 </ul></li>
-<li><b>NixOS module</b> <code>services.controlroom</code>:
+<li><b>NixOS module</b> <code>services.controlroom</code> (<code>nixosModules.default</code>):
 <ul>
 <li>the web server: hardened <code>DynamicUser</code>; <code>LoadCredential</code> for the OIDC secret and the VAPID key; <code>listenAddress</code>/<code>port</code>/<code>publicUrl</code>;</li>
-<li><code>services.controlroom.agent</code>, the agent daemon: static user and group <code>controlroom-agent</code>, <code>StateDirectory</code>, <code>KillMode=process</code> (detached supervisors outlive restarts), no <code>MemoryDenyWriteExecute</code> (Node needs W^X), the <code>controlroom-pi</code> bundle on its <code>PATH</code>, model credentials via <code>LoadCredential</code>/sops, its configuration (<code>agents.toml</code>, <code>credentials.toml</code>) in <code>/etc/controlroom-agent</code>; its socket <code>/run/controlroom-agent/agentd.sock</code> is shared with the web unit through a common supplementary group.</li>
+<li><code>services.controlroom.agent</code>, the host agent daemon (temporary, until the guest agent daemon): static user and group <code>controlroom-agent</code>, <code>StateDirectory</code>, <code>KillMode=process</code> (detached supervisors outlive restarts), no <code>MemoryDenyWriteExecute</code> (Node needs W^X), the <code>controlroom-pi</code> bundle on its <code>PATH</code>, model credentials via <code>LoadCredential</code>/sops, its configuration (<code>agents.toml</code>, <code>credentials.toml</code>) in <code>/etc/controlroom-agent</code>; its socket <code>/run/controlroom-agent/agentd.sock</code> is shared with the web unit through a common supplementary group.</li>
 </ul>
 The reverse proxy, TLS and IdP registration live in the deployer's own config.</li>
-<li><b>VM tests:</b> the module in a VM (credentials, OIDC rendering, hardening, exposure), and the browser end-to-end test: one server VM (web, agent daemon, the pi bundle, the mock model and a mock push service) covering a session across an agent daemon restart, Web Push held while a tab is in use, questions, schedules and Settings › Models.</li>
+<li><b>The agent host module</b> <code>services.controlroom.agentHost</code> and <code>services.controlroom.agents.&lt;name&gt;</code> (<code>nixosModules.agents</code>, with microvm.nix's host module; 14.1).</li>
+<li><b>VM tests:</b> the module in a VM (credentials, OIDC rendering, hardening, exposure), and the browser end-to-end test: one server VM (web, agent daemon, the pi bundle, the mock model and a mock push service) covering a session across an agent daemon restart, Web Push held while a tab is in use, questions, schedules and Settings › Models. <code>microvm-test</code> (a package, not a check; nested KVM): one agent microVM with its egress, mock upstreams and a stand-in credentials socket.</li>
 </ul>
+<h3 id="agents-module">14.1 Agents in Nix</h3>
+<p>Each agent is declared in its own Nix file as <code>services.controlroom.agents.&lt;name&gt;</code>; names match <code>^[a-z][a-z0-9-]{0,20}$</code> (they become user names). Each declaration produces the VM (<code>microvm.vms.&lt;name&gt;</code>, unit <code>microvm@&lt;name&gt;</code>, never restarted by a host switch), its egress unit <code>controlroom-egress-&lt;name&gt;</code> with its generated config, and its manifest entry.</p>
+<table>
+<tr><th>Option</th><th>Meaning</th></tr>
+<tr><td><code>memory</code>, <code>vcpus</code></td><td>RAM in MiB (about 280 MiB per concurrent pi session, plus the guest's base), virtual CPUs.</td></tr>
+<tr><td><code>homeSize</code>, <code>stateSize</code>, <code>storeOverlaySize</code></td><td>The <code>/home</code> and <code>/var/lib/controlroom</code> volumes and the scratch store overlay, in MiB.</td></tr>
+<tr><td><code>autostart</code></td><td>Start with the host (default off: controlroom starts agents).</td></tr>
+<tr><td><code>models.accounts</code></td><td>The model account names the agent may use, each served at <code>&lt;account&gt;.models.internal</code> (11.2).</td></tr>
+<tr><td><code>routes.&lt;name&gt;</code></td><td><code>{host, upstream, methods, allow, secretFile, header, format}</code>: a file route (11.2). <code>host</code> defaults to <code>&lt;name&gt;.internal</code>; <code>secretFile</code> is a root-only file outside the store; <code>allow</code> (<code>METHOD path-glob</code>) is required with a secret; <code>format</code> puts the secret into the header (<code>Bearer {}</code>).</td></tr>
+<tr><td><code>forge</code></td><td>The agent's forge account: a route at <code>forge.internal</code> (the route's fields, <code>format</code> <code>token {}</code> by default) plus <code>gitName</code> and <code>gitEmail</code> for the guest's git identity.</td></tr>
+<tr><td><code>egress.allow</code>, <code>egress.denyNetworks</code></td><td>CONNECT allowlist (<code>host[:port]</code>, <code>*.domain</code>); the denied networks (default: 11.2).</td></tr>
+<tr><td><code>substituters</code>, <code>trustedPublicKeys</code>, <code>nixpkgs</code></td><td>The guest's binary caches (on route hosts), their keys, and the nixpkgs its registry pins.</td></tr>
+<tr><td><code>packages</code>, <code>modules</code></td><td>Guest packages and extra guest NixOS modules.</td></tr>
+<tr><td><code>pi.settings</code>, <code>pi.agentsMd</code>, <code>pi.skills</code></td><td>pi's settings, <code>AGENTS.md</code> and skills for the agent.</td></tr>
+</table>
+<p><code>services.controlroom.agentHost</code>: the packages (<code>egress</code>, <code>vmbridge</code>), <code>controllerUser</code> (joins the group <code>controlroom-agents</code>; polkit lets it start, stop and restart exactly the declared <code>microvm@&lt;name&gt;</code> units), <code>accountsSocket</code>, and the read-only <code>manifest</code>.</p>
+<p><b>Permissions</b> (§3.1):</p>
+<table>
+<tr><th>Path</th><th>Owner, mode</th><th>Reached by</th></tr>
+<tr><td><code>/run/controlroom-agents/&lt;a&gt;/</code></td><td><code>microvm:controlroom-agents</code> 1710, ACL <code>cr-egress-&lt;a&gt;:rwx</code></td><td>cloud-hypervisor, the controller's group (search only), the agent's egress</td></tr>
+<tr><td><code>…/vsock.sock</code> (the guest's vsock)</td><td><code>microvm:controlroom-agents</code> 0660</td><td>the controller's group</td></tr>
+<tr><td><code>…/api.sock</code> (cloud-hypervisor's API)</td><td><code>microvm</code>, owner only</td><td>cloud-hypervisor's user</td></tr>
+<tr><td><code>…/vsock.sock_3128</code> (egress listener)</td><td><code>cr-egress-&lt;a&gt;:cr-egress-&lt;a&gt;</code> 0660; <code>microvm</code> is in the group</td><td>cloud-hypervisor</td></tr>
+<tr><td><code>/run/credentials/controlroom-egress-&lt;a&gt;.service/</code></td><td><code>cr-egress-&lt;a&gt;</code>, owner only</td><td>the agent's egress</td></tr>
+<tr><td><code>/var/log/controlroom-egress/&lt;a&gt;/</code></td><td><code>cr-egress-&lt;a&gt;:controlroom-agents</code> 2750, files 0640</td><td>the egress writes, the controller's group reads</td></tr>
+<tr><td>the credentials socket</td><td>group <code>controlroom-credentials</code> (the egress users)</td><td>the egress processes</td></tr>
+<tr><td><code>/var/lib/microvms/&lt;a&gt;/volumes/</code></td><td><code>microvm:kvm</code> 0770</td><td>cloud-hypervisor</td></tr>
+</table>
+<p><b>Limits:</b> <code>MemoryMax</code>, <code>TasksMax</code> and <code>LimitNOFILE</code> on the egress, VM and virtiofsd units (the VM's <code>MemoryMax</code> is its RAM plus the VMM's overhead).</p>
+<h3 id="manifest">14.2 The agent manifest (contract, version 1)</h3>
+<p>The host module writes <code>/etc/controlroom/agents.json</code> (also <code>services.controlroom.agentHost.manifest</code>). It is how controlroom discovers agents. Consumers ignore fields they don't know; additions keep <code>version</code> 1, anything else is a new version.</p>
+<pre><code>{"version": 1,
+ "agents": [{
+   "name": "agent-alpha",                       // the agent's id everywhere
+   "memory": 2048, "vcpus": 2,                  // MiB, count
+   "vm_unit": "microvm@agent-alpha.service",
+   "egress_unit": "controlroom-egress-agent-alpha.service",
+   "egress_user": "cr-egress-agent-alpha",      // the credentials socket maps this uid to the agent
+   "vsock_socket": "/run/controlroom-agents/agent-alpha/vsock.sock",
+   "egress_log": "/var/log/controlroom-egress/agent-alpha/egress.jsonl",
+   "routes": [{"name": "forge", "host": "forge.internal"}],   // file routes: names and hosts only
+   "accounts": ["work"],                        // models.accounts
+   "egress_allow": ["github.com", "*.example.org"]
+ }]}</code></pre>
 
 <h2 id="bugs">16. Known-bug checklist (must not come back)</h2>
 <table>
@@ -468,13 +579,17 @@ The reverse proxy, TLS and IdP registration live in the deployer's own config.</
 </table>
 <p class="small">Full findings with prototype file and line references: <code>controlroom-artifacts/reviews/*.final.md</code>.</p>
 
-<h2 id="plan">17. Next lanes</h2>
+<h2 id="plan">17. Lanes</h2>
+<p>Built: the egress proxy and the guest bridge, the agent host module and the manifest v1, and the microVM test. Planned, in order:</p>
 <table>
 <tr><th>Lane</th><th>Adds</th></tr>
-<tr><td>VM runtime</td><td>Each agent a microVM: the launcher, the guest (pi with its builtin tools inside), vsock from the controller. Replaces the temporary unconfined launch.</td></tr>
-<tr><td>Proxy</td><td>The VM's only network: a host-side HTTP proxy that injects credentials (the credential routes and the broker of 11.3) and enforces an allowlist.</td></tr>
-<tr><td>Agents</td><td>An agent is a microVM and a tenant, declared in its own Nix file; the agents UI (rail, scoping, contact grants per agent, model policy per agent).</td></tr>
-<tr><td>Add back later</td><td>A VM console (the browser terminal pieces are in git history), background jobs with exit and follow wakes, max-age recycling of long-lived agents.</td></tr>
+<tr><td>Accounts and the guest agent daemon</td><td><code>controlroom-accounts</code> with the credentials socket and the preset table; the agent daemon in the VM on vsock (user <code>controlroom</code>, state on <code>/var/lib/controlroom</code>), <code>models.configure</code> (providers with stand-ins; the guest lists models with its own pi); the controller connects to the manifest's single agent. The host agent daemon and its module go. The microVM end-to-end test joins the gate.</td></tr>
+<tr><td>N agents</td><td>The agent manager (manifest watch, lifecycle through polkit, agent state), <code>(agent, session)</code> keying (§3.1), <code>agent_id</code> on sessions, tasks, schedules and contact grants, credential problems per agent and account, configuration changes applied at a safe point, start on demand.</td></tr>
+<tr><td>Agents UI</td><td>The rail by agent, the Agent page (resources, routes, allowlist, egress log, actions), new session by agent, which agents use each account, the empty state; with one agent the UI looks as it does without agents.</td></tr>
+<tr><td>VM console</td><td>The user's terminal as <code>agent</code> in the VM, through the guest agent daemon (the browser terminal pieces are in git history).</td></tr>
+<tr><td>Idle stop</td><td>Stop idle agents, start them on demand, and their UI states.</td></tr>
+<tr><td>Multi-agent end to end</td><td>Multi-agent browser specs, the remaining docs, a final audit.</td></tr>
+<tr><td>Later</td><td>Background jobs with exit and follow wakes, other egress policies (open with log, approval on first use), max-age recycling.</td></tr>
 </table>
 
 <h2 id="process">18. Process rules (for the supervising agent)</h2>
