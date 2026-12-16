@@ -64,7 +64,7 @@ impl Agentd {
         self.path().join("state")
     }
 
-    /// The configuration directory (`agents.toml`, `credentials.toml`).
+    /// The configuration directory (`agents.toml`).
     pub fn config(&self) -> PathBuf {
         self.path().join("config")
     }

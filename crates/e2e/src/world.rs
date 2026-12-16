@@ -1,5 +1,6 @@
-//! The whole topology of one test: the controller (in process, UI API) and the real agent
-//! daemon.
+//! The whole topology of one test: the controller (in process, UI API), the real agent daemon
+//! behind a stand-in hybrid vsock socket, and the real accounts service, with a manifest
+//! declaring the agent `agent-alpha` and its accounts.
 
 use std::path::Path;
 use std::time::Duration;
@@ -10,9 +11,14 @@ use controlroom_protocol::ui::AuthMode;
 use serde_json::json;
 use tokio::time::Instant;
 
+use crate::accounts::Accounts;
 use crate::agentd::Agentd;
+use crate::vsock::HybridVsock;
 
-/// The controller, the agent daemon and one browser tab.
+/// The accounts the test agent declares.
+pub const ACCOUNTS: &[&str] = &["anthropic"];
+
+/// The controller, the agent daemon, the accounts service and one browser tab.
 pub struct World {
     /// A UI connection with the state feed mirrored.
     pub ui: UiDriver,
@@ -20,6 +26,9 @@ pub struct World {
     pub controller: Controller,
     /// The agent daemon.
     pub agentd: Agentd,
+    /// The accounts service.
+    pub accounts: Accounts,
+    _vsock: HybridVsock,
     store: tempfile::TempDir,
 }
 
@@ -35,17 +44,28 @@ fn tuning() -> Tuning {
 }
 
 impl World {
-    /// Starts the agent daemon and the controller, and connects a browser tab.
+    /// Starts the agent daemon, the accounts service and the controller, and connects a
+    /// browser tab.
     pub async fn start() -> Self {
         let mut agentd = Agentd::new();
         agentd.start().await;
         let store = tempfile::tempdir().unwrap();
-        let controller = start_controller(store.path(), &agentd.socket());
+        let vsock = HybridVsock::start(&store.path().join("vsock.sock"), agentd.socket());
+        let manifest = store.path().join("agents.json");
+        let agents = json!({"version": 1, "agents": [{
+            "name": "agent-alpha", "vsock_socket": vsock.path(),
+            "egress_user": "cr-egress-agent-alpha", "accounts": ACCOUNTS
+        }]});
+        std::fs::write(&manifest, agents.to_string()).unwrap();
+        let accounts = Accounts::start(&manifest).await;
+        let controller = start_controller(store.path(), &accounts);
         let ui = open_ui(&controller).await;
         let mut world = Self {
             ui,
             controller,
             agentd,
+            accounts,
+            _vsock: vsock,
             store,
         };
         world.wait_agentd().await;
@@ -71,7 +91,7 @@ impl World {
     /// again.
     pub async fn restart_controller(&mut self) {
         self.controller.shutdown().await;
-        let controller = start_controller(self.store.path(), &self.agentd.socket());
+        let controller = start_controller(self.store.path(), &self.accounts);
         self.ui = open_ui(&controller).await;
         self.controller = controller;
         self.wait_agentd().await;
@@ -85,8 +105,8 @@ impl World {
     }
 }
 
-/// A controller on the store in `store`, linked to the agent daemon at `agentd`.
-fn start_controller(store: &Path, agentd: &Path) -> Controller {
+/// A controller on the store in `store` (and its manifest), with the accounts service.
+fn start_controller(store: &Path, accounts: &Accounts) -> Controller {
     Controller::start(ControllerConfig {
         store_path: store.join("controller.sqlite"),
         server_version: "0.0.0-e2e".into(),
@@ -96,7 +116,8 @@ fn start_controller(store: &Path, agentd: &Path) -> Controller {
             allowed_groups: vec![],
         },
         push: None,
-        agentd_socket: Some(agentd.to_owned()),
+        agents_manifest: Some(store.join("agents.json")),
+        accounts_socket: Some(accounts.socket()),
         tuning: tuning(),
     })
     .unwrap()
