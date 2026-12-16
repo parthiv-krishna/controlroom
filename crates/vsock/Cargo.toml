@@ -1,0 +1,19 @@
+[package]
+name = "controlroom-vsock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "vsock plumbing of controlroom's agent VMs: ports, cloud-hypervisor's hybrid vsock handshake, the guest's egress bridge"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+tokio.workspace = true
+# AF_VSOCK in the guest (the host side is cloud-hypervisor's Unix socket).
+tokio-vsock = "0.7"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
