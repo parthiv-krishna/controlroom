@@ -658,13 +658,18 @@ fn refresh_reports_the_session_and_options_and_set_option_round_trips() {
     let events = session.ok("cr:op:0:set", "set_model", model("m2"));
     assert_eq!(events[0], DriverEvent::Accepted { tag });
     assert!(matches!(&events[1], DriverEvent::Options(o) if o[0].control
-    == controlroom_protocol::session::OptionControl::Select {
+    == controlroom_protocol::session::OptionControl::Model {
         value: "mock/m2".into(),
-        choices: vec![
-            controlroom_protocol::session::OptionChoice { value: "mock/m1".into(), label: "M1".into() },
-            controlroom_protocol::session::OptionChoice { value: "mock/m2".into(), label: "M2".into() },
-        ],
     }));
+    // A model pi doesn't list isn't a choice.
+    let unlisted = Intent::SetOption {
+        id: "model".into(),
+        value: OptionValue::Choice("mock/m9".into()),
+    };
+    assert!(matches!(
+        session.driver.encode(&unlisted, &op("y")),
+        Err(EncodeError::Invalid(_))
+    ));
     let bad = Intent::SetOption {
         id: "thinking".into(),
         value: OptionValue::Choice("max".into()),

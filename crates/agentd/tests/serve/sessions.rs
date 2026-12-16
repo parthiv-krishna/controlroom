@@ -131,11 +131,16 @@ fn set_option_model_and_thinking_including_during_a_turn() {
     let client = env.client();
     client.watch_sessions();
     let id = client.create();
-    // Choices arrive with the state refresh after start (only the value before that).
+    // The model is a value only (its choices are the agent's catalog); the thinking levels
+    // arrive with the state refresh after start, after pi's models.
     client.wait_session(&id, "options", |s| {
+        let options = s["options"].as_array().unwrap();
         s["state"] == "idle"
-            && s["options"].as_array().unwrap().iter().any(|o| {
-                o["id"] == "model" && o["choices"].as_array().is_some_and(|c| c.len() == 2)
+            && options
+                .iter()
+                .any(|o| o["id"] == "model" && o["kind"] == "model" && o.get("choices").is_none())
+            && options.iter().any(|o| {
+                o["id"] == "thinking" && o["choices"].as_array().is_some_and(|c| !c.is_empty())
             })
     });
 

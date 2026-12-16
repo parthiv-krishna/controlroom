@@ -393,6 +393,8 @@ impl FakeDriver {
             (OptionControl::Select { choices, .. }, OptionValue::Choice(v)) => {
                 choices.iter().any(|c| c.value == *v)
             }
+            // Any model: the catalog isn't the session's, the agent checks it.
+            (OptionControl::Model { .. }, OptionValue::Choice(_)) => true,
             (OptionControl::Bool { .. }, OptionValue::Bool(_)) => true,
             _ => false,
         };

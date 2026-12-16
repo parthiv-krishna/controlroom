@@ -1,4 +1,5 @@
-//! pi's model and thinking level as neutral select options.
+//! pi's model and thinking level as neutral options: the model by its value only (its choices
+//! are the agent's catalog, not the session's), the thinking level as a select.
 
 use controlroom_protocol::agentd::OptionValue;
 use controlroom_protocol::session::{OptionChoice, OptionControl, SessionOption};
@@ -30,16 +31,11 @@ impl Options {
     pub(crate) fn neutral(&self) -> Vec<SessionOption> {
         let mut options = Vec::new();
         if let Some(current) = &self.model {
-            let mut choices: Vec<OptionChoice> = self.models.iter().map(model_choice).collect();
-            if !self.models.contains(current) {
-                choices.insert(0, model_choice(current));
-            }
             options.push(SessionOption {
                 id: MODEL.into(),
                 label: "Model".into(),
-                control: OptionControl::Select {
+                control: OptionControl::Model {
                     value: model_value(current),
-                    choices,
                 },
             });
         }
@@ -86,18 +82,20 @@ impl Options {
         let OptionValue::Choice(value) = value else {
             return Err(EncodeError::Invalid(format!("{id} takes a choice")));
         };
-        let allowed = self
-            .neutral()
-            .into_iter()
-            .find(|o| o.id == id)
-            .and_then(|o| match o.control {
-                OptionControl::Select { choices, .. } => Some(choices),
-                _ => None,
-            });
-        let Some(choices) = allowed else {
-            return Err(EncodeError::Invalid(format!("unknown option {id:?}")));
+        let allowed: Vec<String> = match self.neutral().into_iter().find(|o| o.id == id) {
+            Some(o) if matches!(o.control, OptionControl::Model { .. }) => self
+                .models
+                .iter()
+                .chain(&self.model)
+                .map(model_value)
+                .collect(),
+            Some(SessionOption {
+                control: OptionControl::Select { choices, .. },
+                ..
+            }) => choices.into_iter().map(|c| c.value).collect(),
+            _ => return Err(EncodeError::Invalid(format!("unknown option {id:?}"))),
         };
-        if !choices.iter().any(|choice| choice.value == *value) {
+        if !allowed.contains(value) {
             return Err(EncodeError::Invalid(format!(
                 "{value:?} is not a choice of {id}"
             )));
@@ -124,13 +122,6 @@ pub(crate) fn model_label(model: &Model) -> String {
     model.name.clone().unwrap_or_else(|| model.id.clone())
 }
 
-fn model_choice(model: &Model) -> OptionChoice {
-    OptionChoice {
-        value: model_value(model),
-        label: model_label(model),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,11 +144,12 @@ mod tests {
         options.levels = vec!["off".into(), "low".into()];
         let neutral = options.neutral();
         assert_eq!(neutral.len(), 2);
-        let OptionControl::Select { value, choices } = &neutral[0].control else {
-            panic!("not a select");
-        };
-        assert_eq!(value, "mock/a");
-        assert_eq!(choices.len(), 1);
+        assert_eq!(
+            neutral[0].control,
+            OptionControl::Model {
+                value: "mock/a".into()
+            }
+        );
         let OptionControl::Select { choices, .. } = &neutral[1].control else {
             panic!("not a select");
         };
@@ -183,6 +175,12 @@ mod tests {
             json!({"type": "set_thinking_level", "level": "high"})
         );
         assert!(options.command(MODEL, &choice("mock/zz")).is_err());
+        // The current model stays a choice when pi no longer lists it.
+        let unlisted = Options {
+            models: vec![model("b/c")],
+            ..options.clone()
+        };
+        assert!(unlisted.command(MODEL, &choice("mock/a")).is_ok());
         assert!(options.command(THINKING, &OptionValue::Bool(true)).is_err());
         assert!(options.command("speed", &choice("x")).is_err());
         assert_eq!(

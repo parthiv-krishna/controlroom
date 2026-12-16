@@ -353,6 +353,8 @@ impl Core {
             (OptionControl::Select { choices, .. }, OptionValue::Choice(value)) => {
                 choices.iter().any(|c| c.value == *value)
             }
+            // The agent's catalog isn't the session's: its driver checks the model.
+            (OptionControl::Model { .. }, OptionValue::Choice(_)) => true,
             (OptionControl::Bool { .. }, OptionValue::Bool(_)) => true,
             _ => false,
         };

@@ -261,9 +261,10 @@ impl FakeAgent {
                     return refuse(out, tag, "unknown option");
                 };
                 match (&mut option.control, value) {
-                    (OptionControl::Select { value, .. }, OptionValue::Choice(new)) => {
-                        *value = new;
-                    }
+                    (
+                        OptionControl::Select { value, .. } | OptionControl::Model { value },
+                        OptionValue::Choice(new),
+                    ) => *value = new,
                     (OptionControl::Bool { value }, OptionValue::Bool(new)) => *value = new,
                     _ => return refuse(out, tag, "invalid value"),
                 }

@@ -351,7 +351,9 @@ fn current_options(session: &Session) -> ModelDefaults {
             .iter()
             .find(|o| o.id == id)
             .and_then(|o| match &o.control {
-                OptionControl::Select { value, .. } => Some(value.clone()),
+                OptionControl::Select { value, .. } | OptionControl::Model { value } => {
+                    Some(value.clone())
+                }
                 _ => None,
             })
     };
