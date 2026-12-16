@@ -170,7 +170,7 @@ let
       systemd.services.mock-model = {
         wantedBy = [ "multi-user.target" ];
         serviceConfig = {
-          ExecStart = "${rust.workspace}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:${toString mockPort}";
+          ExecStart = "${rust.binaries}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:${toString mockPort}";
           DynamicUser = true;
         };
       };

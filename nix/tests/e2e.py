@@ -1,6 +1,6 @@
 # pyright: reportUndefinedVariable=false
 # The VM end-to-end test script (see ./e2e.nix, which prepends RUNNER). The NixOS test driver
-# defines the machine (`server`) and start_all, and type-checks the script with them.
+# defines the VM (`server`) and start_all, and type-checks the script with them.
 #
 # Each scenario runs one Playwright spec (web/e2e-vm/<name>.spec.ts) on `server` in the
 # background. When a spec needs something done outside the browser it reaches a *step*: it

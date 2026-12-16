@@ -1,0 +1,86 @@
+# The concept-ban gate (nix/concept-ban.py, the `concept-ban` flake check).
+#
+# Banned: the removed architecture (execution hosts and their daemon, the sandbox and its
+# grants, sessions spanning hosts, tenants and groupings of the old design) and use-case terms.
+# Matching is case-insensitive on whole words and identifier components (snake_case, kebab-case
+# and CamelCase); `grant` is banned as a word, so a contact grant (`contact grant`,
+# `contact_grant`, `ContactGrant`) passes.
+banned = [
+  '(?i)(?<![a-z0-9])(machine|workspace|profile|project|controlroomd|nono|landlock|sandbox[_-]level|host[_-]call|hostops|outage|ssh|homelab|loki|prometheus|grafana|logql)s?(?![a-z0-9])',
+  '(?<![A-Z])(Machine|Workspace|Profile|Project|Controlroomd|Nono|Landlock|SandboxLevel|HostCall|HostOps|Hostops|Outage|Ssh|Homelab|Loki|Prometheus|Grafana|Logql)s?(?![a-z])',
+  '(?i)(?<![a-z0-9_])(?<!contact )(?<!contact-)grants?(?![a-z0-9_])',
+]
+
+# Not scanned.
+exclude = ["README.md", "LICENSE", "nix/concept-ban.toml"]
+
+# Each entry: a path glob, a regex whose match on the same line covers the term, and why.
+[[allow]]
+path = "*Cargo.toml"
+match = '^\[workspace[^\]]*\]$|^[a-z0-9_.-]+\.workspace = true$|workspace = true|^members = |^\[profile\.[a-z]+\]$'
+reason = "Cargo's own workspace and build profiles"
+
+[[allow]]
+path = "fixtures/pi-rpc/1.2.0/*.jsonl"
+match = 'depending on the project'
+reason = "pi's own system prompt, recorded verbatim"
+
+[[allow]]
+path = "fixtures/pi-rpc/1.2.0/session-resume.1.jsonl"
+match = 'No project session found'
+reason = "pi's own warning, recorded verbatim"
+
+[[allow]]
+path = "crates/fake-agent/src/lib.rs"
+match = 'No project session found'
+reason = "the fake agent reproduces pi's warning verbatim"
+
+[[allow]]
+path = "nix/*.nix"
+match = '\.workspace\.package\.version|the Cargo workspace version'
+reason = "Cargo's workspace version, which the Nix builds read"
+
+[[allow]]
+path = "rust-toolchain.toml"
+match = '^profile = "minimal"$'
+reason = "rustup's toolchain profile"
+
+[[allow]]
+path = "Cargo.lock"
+match = '"?pin-project-lite"?'
+reason = "a third-party crate's name"
+
+[[allow]]
+path = "web/pnpm-lock.yaml"
+match = "'?@oxc-project/types"
+reason = "a third-party package's name"
+
+[[allow]]
+path = "crates/agentd/src/environment.rs"
+match = '"AWS_PROFILE"'
+reason = "a provider SDK's environment variable"
+
+[[allow]]
+path = "crates/web/src/config/*.rs"
+match = '`profile`|"profile"'
+reason = "the standard OIDC `profile` scope"
+
+[[allow]]
+path = "nix/tests/*.py"
+match = '\.copy_from_machine\('
+reason = "the NixOS test driver's API"
+
+[[allow]]
+path = "scripts/stress-tests.sh"
+match = '"profile":\{'
+reason = "Cargo's build profile in its JSON messages"
+
+[[allow]]
+path = "docs/deployment.md"
+match = "scopes: \\['openid', 'profile', 'email', 'groups'\\]"
+reason = "the standard OIDC `profile` scope"
+
+[[allow]]
+path = "AGENTS.md"
+match = 'no `homelab`, `loki`, `prometheus`, `grafana`, `logql` and the$'
+reason = "the rule that lists the banned use-case terms"

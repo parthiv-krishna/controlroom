@@ -83,8 +83,8 @@
           web = webFor pkgs;
         in
         {
-          default = rust.workspace;
-          inherit (rust) workspace;
+          default = rust.binaries;
+          inherit (rust) binaries;
           web-dist = web.dist;
           controlroom-web = rust.controlroomWeb;
           controlroom-agentd = rust.controlroomAgentd;
@@ -107,7 +107,7 @@
         in
         {
           inherit (rust)
-            workspace
+            binaries
             clippy
             fmt
             test
@@ -119,6 +119,11 @@
           extension-pi = (extensionFor pkgs).check;
           # pi sends a pasted Anthropic subscription token's stand-in as a subscription's.
           agentd-pi-subscription-token = rust.piSubscriptionToken (piFor pkgs).bundle;
+          # No trace of removed concepts or use-case terms (nix/concept-ban.toml).
+          concept-ban = import ./nix/concept-ban.nix {
+            inherit pkgs;
+            src = self;
+          };
           # services.controlroom's assertions and generated settings.
           module-eval = import ./nix/tests/module-eval.nix {
             inherit pkgs;

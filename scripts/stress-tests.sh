@@ -19,7 +19,7 @@ usage() {
 usage: stress-tests.sh [options] SUITE... [-- TEST-ARGS...]
 
 Suites: serve, runtime, supervisor, controller, web, all (those five), other (the rest of
-the workspace).
+the tests).
 
 Options:
   -n RUNS     runs of each suite (default 30)
@@ -68,18 +68,15 @@ test_args=("$@")
 # The cargo test selections of each suite, one per line.
 cargo_args() {
 	case $1 in
-	serve) echo "-p controlroomd --test serve" ;;
+	serve) echo "-p controlroom-agentd --test serve" ;;
 	runtime) echo "-p controlroom-runtime --lib" ;;
-	supervisor)
-		echo "-p controlroom-supervisor --lib"
-		echo "-p controlroomd --test supervise_io --test supervise_lifecycle --test supervise_protocol"
-		;;
+	supervisor) echo "-p controlroom-supervisor --lib" ;;
 	controller) echo "-p controlroom-controller --lib --tests" ;;
 	web) echo "-p controlroom-web --lib --test integration" ;;
-	# Every other test of the workspace.
+	# Every other test.
 	other)
-		echo "-p controlroom-client-core -p controlroom-drivers -p controlroom-fake-agent -p controlroom-fixture-tool -p controlroom-protocol -p controlroom-sandbox -p controlroom-transcript"
-		echo "-p controlroomd --lib --bins --test acceptance_agent --test acceptance_pi_nono --test acceptance_serve --test cli --test connect --test credential --test ctl_render"
+		echo "-p controlroom-credentials -p controlroom-drivers -p controlroom-e2e -p controlroom-fake-agent -p controlroom-fixture-tool -p controlroom-protocol -p controlroom-transcript"
+		echo "-p controlroom-agentd --lib --bins --test credential --test ctl_render"
 		;;
 	*) return 1 ;;
 	esac

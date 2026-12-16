@@ -8,7 +8,7 @@
 #   upgrades of the daemon; the next daemon reconnects to them.
 # - No `MemoryDenyWriteExecute` (pi is Node, which needs W^X pages). **Temporary:** pi runs
 #   unconfined as the agent user, in each session's directory, until agents run in VMs.
-# - The `controlroom-pi` bundle on the agent user's PATH (its per-user profile, which the login
+# - The `controlroom-pi` bundle on the agent user's PATH (its per-user packages, which the login
 #   shell agents start in puts on PATH).
 # - Model credentials as systemd credentials (`LoadCredential=`, e.g. sops-nix outputs): pi's
 #   `models.json` names them as `"apiKey": "!cat $CREDENTIALS_DIRECTORY/<name>"`, which only
@@ -177,7 +177,7 @@ in
       isSystemUser = true;
       group = user;
       home = stateDir;
-      # Agents start in its login shell (`$SHELL -lc`), whose profile puts this user's
+      # Agents start in its login shell (`$SHELL -lc`), whose startup files put this user's
       # packages on PATH; so does `sudo -u controlroom-agent -i` for the daemon's CLI.
       shell = pkgs.bashInteractive;
       packages = [

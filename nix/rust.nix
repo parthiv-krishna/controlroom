@@ -27,15 +27,15 @@ let
   commonArgs = {
     inherit src;
     pname = "controlroom";
-    # Crates inherit `version.workspace = true`, which crane can't resolve.
+    # Crates inherit the Cargo workspace version, which crane can't resolve.
     version = (lib.importTOML ../Cargo.toml).workspace.package.version;
     strictDeps = true;
   };
 
-  # Dependencies only; cached separately from workspace code.
+  # Dependencies only; cached separately from our own code.
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
-  workspace = craneLib.buildPackage (
+  binaries = craneLib.buildPackage (
     commonArgs
     // {
       inherit cargoArtifacts;
@@ -106,7 +106,7 @@ in
 {
   inherit
     craneLib
-    workspace
+    binaries
     controlroomWeb
     controlroomAgentd
     protocolTsDrift

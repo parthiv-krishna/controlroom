@@ -3,9 +3,9 @@
 //   node mock-oauth.mjs LOG
 //
 // Prints its port on stdout. Endpoints:
-// - POST /v1/oauth/token: `refresh_token` grants return access-<n>/refresh-<n>, valid for an
-//   hour ("rt-revoked" gets a 400 invalid_grant); `authorization_code` grants accept the code
-//   "good"; device-code grants are pending once, then succeed. Each request appends
+// - POST /v1/oauth/token: `refresh_token` requests return access-<n>/refresh-<n>, valid for an
+//   hour ("rt-revoked" gets a 400 invalid_grant); `authorization_code` requests accept the code
+//   "good"; device-code requests are pending once, then succeed. Each request appends
 //   "<grant_type> <refresh_token|code|device_code>" to LOG.
 // - GET /v1/oauth: the authorization endpoint (never visited: tests paste the redirect URL).
 // - POST /v1/oauth/device: a device code.
@@ -54,13 +54,13 @@ const server = http.createServer((req, res) => {
       return;
     }
     const form = new URLSearchParams(body);
-    const grant = form.get("grant_type");
+    const grantType = form.get("grant_type");
     const subject = form.get("refresh_token") ?? form.get("code") ?? form.get("device_code");
-    appendFileSync(log, `${grant} ${subject}\n`);
-    if (grant === "refresh_token") {
+    appendFileSync(log, `${grantType} ${subject}\n`);
+    if (grantType === "refresh_token") {
       if (subject === "rt-revoked") error(res, 400, "invalid_grant", "the refresh token was revoked");
       else tokens(res);
-    } else if (grant === "authorization_code") {
+    } else if (grantType === "authorization_code") {
       if (subject === "good") tokens(res);
       else error(res, 400, "invalid_grant", "the code is not valid");
     } else if (polled.has(subject)) {
