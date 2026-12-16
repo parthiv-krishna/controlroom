@@ -106,7 +106,7 @@ pub enum Intent {
         /// The text.
         content: Vec<ContentPart>,
     },
-    /// An injected item (job wake, child result, message, answer, todo edit, continuation).
+    /// An injected item (child result, message, answer, todo edit, continuation).
     /// The driver picks prompt/steer/follow-up from [`AgentView::run_active`].
     Inject {
         /// Where it came from.
