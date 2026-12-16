@@ -1,5 +1,5 @@
 //! `controlroom-agentd login <provider>`: a one-time sign-in to an OAuth subscription on the
-//! server from a terminal (design §9); Settings › Models does the same from the UI. It runs the
+//! server from a terminal (spec §11.3); Settings › Models does the same from the UI. It runs the
 //! session agent's pi interactively on the agent daemon's own agent dir (`credentials.toml`'s
 //! `pi_agent_dir`, by default `<state>/agent`; `PI_CODING_AGENT_DIR`), where the user signs in with pi's
 //! `/login <provider>`; pi stores the credential in that dir's `auth.json`. Afterwards it

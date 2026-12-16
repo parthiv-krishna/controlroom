@@ -1,4 +1,4 @@
-//! `agents.toml`: the agent registry. Sessions run the `pi` entry (spec §14, design §1).
+//! `agents.toml`: the agent registry. Sessions run the `pi` entry (spec §14).
 //!
 //! ```toml
 //! [agents.pi]
@@ -8,8 +8,7 @@
 //!
 //! The command runs as `$SHELL -lc 'exec <command> <driver args>'`. The built-in `pi` entry runs
 //! the controlroom-pi bundle's launcher found by the login shell, which pins pi and loads only
-//! @controlroom/pi and the keep-list; the launch adds `--no-builtin-tools --no-context-files
-//! --no-skills`, so pi's tools are the extension's remote ones. The program must be in a `PATH`
+//! @controlroom/pi and the keep-list; pi keeps its builtin tools. The program must be in a `PATH`
 //! directory (`doctor` checks this).
 
 use std::collections::BTreeMap;

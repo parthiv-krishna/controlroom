@@ -1,4 +1,4 @@
-//! Where `controlroom-agentd` keeps its files (spec §14, design §2).
+//! Where `controlroom-agentd` keeps its files (spec §14).
 //!
 //! ```text
 //! <state>/                                   the state dir ($STATE_DIRECTORY under systemd)

@@ -1,4 +1,4 @@
-//! `controlroom-agentd serve`: the agent daemon (design §1, spec §3, §6).
+//! `controlroom-agentd serve`: the agent daemon (spec §3, §6).
 //!
 //! Startup order: claim the instance (lock, bind the socket; [`crate::instance`]), open the
 //! runtime (`agent.sqlite`), bind the agent sockets of open sessions, then accept connections

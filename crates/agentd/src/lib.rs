@@ -1,4 +1,4 @@
-//! controlroom-agentd: the agent daemon on the server (design §1), as a library behind the
+//! controlroom-agentd: the agent daemon on the server (spec §3), as a library behind the
 //! `controlroom-agentd` binary's subcommands. It runs the session runtime behind a local unix
 //! socket (the agent daemon API, served to the controller), launches pi locally through
 //! detached supervisors, and serves each session's agent socket (@controlroom/pi).

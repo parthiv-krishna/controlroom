@@ -1,4 +1,4 @@
-# `services.controlroom.agent` (spec §14, design §8 R4(a)): controlroom-agentd, the agent daemon
+# `services.controlroom.agent` (spec §14): controlroom-agentd, the agent daemon
 # that runs every pi session on the controlroom server, as its own systemd unit next to the web
 # server (./module.nix imports this file).
 #

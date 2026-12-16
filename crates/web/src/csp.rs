@@ -1,7 +1,7 @@
 //! The app shell's Content-Security-Policy.
 //!
 //! No inline scripts: `script-src 'self'` also covers lazily loaded same-origin chunks. Later
-//! viewers (spec §23) extend it with one [`Csp::add`] per source without touching the base,
+//! viewers (spec §19) extend it with one [`Csp::add`] per source without touching the base,
 //! e.g. a pdf.js worker (`worker-src blob:`), object-URL images (`img-src blob:`) or the
 //! separate content origin for sandboxed HTML (`frame-src https://files-….example.com`).
 //! Responses that set their own CSP (the reserved `/api/files/` with `sandbox`) keep it.
