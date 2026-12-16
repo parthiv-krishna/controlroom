@@ -40,8 +40,6 @@ impl Clock for ManualClock {
 #[derive(Clone)]
 pub(crate) struct FakeAgents {
     pub capabilities: Capabilities,
-    /// The maximum age a launch records, if any (`max_age_ms`).
-    pub max_age_ms: Option<i64>,
 }
 
 impl Agents for FakeAgents {
@@ -56,14 +54,11 @@ impl Agents for FakeAgents {
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError> {
         let mut argv = vec!["fake-agent".to_owned()];
         argv.extend(launch.args.iter().cloned());
-        let mut labels: std::collections::BTreeMap<String, String> = [(
+        let labels = [(
             "model_defaults".to_owned(),
             serde_json::to_string(&launch.model_defaults).unwrap(),
         )]
         .into();
-        if let Some(age) = self.max_age_ms {
-            labels.insert(crate::MAX_AGE_LABEL.to_owned(), age.to_string());
-        }
         Ok(SpawnSpec {
             kind: controlroom_transcript::ProcessKind::Agent,
             exec: Exec::Argv(argv),

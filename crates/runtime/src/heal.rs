@@ -2,16 +2,14 @@
 //! it, such as its credentials. So the runtime replaces it with a fresh one (a resumed
 //! relaunch, as `session.restart` does) whenever it is *stale*:
 //!
-//! - **too old**: older than its launch's `max_age_ms` label (agents launched without the label
-//!   get the runtime's default, if it has one);
 //! - **credentials changed**: a provider's credentials (Settings › Models) changed after it
 //!   started (see `credentials`);
 //! - **unreachable**: its model requests failed at the connection level (below).
 //!
 //! **Recycling** is silent (a debug log, no timeline item) and happens at a safe point: by the
 //! reconcile loop right before a prompt, a queue item or a waking injection would start a run on
-//! a stale agent, so a wake that lands past the threshold goes to a fresh agent; and, for an
-//! agent that is too old or unreachable, by the tick, under idle-stop's conditions (ready, not
+//! a stale agent, so the run goes to a fresh agent; and, for an agent that is unreachable, by
+//! the tick, under idle-stop's conditions (ready, not
 //! busy, nothing queued, injected or blocking, no live work, resumable). Changed credentials
 //! wait for the next run: every agent would otherwise relaunch at each change.
 //!
@@ -21,12 +19,9 @@
 //! injection: every trigger kind, the user's own prompts included) is put back in front, and a
 //! one-line notice says so; the reconcile loop then restarts the agent before re-delivering it.
 //! At most one automatic restart per session in [`HEAL_INTERVAL_MS`], and only for an agent at
-//! least [`HEAL_MIN_AGE_MS`] old (a quarter of its maximum age, if that is shorter: test agents
-//! live seconds): otherwise (a fresh agent failing the same way) nothing is retried and the
+//! least [`HEAL_MIN_AGE_MS`] old: otherwise (a fresh agent failing the same way) nothing is retried and the
 //! summary carries one problem, `model_unreachable`, until a run completes or the user restarts
 //! the agent.
-
-use std::collections::BTreeMap;
 
 use controlroom_drivers::{LineTag, MODEL_OPTION, THINKING_OPTION};
 use controlroom_protocol::Seq;
@@ -40,12 +35,10 @@ use crate::core::Core;
 use crate::model::{Injection, QueueEntry, tag_key};
 use crate::session::Session;
 
-/// The spawn-spec label with the agent's maximum age in milliseconds.
-pub const MAX_AGE_LABEL: &str = "max_age_ms";
 /// At most one automatic restart per session in this long.
 pub(crate) const HEAL_INTERVAL_MS: i64 = 30 * 60 * 1000;
-/// Only an agent at least this old (or a quarter of its maximum age) is restarted automatically:
-/// a younger one failing is a fresh agent failing the same way.
+/// Only an agent at least this old is restarted automatically: a younger one failing is a fresh
+/// agent failing the same way.
 pub(crate) const HEAL_MIN_AGE_MS: i64 = 5 * 60 * 1000;
 
 /// What pi (and the HTTP clients under it) report when a request never reached the provider.
@@ -63,11 +56,6 @@ const CONNECTION_ERRORS: [&str; 7] = [
 pub(crate) fn is_connection_error(text: &str) -> bool {
     let text = text.to_ascii_lowercase();
     CONNECTION_ERRORS.iter().any(|e| text.contains(e))
-}
-
-/// The maximum age a launch recorded in its labels.
-pub(crate) fn max_age_label(labels: &BTreeMap<String, String>) -> Option<i64> {
-    labels.get(MAX_AGE_LABEL)?.parse().ok()
 }
 
 /// A prompt the agent took, as it was delivered.
@@ -134,8 +122,6 @@ const PROMPTS_KEPT: usize = 8;
 /// Why an agent must be replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stale {
-    /// It reached its maximum age.
-    Age,
     /// Its credentials changed after it started.
     Credentials,
     /// Its model requests don't get through.
@@ -154,18 +140,15 @@ impl Core {
         if process.meta_seq.is_some() && session.data.heal.unreachable_meta == process.meta_seq {
             return Some(Stale::Unreachable);
         }
-        let max_age = process.max_age_ms.or(self.default_max_age_ms);
-        if max_age.is_some_and(|age| self.clock.now().0 - started_at.0 >= age) {
-            return Some(Stale::Age);
-        }
         if self.credentials.changed_after(started_at) {
             return Some(Stale::Credentials);
         }
         None
     }
 
-    /// The tick's recycling: an agent at its maximum age, or one whose model is unreachable, is replaced at idle-stop's safe point. (Changed credentials wait for the
-    /// agent's next run: replacing every idle agent at each change would only cost launches.)
+    /// The tick's recycling: an agent whose model is unreachable is replaced at idle-stop's
+    /// safe point. (Changed credentials wait for the agent's next run: replacing every idle
+    /// agent at each change would only cost launches.)
     pub(crate) fn recycle_if_due(&mut self, id: SessionId) {
         let Some(why) = self.stale(id).filter(|why| *why != Stale::Credentials) else {
             return;
@@ -242,13 +225,9 @@ impl Core {
             _ => return false,
         };
         let process = &session.derived.process;
-        let min_age = process
-            .max_age_ms
-            .or(self.default_max_age_ms)
-            .map_or(HEAL_MIN_AGE_MS, |max| HEAL_MIN_AGE_MS.min(max / 4));
         let old_enough = process
             .started_at
-            .is_some_and(|start| at.0 - start.0 >= min_age);
+            .is_some_and(|start| at.0 - start.0 >= HEAL_MIN_AGE_MS);
         let recent = session
             .data
             .heal
@@ -390,13 +369,5 @@ mod tests {
         assert!(is_connection_error("connect ECONNREFUSED 127.0.0.1:443"));
         assert!(!is_connection_error("401 invalid x-api-key"));
         assert!(!is_connection_error("503 service unavailable"));
-    }
-
-    #[test]
-    fn the_max_age_label_is_read_when_valid() {
-        let labels = |v: &str| BTreeMap::from([(MAX_AGE_LABEL.to_owned(), v.to_owned())]);
-        assert_eq!(max_age_label(&labels("60000")), Some(60_000));
-        assert_eq!(max_age_label(&labels("soon")), None);
-        assert_eq!(max_age_label(&BTreeMap::new()), None);
     }
 }

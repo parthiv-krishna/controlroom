@@ -39,10 +39,6 @@ pub struct RuntimeConfig {
     pub agents: Arc<dyn Agents>,
     /// The time.
     pub clock: Arc<dyn Clock>,
-    /// The maximum age of agents whose launch didn't record one in its [`crate::MAX_AGE_LABEL`]
-    /// label (launched by an older agent daemon); `None`: no limit. Older agents are replaced
-    /// at their next safe point.
-    pub default_max_age: Option<std::time::Duration>,
 }
 
 /// Why the runtime didn't open.
@@ -158,9 +154,6 @@ impl Runtime {
             config.agents.clone(),
         );
         core.credentials = credentials;
-        core.default_max_age_ms = config
-            .default_max_age
-            .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX));
         for data in sessions {
             let driver = config.agents.driver(data.driver);
             let mut session = Session::new(data, driver);

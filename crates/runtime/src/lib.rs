@@ -69,6 +69,5 @@ mod usage;
 #[cfg(test)]
 mod tests;
 
-pub use heal::MAX_AGE_LABEL;
 pub use runtime::{OpenError, Runtime, RuntimeConfig, SessionSubscription, SessionsSubscription};
 pub use session::SessionUpdate;

@@ -99,7 +99,6 @@ pub(crate) struct Core {
     /// persisted: the broker reports again on the next failed request).
     pub credential_problems: BTreeMap<SessionId, CredentialProblem>,
     /// The maximum age of agents whose launch recorded none (see `heal`).
-    pub default_max_age_ms: Option<i64>,
     next_generation: u64,
     tx: TxState,
 }
@@ -124,7 +123,6 @@ impl Core {
             agents,
             credentials: CredentialChanges::default(),
             credential_problems: BTreeMap::new(),
-            default_max_age_ms: None,
             next_generation: 1,
             tx: TxState::default(),
         }

@@ -115,9 +115,6 @@ pub(crate) struct Process {
     pub meta_seq: Option<Seq>,
     /// When it started (its `meta` record's time).
     pub started_at: Option<UnixMillis>,
-    /// It must be replaced before it gets this old (its launch's `max_age_ms` label; see
-    /// `heal`).
-    pub max_age_ms: Option<i64>,
     /// Started and not ended.
     pub live: bool,
     /// It answered at least once.

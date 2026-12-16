@@ -1,45 +1,29 @@
 //! Agents never need a manual restart (`heal`):
 //!
-//! - **recycling**: an agent past its maximum age (its launch's label, or the runtime's default
-//!   for agents launched without one) is replaced silently at the tick's safe point (never
-//!   while busy, blocked or with live work); a stale one (too old, or launched before a
-//!   credential change) right before a prompt or a wake would start a run on it; a
-//!   replacement keeps the agent's model and thinking level;
+//! - **recycling**: an agent launched before a credential change is replaced right before a
+//!   prompt or a wake would start a run on it; a replacement keeps the agent's model and
+//!   thinking level;
 //! - **self-healing**: a run that fails at the connection level restarts the agent once and
 //!   sends its prompt again (a user's, a schedule's, an answer's injection), with one notice; a fresh agent
 //!   failing the same way, or a second failure within the rate limit, shows one problem
 //!   instead, until a run completes or the user restarts the agent.
 
-use std::time::Duration;
-
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::agentd::{
-    IfBusy, ModelDefaults, OptionValue, RequestRespondParams, SessionPromptParams,
-    SessionRestartParams, SessionSetOptionParams,
+    IfBusy, ModelDefaults, OptionValue, SessionPromptParams, SessionRestartParams,
+    SessionSetOptionParams,
 };
 use controlroom_protocol::ids::{OpId, ScheduleId, SessionId};
 use controlroom_protocol::session::{
-    OptionChoice, OptionControl, PromptOrigin, RequestKind, Response, RunOutcome, SessionOption,
-    SessionState, StartedBy,
+    OptionChoice, OptionControl, PromptOrigin, RequestKind, RunOutcome, SessionOption, SessionState,
 };
 use controlroom_protocol::timeline::{ItemBody, RunTrigger};
 
 use super::agent::{answer, ask};
-use super::host::FakeAgents;
-use super::{Harness, caps, text};
+use super::{Harness, text};
 
 const MINUTE: i64 = 60 * 1000;
-/// The maximum age the fake launches record.
-const MAX_AGE: i64 = 60 * MINUTE;
 const UNREACHABLE: &str = "Connection error.";
-
-/// Launches that record [`MAX_AGE`].
-fn aging() -> FakeAgents {
-    FakeAgents {
-        capabilities: caps(),
-        max_age_ms: Some(MAX_AGE),
-    }
-}
 
 /// "build" holds at its gate, "ask" raises a permission request; everything else answers "ok".
 fn script() -> FakeScript {
@@ -109,98 +93,6 @@ async fn outcomes(h: &Harness, id: SessionId) -> Vec<Option<RunOutcome>> {
 }
 
 #[tokio::test]
-async fn an_old_idle_agent_is_replaced_silently() {
-    let mut h = Harness::with_agents(script(), aging(), None).await;
-    let id = h.create().await;
-    h.clock.advance(MAX_AGE - 1);
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 1, "not yet");
-    h.clock.advance(1);
-    h.rt.tick();
-    launched(&mut h, id, 2).await;
-    let s = h.wait_state(id, SessionState::Idle).await;
-    assert_eq!(s.model_unreachable, None);
-    let detail = h.detail(id).await;
-    assert_eq!(
-        detail.agent_sessions.last().unwrap().started_by,
-        StartedBy::Resume
-    );
-    assert!(notices(&h, id).await.is_empty(), "silent");
-    // The new agent is young again.
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 2);
-}
-
-#[tokio::test]
-async fn replacement_waits_for_a_safe_point() {
-    let mut h = Harness::with_agents(script(), aging(), None).await;
-    let id = h.create().await;
-
-    // A running run.
-    h.prompt(id, "build").await;
-    h.wait_state(id, SessionState::Working).await;
-    h.clock.advance(MAX_AGE);
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 1, "busy");
-    h.host.release(id, "build");
-    h.wait_state(id, SessionState::Idle).await;
-    h.rt.tick();
-    launched(&mut h, id, 2).await;
-
-    // A pending approval.
-    h.prompt(id, "ask").await;
-    h.wait_state(id, SessionState::AwaitingPermission).await;
-    h.clock.advance(MAX_AGE);
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 2, "blocked");
-    let request = h.summary(id).requests[0].id.clone();
-    h.rt.respond(RequestRespondParams {
-        op_id: OpId::generate(),
-        id,
-        request_id: request,
-        response: Response::Choice {
-            option_id: "allow-once".into(),
-            reason: None,
-        },
-        then: None,
-        by: None,
-    })
-    .await
-    .unwrap();
-    h.wait_state(id, SessionState::Idle).await;
-    h.rt.tick();
-    launched(&mut h, id, 3).await;
-}
-
-#[tokio::test]
-async fn a_prompt_to_an_old_agent_goes_to_a_fresh_one() {
-    let mut h = Harness::with_agents(script(), aging(), None).await;
-    let id = h.create().await;
-    h.clock.advance(MAX_AGE);
-    // No tick: the prompt itself finds the agent stale.
-    h.prompt(id, "hello").await;
-    launched(&mut h, id, 2).await;
-    h.wait(id, "the reply", |s| {
-        s.state == SessionState::Idle && s.preview == "ok"
-    })
-    .await;
-    // The prompt reached only the new agent.
-    let transcript = h.host.transcript(id);
-    let second = transcript
-        .iter()
-        .rposition(|r| matches!(r.body, controlroom_transcript::Body::Meta(_)))
-        .unwrap();
-    let prompted_at = transcript
-        .iter()
-        .position(
-            |r| matches!(&r.body, controlroom_transcript::Body::In(l) if l.raw.contains("hello")),
-        )
-        .unwrap();
-    assert!(prompted_at > second);
-    assert_eq!(outcomes(&h, id).await, [Some(RunOutcome::Completed)]);
-}
-
-#[tokio::test]
 async fn agents_launched_before_a_credential_change_are_replaced_before_their_next_run() {
     let mut h = Harness::new(script()).await;
     let id = h.create().await;
@@ -218,29 +110,6 @@ async fn agents_launched_before_a_credential_change_are_replaced_before_their_ne
     assert_eq!(h.host.launches(id), 2);
     reply(&mut h, id).await;
     assert_eq!(h.host.launches(id), 2, "the new agent has the change");
-}
-
-/// An agent daemon upgrade: agents launched by the previous one recorded no maximum age, and the
-/// new one replaces those older than its default at once.
-#[tokio::test]
-async fn agents_without_a_recorded_age_get_the_default_after_an_upgrade() {
-    let mut h = Harness::new(script()).await;
-    let id = h.create().await;
-    h.clock.advance(25 * 60 * MINUTE);
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 1, "no limit before");
-    let mut h = h.upgrade(Some(Duration::from_secs(18 * 3600))).await;
-    h.wait(id, "the reattached agent", |s| s.agent_live).await;
-    // The tick replaces it once the reattached agent is writable (its barrier has returned).
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while h.host.launches(id) < 2 {
-            h.rt.tick();
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the replacement");
-    launched(&mut h, id, 2).await;
 }
 
 #[tokio::test]
@@ -429,33 +298,6 @@ async fn other_failures_are_not_healed() {
     assert!(notices(&h, id).await.is_empty());
 }
 
-/// Agents that live minutes (tests' short proxy CAs) count as fresh for a quarter of it.
-#[tokio::test]
-async fn a_short_lived_agent_is_fresh_for_a_quarter_of_its_age() {
-    let agents = FakeAgents {
-        capabilities: caps(),
-        max_age_ms: Some(8 * MINUTE),
-    };
-    let mut h = Harness::with_agents(unreachable(), agents, None).await;
-    let id = h.create().await;
-    h.clock.advance(MINUTE);
-    let ends = h.summary(id).last_turn_end_seq;
-    h.prompt(id, "hello").await;
-    settled(&mut h, id, ends).await;
-    h.wait(id, "the problem", |s| s.model_unreachable.is_some())
-        .await;
-    assert_eq!(h.host.launches(id), 1, "fresh");
-
-    h.clock.advance(2 * MINUTE);
-    h.host.set_script(script());
-    h.prompt(id, "hello").await;
-    launched(&mut h, id, 2).await;
-    h.wait(id, "the reply", |s| {
-        s.state == SessionState::Idle && s.preview == "ok"
-    })
-    .await;
-}
-
 /// A replacement keeps the agent's model and thinking level: its launch starts with them (pi
 /// resumes only choices the session has used).
 #[tokio::test]
@@ -478,7 +320,7 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
         select("model", "anthropic/m", &["anthropic/m", "local/x/y"]),
         select("thinking", "off", &["off", "high"]),
     ]);
-    let mut h = Harness::with_agents(script, aging(), None).await;
+    let mut h = Harness::new(script).await;
     let id = h.create().await;
     h.wait(id, "the options", |s| !s.options.is_empty()).await;
     for (option, value) in [("model", "local/x/y"), ("thinking", "high")] {
@@ -497,8 +339,9 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
         })
     })
     .await;
-    h.clock.advance(MAX_AGE);
-    h.rt.tick();
+    h.clock.advance(1_000);
+    h.rt.credentials_changed(vec!["openai".into()]).unwrap();
+    reply(&mut h, id).await;
     launched(&mut h, id, 2).await;
     let launches = h.host.launch_models(id);
     assert_eq!(launches[0], ModelDefaults::default());

@@ -57,11 +57,10 @@ impl Core {
         let mut out = session.fold(record);
         crate::attribution::enrich(session, &mut out);
         let at = UnixMillis(i64::try_from(record.ts).unwrap_or(i64::MAX));
-        if let Body::Meta(meta) = &record.body {
+        if let Body::Meta(_) = &record.body {
             session.derived.process = crate::session::Process {
                 meta_seq: Some(seq),
                 started_at: Some(at),
-                max_age_ms: crate::heal::max_age_label(&meta.labels),
                 live: true,
                 ..Default::default()
             };
