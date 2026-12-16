@@ -49,6 +49,15 @@ pub enum Answer<T> {
     Error(Problem),
 }
 
+impl<T> From<Result<T, Problem>> for Answer<T> {
+    fn from(result: Result<T, Problem>) -> Self {
+        match result {
+            Ok(value) => Answer::Ok(value),
+            Err(problem) => Answer::Error(problem),
+        }
+    }
+}
+
 /// Where an account's credential may be sent, and how.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountRoute {

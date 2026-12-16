@@ -1,28 +1,11 @@
-//! Credential routes: where a provider's real credential may be sent. A route names the
-//! provider's upstream origin, the requests allowed to carry the credential, and how it is
-//! injected (the header and its value format).
+//! Credential routes: where a real credential may be sent. A route names an upstream origin,
+//! the requests allowed to carry the credential, and how it is injected (the header and its
+//! value format).
 //!
 //! The allowed requests are `METHOD /path-glob` rules ([`Endpoint`]), default-deny, matched on
 //! the request's normalized path ([`RoutePath`]): what is matched is what goes upstream.
 
-use crate::names::{Domain, Name, NameError};
-
-/// A provider's credential route.
-#[derive(Debug, Clone)]
-pub struct CredentialRoute {
-    /// The pi provider id.
-    pub provider: Name,
-    /// The upstream origin.
-    pub upstream: Upstream,
-    /// Which requests may carry the credential. Mandatory and default-deny.
-    pub allow: Vec<Endpoint>,
-    /// Header to inject into (default `Authorization`).
-    pub inject_header: Option<String>,
-    /// Header value template (default `Bearer {}` for `Authorization`).
-    pub credential_format: Option<String>,
-    /// How long a fetched credential may be cached.
-    pub cache_ttl_secs: u32,
-}
+use crate::names::{Domain, NameError};
 
 /// An upstream origin: `https://host[:port]`, or HTTP or HTTPS to a loopback port (local mock
 /// servers in tests).

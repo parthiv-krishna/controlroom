@@ -1,24 +1,26 @@
-//! Model credentials for controlroom sessions (spec §11): the session's pi agent dir with
-//! stand-in credentials, where the real ones come from, and the routes they may be sent on.
+//! Model credentials as an agent sees them (spec §11): the stand-ins its pi holds, the agent dir
+//! they go into, the routes the real credentials take, and the preset table the accounts service
+//! and the agents share (R10).
 //!
-//! - [`agent_dir`]: the per-session pi agent dir with stand-in credentials (§11.3, §11.4);
-//! - [`credential`]: the server-side key lookup behind `controlroom-agentd credential` (§11.3);
-//! - [`route`]: a provider's credential route (upstream, allowed endpoints, header), its
-//!   `METHOD /path-glob` rules and the normalized request paths they match;
+//! - [`stand_ins`]: what stands in for a real credential in the agent;
+//! - [`pi_config`]: pi's agent dir in the agent's VM, from the agent's own pi configuration and
+//!   its accounts (`models.configure`);
+//! - [`presets`]: per provider (and for custom gateways), the route, pi's base path and the test;
+//! - [`route`]: `METHOD /path-glob` rules and the normalized request paths they match, and
+//!   upstream origins;
 //! - [`credentials_socket`]: the messages an agent's egress exchanges with the accounts
 //!   service;
-//! - [`layout`], [`names`], [`paths`]: the session directories, validated names and absolute
-//!   paths.
+//! - [`names`], [`paths`]: validated names and absolute paths.
 
-pub mod agent_dir;
-pub mod credential;
 pub mod credentials_socket;
 mod fsutil;
-pub mod layout;
 pub mod names;
 pub mod paths;
+pub mod pi_config;
+pub mod presets;
 pub mod route;
+pub mod stand_ins;
 
-pub use layout::SessionLayout;
+pub use fsutil::PathIoError;
 pub use names::{Domain, Name, SessionId};
 pub use paths::AbsPath;
