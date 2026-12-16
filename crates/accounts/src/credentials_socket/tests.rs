@@ -53,7 +53,9 @@ async fn world(egress_user: &str, accounts: &[&str]) -> World {
     let agents = json!({"version": 1, "agents": [{
         "name": "agent-alpha", "vsock_socket": "/run/controlroom-agents/agent-alpha/vsock.sock",
         "vm_unit": "microvm@agent-alpha.service", "vm_state_dir": "/var/lib/microvms/agent-alpha",
-        "egress_user": "cr-egress-agent-alpha", "accounts": accounts
+        "egress_user": "cr-egress-agent-alpha", "accounts": accounts,
+        "egress_log": "/var/log/controlroom-egress/agent-alpha/egress.jsonl",
+        "memory": 2048, "vcpus": 2, "routes": [], "egress_allow": []
     }]});
     std::fs::write(&manifest, agents.to_string()).unwrap();
     let socket = tmp.path().join("credentials.sock");

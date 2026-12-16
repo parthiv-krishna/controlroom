@@ -57,7 +57,9 @@ impl World {
         let agents = json!({"version": 1, "agents": [{
             "name": AGENT, "vsock_socket": vsock.path(),
             "vm_unit": format!("microvm@{AGENT}.service"), "vm_state_dir": store.path(),
-            "egress_user": "cr-egress-agent-alpha", "accounts": ACCOUNTS
+            "egress_user": "cr-egress-agent-alpha", "accounts": ACCOUNTS,
+            "egress_log": store.path().join("egress.jsonl"), "memory": 2048, "vcpus": 2,
+            "routes": [], "egress_allow": []
         }]});
         std::fs::write(&manifest, agents.to_string()).unwrap();
         let accounts = Accounts::start(&manifest).await;

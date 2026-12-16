@@ -146,11 +146,12 @@ impl Subject {
         }
     }
 
-    /// The push payload.
-    fn payload(&self, kind: AttentionKind) -> PushPayload {
+    /// The push payload; `agent` names the session's agent (with two or more agents).
+    fn payload(&self, kind: AttentionKind, agent: Option<AgentId>) -> PushPayload {
         PushPayload {
             session_id: self.session_id,
             name: self.name.clone(),
+            agent,
             state: kind.push_state(),
             url: format!("#/s/{}", self.session_id),
         }
@@ -286,7 +287,8 @@ async fn deliver(
         return Ok(());
     }
     let subject = Subject::of(&session.summary);
-    let body = serde_json::to_vec(&subject.payload(event.kind))?;
+    let named = hub.lock().agents.len() >= 2;
+    let body = serde_json::to_vec(&subject.payload(event.kind, named.then(|| agent.clone())))?;
     let urgent = event.kind == AttentionKind::Approval;
     let event_key = event.event_key();
     let focused: Vec<DeviceId> = hub.focused_devices(session_id);

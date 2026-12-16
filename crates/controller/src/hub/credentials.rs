@@ -28,7 +28,7 @@ fn account(session: &SessionSummary) -> Option<&str> {
         .iter()
         .find(|o| o.id == MODEL_OPTION)
         .and_then(|o| match &o.control {
-            OptionControl::Select { value, .. } => Some(
+            OptionControl::Model { value } => Some(
                 value
                     .split_once('/')
                     .map_or(value.as_str(), |(account, _)| account),
@@ -106,7 +106,7 @@ impl CredentialProblems {
 mod tests {
     use controlroom_protocol::Seq;
     use controlroom_protocol::UnixMillis;
-    use controlroom_protocol::session::{OptionChoice, SessionOption};
+    use controlroom_protocol::session::SessionOption;
 
     use super::*;
     use crate::attention::tests::summary;
@@ -116,12 +116,8 @@ mod tests {
         s.options = vec![SessionOption {
             id: "model".into(),
             label: "Model".into(),
-            control: OptionControl::Select {
+            control: OptionControl::Model {
                 value: model.into(),
-                choices: vec![OptionChoice {
-                    value: model.into(),
-                    label: model.into(),
-                }],
             },
         }];
         s

@@ -137,13 +137,17 @@ fn bound_notice(n: &mut OpenNotice) -> bool {
 /// Bounds a session option; `false` if it must be dropped.
 fn bound_option(o: &mut SessionOption) -> bool {
     cut(&mut o.label, SHORT);
-    if let OptionControl::Select { value, choices } = &mut o.control {
-        cut(value, SHORT);
-        choices.truncate(CHOICES);
-        for choice in choices {
-            cut(&mut choice.value, SHORT);
-            cut(&mut choice.label, SHORT);
+    match &mut o.control {
+        OptionControl::Select { value, choices } => {
+            cut(value, SHORT);
+            choices.truncate(CHOICES);
+            for choice in choices {
+                cut(&mut choice.value, SHORT);
+                cut(&mut choice.label, SHORT);
+            }
         }
+        OptionControl::Model { value } => cut(value, SHORT),
+        OptionControl::Bool { .. } | OptionControl::Unknown => {}
     }
     id_ok(&o.id)
 }

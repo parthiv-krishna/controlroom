@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::manifest::ManifestAgent;
-use controlroom_protocol::ui::{Agent, AgentState, StateEvent};
+use controlroom_protocol::ui::{Agent, AgentDeclaration, AgentRoute, AgentState, StateEvent};
 use controlroom_protocol::{ErrorData, RpcError};
 
 use super::HubState;
@@ -77,6 +77,7 @@ impl AgentEntry {
             state,
             config_changed: self.links.changed(),
             error,
+            declaration: declaration(&self.manifest),
         }
     }
 
@@ -175,6 +176,24 @@ impl HubState {
     /// Every agent as the UI sees it, by name.
     pub(crate) fn agents_info(&self) -> Vec<Agent> {
         self.agents.values().map(AgentEntry::info).collect()
+    }
+}
+
+/// What the UI shows of an agent's declaration.
+fn declaration(manifest: &ManifestAgent) -> AgentDeclaration {
+    AgentDeclaration {
+        memory: manifest.memory,
+        vcpus: manifest.vcpus,
+        accounts: manifest.accounts.clone(),
+        routes: manifest
+            .routes
+            .iter()
+            .map(|r| AgentRoute {
+                name: r.name.clone(),
+                host: r.host.clone(),
+            })
+            .collect(),
+        egress_allow: manifest.egress_allow.clone(),
     }
 }
 

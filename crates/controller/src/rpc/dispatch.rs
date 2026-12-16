@@ -4,8 +4,9 @@
 //! Session commands pass through to the daemon of the session's agent ([`passthrough`]);
 //! `session.create` does more (the agent, attribution, task links); `doctor.report` goes to the
 //! named agent's daemon with a longer timeout; `agent.*` start, stop and restart agents
-//! (`crate::agents`).
+//! (`crate::agents`) and read an agent's egress log (`crate::egress_log`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use controlroom_protocol::agentd::DoctorReport;
@@ -14,7 +15,9 @@ use controlroom_protocol::agentd::methods::{DoctorReportMethod, SessionCreate};
 use controlroom_protocol::error::Resource;
 use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::session::PromptOrigin;
-use controlroom_protocol::ui::{TaskLink, TaskStatus, UiRequest, UiSessionCreateParams};
+use controlroom_protocol::ui::{
+    EgressLogPage, EgressLogParams, TaskLink, TaskStatus, UiRequest, UiSessionCreateParams,
+};
 use controlroom_protocol::{Ack, NoParams, RpcError, RpcRequest};
 use serde_json::Value;
 
@@ -90,6 +93,7 @@ pub(super) async fn dispatch(
         UiRequest::AgentStart(p) => reply(lifecycle(conn, &p.agent, Verb::Start).await?),
         UiRequest::AgentStop(p) => reply(lifecycle(conn, &p.agent, Verb::Stop).await?),
         UiRequest::AgentRestart(p) => reply(lifecycle(conn, &p.agent, Verb::Restart).await?),
+        UiRequest::AgentEgressLog(p) => reply(egress_log(conn, p).await?),
 
         // Everything else is in the pass-through table (checked above).
         other => Err(internal(format!("{} is not dispatched", other.method()))),
@@ -174,6 +178,30 @@ async fn doctor(conn: &Conn, agent: &AgentId) -> Result<DoctorReport, RpcError> 
         .map_err(|e| passthrough::agentd_error(agent, e))
 }
 
+/// `agent.egress_log`: a page of the agent's egress log, read off the connection loop (the log
+/// is on the host, so it is there whether the agent runs or not).
+async fn egress_log(conn: &Conn, p: EgressLogParams) -> Result<EgressLogPage, RpcError> {
+    let path = conn
+        .hub
+        .lock()
+        .agents
+        .get(&p.agent)
+        .map(|a| PathBuf::from(&a.manifest.egress_log))
+        .ok_or_else(|| invalid_params(format!("agent {} isn't declared", p.agent)))?;
+    let query = crate::egress_log::Query {
+        before: p.before,
+        limit: p.limit,
+        filter: p.filter,
+    };
+    tokio::task::spawn_blocking(move || crate::egress_log::read(&path, query))
+        .await
+        .map_err(|e| internal(format!("reading the egress log: {e}")))?
+        .map_err(|e| {
+            tracing::warn!(agent = %p.agent, "reading the egress log: {e}");
+            internal(format!("can't read the egress log of {}: {e}", p.agent))
+        })
+}
+
 /// `agent.start`, `agent.stop` and `agent.restart`, logged with the device.
 async fn lifecycle(conn: &Conn, agent: &AgentId, verb: Verb) -> Result<Ack, RpcError> {
     crate::agents::act(&conn.hub, agent, verb).await?;
@@ -199,6 +227,7 @@ mod tests {
             "agent.start",
             "agent.stop",
             "agent.restart",
+            "agent.egress_log",
         ];
         let namespaces = [
             "tasks.",

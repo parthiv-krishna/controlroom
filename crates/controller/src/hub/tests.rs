@@ -8,7 +8,7 @@ use controlroom_protocol::UnixMillis;
 use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::manifest::ManifestAgent;
 use controlroom_protocol::session::{
-    CredentialProblem, OptionChoice, OptionControl, SessionOption, SessionSummary,
+    CredentialProblem, OptionControl, SessionOption, SessionSummary,
 };
 use controlroom_protocol::ui::{AuthMode, StateEvent};
 
@@ -27,7 +27,12 @@ pub(crate) fn agent(name: &str) -> ManifestAgent {
         vm_state_dir: format!("/nonexistent/{name}"),
         vsock_socket: format!("/nonexistent/{name}/vsock.sock"),
         egress_user: format!("cr-egress-{name}"),
+        egress_log: format!("/nonexistent/{name}/egress.jsonl"),
         accounts: vec!["codex".into(), "work".into()],
+        memory: 2048,
+        vcpus: 2,
+        routes: Vec::new(),
+        egress_allow: Vec::new(),
     }
 }
 
@@ -152,13 +157,7 @@ fn on_account(id: SessionId, account: &str) -> SessionSummary {
     s.options = vec![SessionOption {
         id: "model".into(),
         label: "Model".into(),
-        control: OptionControl::Select {
-            value: model.clone(),
-            choices: vec![OptionChoice {
-                value: model.clone(),
-                label: model,
-            }],
-        },
+        control: OptionControl::Model { value: model },
     }];
     s
 }

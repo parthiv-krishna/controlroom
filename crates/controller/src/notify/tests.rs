@@ -380,7 +380,7 @@ async fn a_push_carries_the_session_name_and_no_text() {
             *payload,
             serde_json::json!({
                 "session_id": "01HZY3K6W8Q9X2V4N7B5C1D3E7", "name": "Tomatoes",
-                "state": "approval", "url": "#/s/01HZY3K6W8Q9X2V4N7B5C1D3E7",
+                "agent": null, "state": "approval", "url": "#/s/01HZY3K6W8Q9X2V4N7B5C1D3E7",
             })
         );
     }
@@ -395,6 +395,30 @@ async fn a_push_carries_the_session_name_and_no_text() {
         assert_eq!(payload["state"], "notice");
         assert!(!payload.to_string().contains("backup"), "{payload}");
     }
+}
+
+/// With two agents, a push names the session's agent.
+#[tokio::test(start_paused = true)]
+async fn with_two_agents_a_push_names_the_agent() {
+    let s = Setup::new();
+    s.set_prefs(NotificationsSetPreferencesParams {
+        delay_s: Some(0),
+        ..prefs_unchanged()
+    });
+    report(&s.hub, "agent-alpha", &summary());
+    let mut beta = summary();
+    beta.id = SessionId::generate();
+    report(&s.hub, "agent-beta", &beta);
+    beta.requests = vec![request("b1", true)];
+    report(&s.hub, "agent-beta", &beta);
+    settle().await;
+    let agents: Vec<_> = s
+        .push
+        .payloads()
+        .iter()
+        .map(|p| p["agent"].clone())
+        .collect();
+    assert_eq!(agents, ["agent-beta", "agent-beta"], "both devices");
 }
 
 /// A session with these open agent notices.

@@ -44,6 +44,7 @@
 //!   and its event bus;
 //! - `agents`: the agent manager (the manifest, the agents' VM units, lifecycle, upgrades);
 //! - `agentd`: the links to the agents' daemons and their JSON-RPC client;
+//! - `egress_log`: reading an agent's egress log for its Agent page;
 //! - `limits`: what one agent may cost the controller (bounds and rates);
 //! - `rpc`: the UI API (connection handling, ordering contract, handlers by namespace,
 //!   table-driven pass-through);
@@ -58,6 +59,7 @@ mod attention;
 mod auth;
 mod config;
 mod controller;
+mod egress_log;
 mod errors;
 mod hub;
 mod limits;

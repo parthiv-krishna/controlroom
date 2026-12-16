@@ -706,3 +706,85 @@ async fn an_agent_whose_sessions_feed_is_too_large_is_failed() {
     assert_eq!(refused["data"]["reason"], "its sessions feed is too large");
     assert!(alpha.calls("session.create").is_empty());
 }
+
+/// The Agent page: an agent's declaration in the feed, and its egress log a page at a time,
+/// read on the host whether the agent runs or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_declaration_and_egress_log_reach_the_ui() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None, tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, ALPHA, "running").await;
+    assert_eq!(
+        laptop.mirror.agents[ALPHA]["declaration"],
+        json!({"memory": 2048, "vcpus": 2, "accounts": ["mock"],
+               "routes": [{"name": "forge", "host": "forge.internal"}],
+               "egress_allow": ["*.example.org"]})
+    );
+
+    let page = |before: Option<i64>| json!({"agent": ALPHA, "before": before, "limit": 2});
+    let empty = laptop.ok("agent.egress_log", page(None)).await;
+    assert_eq!(
+        empty,
+        json!({"entries": [], "next_before": null}),
+        "no log yet"
+    );
+    let line = |ts: i64, host: &str, decision: &str| {
+        json!({"ts": ts, "agent": ALPHA, "kind": "connect", "method": "CONNECT", "host": host,
+               "port": 443, "status": if decision == "denied" { 403 } else { 200 },
+               "decision": decision, "bytes_up": 0, "bytes_down": 0, "duration_ms": 3})
+        .to_string()
+    };
+    let mut rotated = alpha.egress_log().into_os_string();
+    rotated.push(".1");
+    std::fs::write(
+        &rotated,
+        format!("{}\n", line(1, "a.example.org", "allowed")),
+    )
+    .unwrap();
+    std::fs::write(
+        alpha.egress_log(),
+        format!(
+            "{}\nnot a line\n{}\n",
+            line(2, "example.net", "denied"),
+            line(3, "b.example.org", "allowed")
+        ),
+    )
+    .unwrap();
+    let first = laptop.ok("agent.egress_log", page(None)).await;
+    let hosts = |page: &serde_json::Value| -> Vec<String> {
+        page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["host"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(hosts(&first), ["b.example.org", "example.net"]);
+    assert_eq!(first["next_before"], 2);
+    let second = laptop.ok("agent.egress_log", page(Some(2))).await;
+    assert_eq!(hosts(&second), ["a.example.org"]);
+    assert_eq!(second["next_before"], json!(null));
+    let denied = laptop
+        .ok(
+            "agent.egress_log",
+            json!({"agent": ALPHA, "limit": 50, "filter": "denied"}),
+        )
+        .await;
+    assert_eq!(hosts(&denied), ["example.net"]);
+    assert_eq!(denied["entries"][0]["decision"], "denied");
+
+    // The log is the host's: it reads while the agent is down too.
+    alpha.set_down(true);
+    wait_state(&mut laptop, ALPHA, "starting").await;
+    let down = laptop.ok("agent.egress_log", page(None)).await;
+    assert_eq!(hosts(&down), ["b.example.org", "example.net"]);
+    laptop
+        .err(
+            "agent.egress_log",
+            json!({"agent": "agent-gamma", "limit": 10}),
+            "invalid_params",
+        )
+        .await;
+}

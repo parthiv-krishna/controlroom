@@ -124,14 +124,22 @@ impl FakeAgentd {
         self.dir.path().to_owned()
     }
 
-    /// The agent's manifest entry: its vsock socket, its VM unit `microvm@<name>.service` and
-    /// state directory, the account `mock`.
+    /// Its egress log (nothing writes it but the test).
+    pub fn egress_log(&self) -> PathBuf {
+        self.dir.path().join("egress.jsonl")
+    }
+
+    /// The agent's manifest entry: its vsock socket, its VM unit `microvm@<name>.service`,
+    /// state directory and egress log, the account `mock`, a forge route and an allowed host.
     pub fn manifest_entry(&self) -> Value {
         json!({
             "name": self.name, "vsock_socket": self.path,
             "vm_unit": format!("microvm@{}.service", self.name),
             "vm_state_dir": self.vm_state_dir(),
-            "egress_user": format!("cr-egress-{}", self.name), "accounts": ["mock"]
+            "egress_user": format!("cr-egress-{}", self.name), "accounts": ["mock"],
+            "egress_log": self.egress_log(), "memory": 2048, "vcpus": 2,
+            "routes": [{"name": "forge", "host": "forge.internal"}],
+            "egress_allow": ["*.example.org"]
         })
     }
 
