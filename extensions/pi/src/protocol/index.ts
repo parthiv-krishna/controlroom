@@ -4,6 +4,7 @@
 export type * from "./Ack";
 export type * from "./AgentHelloParams";
 export type * from "./AgentHelloResult";
+export type * from "./AgentId";
 export type * from "./AgentMethods";
 export type * from "./AgentQuestion";
 export type * from "./AgentQuestionOption";

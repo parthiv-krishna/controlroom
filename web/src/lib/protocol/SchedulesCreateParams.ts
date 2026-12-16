@@ -9,7 +9,7 @@ import type { SessionId } from "./SessionId";
  */
 export type SchedulesCreateParams = { 
 /**
- * The session.
+ * The session (one the controller knows: the schedule targets it on its agent).
  */
 session_id: SessionId, 
 /**

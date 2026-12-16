@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::ids::{ContactGrantId, DeviceId, SessionId, UnixMillis};
+use crate::ids::{AgentId, ContactGrantId, DeviceId, SessionId, UnixMillis};
 use crate::session::DeviceRef;
 
 /// A browser the user signed in from.
@@ -140,12 +140,14 @@ pub enum ContactScope {
     Unknown,
 }
 
-/// A user-approved permission for two sessions to contact each other outside the default
-/// policy (same task, parent and child).
+/// A user-approved permission for two sessions of one agent to contact each other outside the
+/// default policy (same task, parent and child). Contact never crosses agents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct ContactGrant {
     /// The contact grant.
     pub id: ContactGrantId,
+    /// The agent both sessions run on.
+    pub agent: AgentId,
     /// The requesting session.
     pub from: SessionId,
     /// The contacted session.

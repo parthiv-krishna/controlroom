@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::ids::{ControllerId, SessionId, UnixMillis};
+use crate::ids::{AgentId, ControllerId, SessionId, UnixMillis};
 use crate::session::{Request, SessionState};
 use crate::version::ProtocolVersion;
 
@@ -192,6 +192,12 @@ pub enum ErrorData {
         /// When it connected.
         connected_since: UnixMillis,
     },
+    /// UI API: the call needs an agent that is stopped or failed; nothing starts it but the
+    /// user (`agent.start`).
+    AgentStopped {
+        /// The agent.
+        agent: AgentId,
+    },
     /// UI API: the request was not authenticated (or the login session was revoked). Agent API:
     /// the `hello` token is wrong.
     Unauthenticated,
@@ -226,6 +232,7 @@ impl ErrorData {
             ErrorData::NotResumable => -32015,
             ErrorData::AgentUnavailable { .. } => -32016,
             ErrorData::ControllerConflict { .. } => -32019,
+            ErrorData::AgentStopped { .. } => -32020,
             ErrorData::Unauthenticated => -32100,
         }
     }

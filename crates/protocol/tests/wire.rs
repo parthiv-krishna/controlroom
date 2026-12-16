@@ -798,8 +798,8 @@ fn unknown_notifications_and_methods_are_typed_errors() {
     assert_eq!(err.data, Some(ErrorData::MethodNotFound));
     let err = AgentdRequest::from_parts("session.cancel", json!({"id": SID})).unwrap_err();
     assert_eq!(err.data, Some(ErrorData::InvalidParams));
-    let ok = UiRequest::from_parts("agents.list", Value::Null).unwrap();
-    assert_eq!(ok.method(), "agents.list");
+    let ok = UiRequest::from_parts("ping", Value::Null).unwrap();
+    assert_eq!(ok.method(), "ping");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1028,14 +1028,76 @@ fn the_agents_model_configuration() {
         },
         json!({"accounts": ["work"]}),
     );
-    // The agent link in the state feed.
+    // Agents in the state feed.
     golden(
         &StateEvent::AgentChanged {
-            agent: AgentLink {
-                name: Some("agent-alpha".into()),
-                reachable: false,
+            agent: Agent {
+                name: AgentId::new("agent-alpha"),
+                state: AgentState::Failed,
+                config_changed: true,
+                error: Some("its agent daemon speaks protocol 2.0, this controller 1.0".into()),
             },
         },
-        json!({"kind": "agent_changed", "agent": {"name": "agent-alpha", "reachable": false}}),
+        json!({"kind": "agent_changed", "agent": {"name": "agent-alpha", "state": "failed",
+               "config_changed": true,
+               "error": "its agent daemon speaks protocol 2.0, this controller 1.0"}}),
     );
+    golden(
+        &StateEvent::AgentRemoved {
+            name: AgentId::new("agent-beta"),
+        },
+        json!({"kind": "agent_removed", "name": "agent-beta"}),
+    );
+    // A newer agent state decodes as unknown.
+    let newer: AgentState = serde_json::from_value(json!("sleeping")).unwrap();
+    assert_eq!(newer, AgentState::Unknown);
+    // A call to a stopped agent names it.
+    golden(
+        &RpcError::new(
+            ErrorData::AgentStopped {
+                agent: AgentId::new("agent-beta"),
+            },
+            "agent-beta is stopped",
+        ),
+        json!({"code": -32020, "message": "agent-beta is stopped",
+               "data": {"kind": "agent_stopped", "agent": "agent-beta"}}),
+    );
+    // A session in the feed carries its agent next to the agent daemon's summary.
+    let summary: SessionSummary = serde_json::from_value(json!({
+        "id": "01HZY0000000000000000000S1", "name": null, "title": null,
+        "created_at": 1, "updated_at": 1, "closed_at": null, "parent_id": null,
+        "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
+        "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
+        "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0, "notices": 0},
+        "context": null,
+        "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
+        "requests": [], "notices": [], "todo": null, "live_work": {"children": 0, "asks": 0},
+        "options": [], "agent_live": false, "resumable": true,
+        "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0},
+                  "cost": 0.0, "latest_cache_hit": null}
+    }))
+    .unwrap();
+    let session = UiSessionSummary {
+        agent: AgentId::new("agent-alpha"),
+        summary: summary.clone(),
+    };
+    let wire = serde_json::to_value(&session).unwrap();
+    assert_eq!(wire["agent"], "agent-alpha");
+    assert_eq!(wire["id"], "01HZY0000000000000000000S1");
+    assert_eq!(
+        serde_json::from_value::<UiSessionSummary>(wire).unwrap(),
+        session
+    );
+    // Calls addressed to an agent.
+    let call = UiRequest::from_parts(
+        "settings.set",
+        json!({"agent": "agent-alpha", "op_id": "op1", "idle_timeout_h": 2}),
+    )
+    .unwrap();
+    let UiRequest::SettingsSet(set) = call else {
+        panic!("{call:?}")
+    };
+    assert_eq!(set.agent.as_str(), "agent-alpha");
+    assert_eq!(set.settings.idle_timeout_h, Some(2));
+    assert!(UiRequest::from_parts("agent.start", json!({})).is_err());
 }

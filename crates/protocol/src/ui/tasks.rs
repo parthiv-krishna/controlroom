@@ -1,10 +1,10 @@
-//! Tasks (the kanban board). A task links sessions; sessions linked to the same task may see
-//! and message each other.
+//! Tasks (the kanban board), one board across agents. A task links sessions; sessions of one
+//! agent linked to the same task may see and message each other.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ChecklistItemId, SessionId, TaskId, UnixMillis};
+use crate::ids::{AgentId, ChecklistItemId, SessionId, TaskId, UnixMillis};
 
 /// A task's kanban column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -53,7 +53,17 @@ pub struct ChecklistItem {
     pub done: bool,
 }
 
-/// A kanban task. Sessions linked to the same task may see and message each other.
+/// A session linked to a task, with the agent it runs on. Only sessions of one agent can ever
+/// contact each other, through a task or otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+pub struct TaskLink {
+    /// The session's agent.
+    pub agent: AgentId,
+    /// The session.
+    pub session_id: SessionId,
+}
+
+/// A kanban task. Sessions of one agent linked to the same task may see and message each other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Task {
     /// The task.
@@ -71,7 +81,7 @@ pub struct Task {
     /// Checklist.
     pub checklist: Vec<ChecklistItem>,
     /// Linked sessions, possibly dangling (a deleted session renders as "missing session").
-    pub links: Vec<SessionId>,
+    pub links: Vec<TaskLink>,
     /// When created.
     pub created_at: UnixMillis,
     /// When last changed.
@@ -98,7 +108,7 @@ pub struct TasksCreateParams {
     /// Checklist entry texts; default none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checklist: Vec<String>,
-    /// Linked sessions; default none.
+    /// Linked sessions (each known to the controller, on any agent); default none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<SessionId>,
 }
@@ -142,7 +152,7 @@ pub struct TaskRef {
 pub struct TasksLinkParams {
     /// The task.
     pub task_id: TaskId,
-    /// The session to link or unlink.
+    /// The session to link (one the controller knows, on any agent) or unlink.
     pub session_id: SessionId,
 }
 

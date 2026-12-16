@@ -5,10 +5,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::ids::{
-    ContactGrantId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId,
+    AgentId, ContactGrantId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId,
 };
-use crate::session::SessionSummary;
-use crate::ui::{ContactGrant, Device, Schedule, Task};
+use crate::ui::{Agent, ContactGrant, Device, Schedule, Task, UiSessionSummary};
 
 /// A position in the state feed. A new `epoch` (the controller restarted) invalidates every
 /// `rev`.
@@ -31,8 +30,8 @@ pub struct StateSubscribeParams {
 /// sessions' `requests`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct StateSnapshot {
-    /// Every session.
-    pub sessions: Vec<SessionSummary>,
+    /// Every session of every agent.
+    pub sessions: Vec<UiSessionSummary>,
     /// Every task.
     pub tasks: Vec<Task>,
     /// Every contact grant.
@@ -41,18 +40,8 @@ pub struct StateSnapshot {
     pub schedules: Vec<Schedule>,
     /// Every device of the user.
     pub devices: Vec<Device>,
-    /// The agent sessions run on.
-    pub agent: AgentLink,
-}
-
-/// The agent the controller runs sessions on (the manifest's), and whether it is reached.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct AgentLink {
-    /// The agent's name; `null` when no agent is declared, so no session can run.
-    pub name: Option<String>,
-    /// The controller is connected to the agent's daemon. While it isn't (the agent is
-    /// stopped or starting), session commands fail with `timeout`.
-    pub reachable: bool,
+    /// Every declared agent, by name; none: no session can run.
+    pub agents: Vec<Agent>,
 }
 
 /// Result of `state.subscribe`. With a `snapshot` (fresh start, another epoch, or a cursor too
@@ -75,7 +64,7 @@ pub enum StateEvent {
     /// A session appeared or changed.
     SessionUpserted {
         /// The session.
-        session: Box<SessionSummary>,
+        session: Box<UiSessionSummary>,
     },
     /// A session was deleted.
     SessionRemoved {
@@ -122,10 +111,15 @@ pub enum StateEvent {
         /// The device.
         device_id: DeviceId,
     },
-    /// The agent link changed (the agent's daemon connected or went away).
+    /// An agent was declared or its state changed.
     AgentChanged {
-        /// The link now.
-        agent: AgentLink,
+        /// The agent now.
+        agent: Agent,
+    },
+    /// An agent is no longer declared; its sessions were removed before.
+    AgentRemoved {
+        /// The agent.
+        name: AgentId,
     },
     /// An event this build doesn't know; ignore it (the rev still counts).
     #[serde(other)]

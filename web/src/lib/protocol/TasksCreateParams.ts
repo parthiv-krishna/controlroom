@@ -32,6 +32,6 @@ notes?: string,
  */
 checklist?: Array<string>, 
 /**
- * Linked sessions; default none.
+ * Linked sessions (each known to the controller, on any agent); default none.
  */
 links?: Array<SessionId>, };

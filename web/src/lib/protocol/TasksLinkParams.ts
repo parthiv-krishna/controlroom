@@ -11,6 +11,6 @@ export type TasksLinkParams = {
  */
 task_id: TaskId, 
 /**
- * The session to link or unlink.
+ * The session to link (one the controller knows, on any agent) or unlink.
  */
 session_id: SessionId, };

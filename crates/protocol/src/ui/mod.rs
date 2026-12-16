@@ -11,6 +11,7 @@
 //! pass through to the agent daemon unchanged; while the agent daemon can't be reached, a
 //! pass-through command fails with `timeout` and is never queued by the server.
 
+mod agents;
 mod hello;
 mod people;
 mod push;
@@ -19,6 +20,7 @@ mod sessions;
 mod state;
 mod tasks;
 
+pub use agents::*;
 pub use hello::*;
 pub use people::*;
 pub use push::*;
@@ -152,12 +154,18 @@ pub mod methods {
         TodoRemove = "todo.remove" (TodoRemoveParams) -> Ack;
         /// Pass-through: move a todo entry.
         TodoReorder = "todo.reorder" (TodoReorderParams) -> Ack;
-        /// Pass-through: the agents the agent daemon can run.
-        AgentsList = "agents.list" (NoParams) -> AgentsListResult;
-        /// Pass-through: the agent daemon's settings.
-        SettingsGet = "settings.get" (NoParams) -> DaemonSettings;
-        /// Pass-through: change the agent daemon's settings.
-        SettingsSet = "settings.set" (SettingsSetParams) -> DaemonSettings;
+        /// Start an agent's VM (the user's action; nothing starts a stopped agent otherwise).
+        AgentStart = "agent.start" (AgentRef) -> Ack;
+        /// Stop an agent's VM; its sessions stay, and calls to it fail with `agent_stopped`.
+        AgentStop = "agent.stop" (AgentRef) -> Ack;
+        /// Restart an agent's VM, which boots its declared configuration.
+        AgentRestart = "agent.restart" (AgentRef) -> Ack;
+        /// To the agent's daemon: the harnesses it can run.
+        AgentsList = "agents.list" (AgentRef) -> AgentsListResult;
+        /// To the agent's daemon: its settings.
+        SettingsGet = "settings.get" (AgentRef) -> DaemonSettings;
+        /// To the agent's daemon: change its settings.
+        SettingsSet = "settings.set" (UiSettingsSetParams) -> DaemonSettings;
         /// To the accounts service: Settings › Models (the agent's catalog filled in).
         ModelsList = "models.list" (NoParams) -> ModelsState;
         /// To the accounts service: add or replace an API key.
@@ -186,8 +194,8 @@ pub mod methods {
         ModelsRenameAccount = "models.rename_account" (ModelsRenameAccountParams) -> ModelsState;
         /// To the accounts service: the accounts of providers with several.
         ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
-        /// Re-run the agent daemon's doctor checks.
-        DoctorReportMethod = "doctor.report" (NoParams) -> DoctorReport;
+        /// Re-run the doctor checks of the agent's daemon.
+        DoctorReportMethod = "doctor.report" (AgentRef) -> DoctorReport;
     }
 }
 

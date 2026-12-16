@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agentd::IfBusy;
-use crate::ids::{ScheduleId, SessionId, UnixMillis};
+use crate::ids::{AgentId, ScheduleId, SessionId, UnixMillis};
 
 /// When a schedule fires.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -86,6 +86,8 @@ pub struct ScheduleRun {
 pub struct Schedule {
     /// The schedule.
     pub id: ScheduleId,
+    /// The agent the session runs on (fixed when the schedule is created).
+    pub agent: AgentId,
     /// The session it wakes.
     pub session_id: SessionId,
     /// Display name.
@@ -117,7 +119,7 @@ pub struct Schedule {
 /// Params of `schedules.create`. Absent fields take the defaults noted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct SchedulesCreateParams {
-    /// The session.
+    /// The session (one the controller knows: the schedule targets it on its agent).
     pub session_id: SessionId,
     /// Display name.
     pub name: String,
