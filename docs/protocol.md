@@ -2,7 +2,7 @@
 
 The contract between the browser, the controller (`controlroom-web`), the accounts service (`controlroom-accounts`), the agent daemon (`controlroom-agentd`) and the agent's extension (`@controlroom/pi`).
 Source of truth: `crates/protocol` (Rust). TypeScript is generated (read-only for its users) into `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API).
-Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13.
+Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13, §22.
 
 **Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller connects to every agent the manifest declares, one agent daemon API connection each; a session belongs to the agent whose connection reported it (architecture §3.1, §12).
 
@@ -15,36 +15,13 @@ Four APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON obj
 | UI API | browser ↔ controller | one WebSocket per tab | `ui` | `UI_PROTOCOL_VERSION` = 1.0 |
 | Agent API | `@controlroom/pi` ↔ agent daemon | the session's unix socket `/run/controlroom/agent/<id>.sock` | `agent` | `AGENT_PROTOCOL_VERSION` = 1.0 |
 
-Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `accounts`, `agent`, `ui`, `manifest` (the agent manifest, architecture §14.2), `typescript`.
+Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `accounts`, `agent`, `ui`, `terminal` (the terminal streams: the browser's text frames, and the frames between the controller and the agent daemon), `manifest` (the agent manifest, architecture §14.2), `typescript`.
 
 ## 1. Conventions
 
 - Field and enum names are `snake_case`. Tagged unions use `kind` (or `op` for timeline ops, `outcome` for results).
-- **Ids.** Store-assigned ids are validated ULID strings: `SessionId`, `DaemonId`, `QueueId`, `TodoId`, `ContactGrantId`, `MessageId`, `SubscriptionId`, `ControllerId`, `TaskId`, `ChecklistItemId`, `ScheduleId`, `Epoch`.
-  Opaque string ids: `OpId` (client idempotency key; schedules use `<schedule id>:<scheduled ms>`), `DeviceId` (browser-generated), `ItemId` and `RequestId` (assigned deterministically by the transcript fold), `CallId` (pi's tool call id), `AgentId` (an agent's declared name, `^[a-z][a-z0-9-]{0,20}# controlroom protocol 1.0
-
-The contract between the browser, the controller (`controlroom-web`), the accounts service (`controlroom-accounts`), the agent daemon (`controlroom-agentd`) and the agent's extension (`@controlroom/pi`).
-Source of truth: `crates/protocol` (Rust). TypeScript is generated (read-only for its users) into `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API).
-Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13.
-
-**Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller connects to every agent the manifest declares, one agent daemon API connection each; a session belongs to the agent whose connection reported it (architecture §3.1, §12).
-
-Four APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON object per line, no batches):
-
-| API | Between | Transport | Rust module | Version constant |
-| --- | --- | --- | --- | --- |
-| Agent daemon API | controller ↔ `controlroom-agentd` | vsock port 1024 through the agent's hybrid vsock socket (`CONNECT 1024` → `OK 1024`); `ctl` in the VM: `/run/controlroom/agentd.sock` | `agentd` | `AGENTD_PROTOCOL_VERSION` = 1.0 |
-| Models API | controller ↔ `controlroom-accounts` | unix socket `/run/controlroom-accounts/models.sock` (no `hello`) | `accounts` | (ships with the controller) |
-| UI API | browser ↔ controller | one WebSocket per tab | `ui` | `UI_PROTOCOL_VERSION` = 1.0 |
-| Agent API | `@controlroom/pi` ↔ agent daemon | the session's unix socket `/run/controlroom/agent/<id>.sock` | `agent` | `AGENT_PROTOCOL_VERSION` = 1.0 |
-
-Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `accounts`, `agent`, `ui`, `manifest` (the agent manifest, architecture §14.2), `typescript`.
-
-## 1. Conventions
-
-- Field and enum names are `snake_case`. Tagged unions use `kind` (or `op` for timeline ops, `outcome` for results).
-- **Ids.** Store-assigned ids are validated ULID strings: `SessionId`, `DaemonId`, `QueueId`, `TodoId`, `ContactGrantId`, `MessageId`, `SubscriptionId`, `ControllerId`, `TaskId`, `ChecklistItemId`, `ScheduleId`, `Epoch`.
-).
+- **Ids.** Store-assigned ids are validated ULID strings: `SessionId`, `DaemonId`, `QueueId`, `TodoId`, `ContactGrantId`, `MessageId`, `SubscriptionId`, `ControllerId`, `TaskId`, `ChecklistItemId`, `ScheduleId`, `TerminalId`, `Epoch`.
+  Opaque string ids: `OpId` (client idempotency key; schedules use `<schedule id>:<scheduled ms>`), `DeviceId` (browser-generated), `ItemId` and `RequestId` (assigned deterministically by the transcript fold), `CallId` (pi's tool call id), `AgentId` (an agent's declared name, `^[a-z][a-z0-9-]{0,20}$`).
 - `RemotePath` is a POSIX string (a path where the agent runs). `UnixMillis`, `Seq` (transcript position, from 1) and `Rev` (feed or log revision, from 1) are numbers.
 - Optional **params** fields may be omitted. Optional **result** fields are always present, as `null` when empty.
 - No agent-specific payloads anywhere. Drivers translate pi's RPC into these types. Raw transcript lines appear only as opaque text in `RawFrame`, and only on request.
@@ -79,8 +56,8 @@ Everything else is a major change. The agent daemon and the controller deploy to
 ## 3. Session model (`session`, `agentd`)
 
 **`SessionSummary`** (`session::SessionSummary`; every session, fed by `sessions.subscribe`, sent whole on each change; preview throttled to 1/s):
-`id, name?, title?, created_at, updated_at, closed_at?, parent_id?, state, last_outcome?, last_error?, read_seq, last_turn_end_seq, unread, preview, attention?, rollup, context?, usage, queue, requests[], notices[], todo?, live_work, options[], agent_live, resumable, model_unreachable?, credential_problem?`.
-Sessions are their agent daemon's, unique across agents (the controller refuses an id another agent has); each runs in its own directory.
+`id, name?, title?, created_at, updated_at, closed_at?, parent_id?, workdir, state, last_outcome?, last_error?, read_seq, last_turn_end_seq, unread, preview, attention?, rollup, context?, usage, queue, requests[], notices[], todo?, live_work, options[], agent_live, resumable, model_unreachable?, credential_problem?`.
+Sessions are their agent daemon's, unique across agents (the controller refuses an id another agent has); each runs in its own directory, `workdir` (absolute or under `~/`, fixed at creation; a terminal opened from the session starts there).
 
 - `state`: `starting · idle · working · awaiting_permission · awaiting_input · failed · dormant · interrupted · closed`.
 - `model_unreachable` (`ModelUnreachable {error, at}`): the agent's model requests didn't reach the provider (a run failed at the connection level after pi's retries, such as pi's "Connection error.") and the agent daemon's automatic restart can't help: the agent was fresh (younger than 5 minutes), or one was restarted for it less than 30 minutes before (architecture §6.6). The UI shows "Can't reach the model provider" on the attention line, the error in its tooltip. Persisted; cleared by a run that completes and by `session.restart`; absent when there is none.
@@ -143,7 +120,7 @@ The origin is recorded with the line's tag when the daemon writes it and survive
 Controller ↔ `controlroom-agentd`, session-scoped: sessions are the agent daemon's, the mailbox is local. The agent daemon never calls the controller. The API names no agent: the controller knows which agent a connection is (its vsock socket) and takes every session, summary and event on it as that agent's, whatever the daemon says; a session id another agent already has is refused.
 
 Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnecting never triggers anything. Every mutating command carries `op_id`; a repeat returns the original result, a reuse for a different command is `op_id_conflict`.
-**One controller per daemon.** `hello.role` is `{kind: "controller", controller_id}` or `{kind: "debug"}` (`controlroom-agentd ctl`). A different `controller_id` while one is connected fails with `controller_conflict {controller_id, connected_since}`; the same one replaces its old connection. Debug clients connect alongside.
+**One controller per daemon.** `hello.role` is `{kind: "controller", controller_id}`, `{kind: "debug"}` (`controlroom-agentd ctl`) or `{kind: "terminal"}` (a terminal's stream, §5.2). A different `controller_id` while one is connected fails with `controller_conflict {controller_id, connected_since}`; the same one replaces its old connection. Debug clients and terminal streams connect alongside and never take the controller's place.
 
 | Method | Purpose |
 | --- | --- |
@@ -166,6 +143,10 @@ Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnect
 | `agents.list` · `doctor.report` · `settings.get` · `settings.set` | the server's agents and checks (`DoctorReport {daemon_version, user?, agents_config?, agents_config_error?, agents[], checked_at}`); settings (`idle_timeout_h`, retention) |
 | `models.configure {providers[ConfiguredProvider], defaults}` → `ack` | the agent's model accounts as its pi sees them (no secrets): `ConfiguredProvider {id, label, sign_in, api?, base_url, models[], headers, stand_in}` (`base_url` at the account's route host `http://<id>.models.internal…`; `stand_in` what pi's `auth.json` holds). The agent daemon writes pi's agent dir from it and its Nix file's pi config when that changes (an agent launched before is replaced before its next run), and again, replacing no agent, on its first push since it started or when the dir lost `models.json`. Sent by the controller on every connect (before `sessions.subscribe`), after each Settings › Models change, and every minute. Idempotent, no `op_id` |
 | `models.catalog` → `ModelsCatalog {models[ModelChoice], error?, usage{<account>: {day, week, total}}}` | the models the agent's pi offers with its configuration (pi's own list), and each account's usage from the agent's sessions |
+| `terminal.open {cwd?, name?}` → `Terminal {id, name, cwd, created_at}` | a login shell as the agent's user (`env -C <dir> <shell> -l` through `setpriv`) under a detached supervisor of kind `pty`, so it outlives the controller's disconnects and the agent daemon's restarts and dies with the VM. `cwd` absolute or under `~/` (default `~`; else `invalid_params`); `name` at most 64 characters, default the last component of `cwd`; names are made unique with `-2`, `-3`, …; at most 32 terminals (`busy`). Not idempotent (no `op_id`) |
+| `terminal.list` → `TerminalList {terminals[]}` | the open terminals, oldest first; one whose shell ended is forgotten (also at the daemon's start, so none survives a VM restart) |
+| `terminal.close {id}` → `ack` | SIGHUP to the shell's process group, SIGKILL after 5 s; answers once it ended (at most 10 s); `not_found {resource: terminal}` for an unknown one |
+| `terminal.attach {id}` | only on a `terminal` connection (`invalid_request` elsewhere); then frames (§5.2) |
 
 Notifications: `sessions.events`, `session.events {head_seq, ops[], raw[], detail?}`.
 
@@ -182,6 +163,20 @@ Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they sh
 | `models.login_start {provider, by?}` · `login_input {login_id, input, by?}` · `login_wait {login_id, after}` · `login_cancel` → `LoginState {login_id, provider, seq, step}` | a subscription sign-in with pi's own flow on the server: `step` is `progress · choose{options[]} · open_url{url} · device_code{user_code, verification_uri} · input · done{account?} · failed{message} · cancelled · timed_out`; `input` answers a choice, or is the redirect URL the browser ended on; `login_wait` returns once `seq > after` (≤ 20 s). One sign-in at a time, 10 minutes at most |
 | `models.configuration {accounts[]}` → `ModelsConfigureParams` | the controller's own: what an agent's pi gets for the accounts it declares (those that hold a credential), with the defaults; sent to the agent as `models.configure` |
 
+### 5.2 Terminal streams (`terminal::frames`)
+
+Each attached terminal takes a vsock connection of its own to port 1024 (cloud-hypervisor accepts many): `hello` with `role: {kind: "terminal"}` (it never claims the controller's place), then `terminal.attach {id}` (its only request: anything else is `invalid_request` and the connection closes; an unknown terminal is `not_found`). After its result the connection carries frames both ways until either side closes it: a kind byte, the payload length (`u32`, big-endian, at most 1 MiB) and the payload; unknown kinds are skipped.
+
+| Kind | Direction | Payload |
+| --- | --- | --- |
+| `0x01` input | to the agent daemon | bytes typed into the terminal (never logged) |
+| `0x02` resize | to the agent daemon | `cols`, `rows`: big-endian `u16` each |
+| `0x81` output | from the agent daemon | terminal output; a chunk may split escape sequences and UTF-8 characters. The stream starts with a replay of the terminal's recent output |
+| `0x82` reset | from the agent daemon | the stream fell behind the terminal's scrollback: what follows is its recent output again (clear the screen) |
+| `0x83` exit | from the agent daemon | JSON `TerminalExit {code?, signal?}`: the shell ended; the connection closes after it |
+
+The scrollback is the last 256 KiB of output, kept in the terminal supervisor's memory (never on disk, so it doesn't survive a VM restart). The agent daemon writes to the controller as fast as it reads: a slow reader only falls behind the scrollback and gets `reset`.
+
 ## 6. UI API (`ui`)
 
 Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.subscribe` per open session (shared across tabs by the server, resumed without duplicates). `op_id`s pass through unchanged. Before `hello` only `ping` is served (`hello_required`). After a dropped connection the web client makes `hello` and its subscriptions again (from their cursors) and resends the reads and `op_id` commands the drop cut off (a repeated `op_id` returns the first result); other commands cut off fail, since they may have been applied.
@@ -196,6 +191,7 @@ Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.
 | `doctor.report {agent}` | the checks of the agent's daemon |
 | `agent.start {agent}` · `agent.stop {agent}` · `agent.restart {agent}` → `Ack` | the agent's VM unit through `systemctl` (logged with the device); nothing else starts a stopped agent. `unsupported` when the controller has no `systemctl` |
 | `agent.egress_log {agent, before?, limit, filter: all\|denied}` → `EgressLogPage {entries[], next_before?}` | a page of the agent's egress log (architecture §11.2, §12), read on the host from the manifest's `egress_log` and its rotated files (`.1`, `.2`, …), whether the agent runs or not: the newest lines older than `before` (unix ms; the previous page's `next_before`), at most `limit` (1–200; a page takes every line of its last millisecond, so it may hold a few more), only refusals with `denied`; `next_before` is `null` on the last page. `EgressLogEntry {ts, kind: route\|connect\|http\|suppressed, method?, host?, port?, route?, path?, status?, decision: allowed\|denied, reason?, suppressed?}` (`suppressed`: how many denied requests the egress didn't log). Lines that aren't the egress's, or over 16 KiB, are skipped; strings are cut to 1 000 characters; a page reads at most 64 MiB. An undeclared agent → `invalid_params` |
+| `terminal.open {agent, cwd?, name?}` → `Terminal` · `terminal.list {agent}` → `TerminalList` · `terminal.close {agent, id}` → `Ack` | the agent daemon's `terminal.*` (§5) on the named agent (without `agent`); opening and closing are logged with the device. The controller records which agent reported each terminal (the owner index) and refuses a terminal another agent owns (`not_found`, logged with both agents). A stopped or failed agent lists none (its terminals died with its VM); otherwise as the pass-through (`timeout` while it starts). The controller cuts an agent's list to 64 terminals, names to 64 characters and directories to 4 000 |
 | `tasks.create` · `update` · `move` · `delete` · `link {task_id, session_id}` · `unlink` · `checklist_add` · `checklist_update` · `checklist_remove` | tasks, one board across agents (`links: [TaskLink {agent, session_id}]`, checklist); linking needs a session an agent has (`unknown_session` otherwise) |
 | `contact_grants.revoke {contact_grant_id}` | contact grants |
 | `devices.register` · `rename` · `remove` | devices (remove signs the device out) |
@@ -208,6 +204,12 @@ Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.
 `Agent {name, state: stopped|starting|running|failed, config_changed, error?, declaration}`: every declared agent; `running` while its daemon is connected, `failed` with the reason in `error` (its VM's unit failed, its daemon speaks another protocol major, or its sessions feed is too large for its link), `config_changed` while the running VM booted an older configuration than the declared one (the controller restarts it once its sessions feed is in sync, no session is busy and nothing is queued). `declaration` (`AgentDeclaration {memory, vcpus, accounts[], routes[{name, host}], egress_allow[]}`) is what the manifest says of it: MiB, virtual CPUs, the model accounts it may use, its file routes and its CONNECT allowlist.
 `ContactGrant {id, agent, from: session_id, to: session_id, scope: once|pair, granted_at, by?}`: both sessions are `agent`'s (contact never crosses agents).
 Notifications: `state.events`, `session.events`.
+
+**Terminal streams.** `GET /api/stream/terminal/<agent>/<terminal id>` upgrades to a WebSocket under the same Origin, Host and login rules as the UI API's socket (403 without our Origin, 401 without a live login). The terminal must be the agent's (the owner index, asking the agent's daemon for its list when the controller doesn't know the terminal yet): anything else is a 404 before the upgrade, as is a malformed id; more than 32 streams at once is a 429. The controller opens its own connection to the agent's daemon for the stream (§5.2); several browsers may attach to one terminal and each types into it.
+- Binary frames: terminal bytes, input from the browser (at most 1 MiB a message) and output to it (at most 64 KiB a frame).
+- Text frames: `TerminalCommand` from the browser (`resize {cols, rows}`; the last size from any browser wins), `TerminalEvent` to it: `attached {reset}` (output follows; with `reset` it is a replay of the terminal's recent output: clear first; it comes after every attach and when the stream fell behind), `detached {reason}` (the link to the agent dropped while it runs: the stream attaches again, with a replay, once it is back; typing meanwhile is dropped), `ended {reason}` (the shell exited, the terminal was closed, or its agent stopped or failed; the socket closes with 1000).
+- Flow control: bounded queues both ways (16 output frames, 16 input messages); the controller reads the agent's connection only while the browser's queue has room, so a slow browser holds back its own stream only.
+- Close codes: 1000 after `ended`; 4401 when the login is gone (the login session and allow-list are re-checked before every attach and every minute; logout, device removal and revocation close streams like UI sockets); 1001 at shutdown; 1008 for an invalid frame.
 
 UI-only errors: `unauthenticated`.
 
@@ -240,7 +242,7 @@ Daemon → extension traffic goes through this socket rather than `/controlroom 
 
 Two sets, each with one file per type, a method map, `versions.ts` and `index.ts`:
 
-- `web/src/lib/protocol/`: the UI API (`UiMethods.ts`) and the push payload;
+- `web/src/lib/protocol/`: the UI API (`UiMethods.ts`), the push payload and the terminal stream's text frames (`TerminalCommand`, `TerminalEvent`);
 - `extensions/pi/src/protocol/`: the agent API (`AgentMethods.ts`).
 
 The agent daemon API has no TypeScript consumer, so no set. Regenerate both: `CONTROLROOM_UPDATE_TS=1 cargo test -p controlroom-protocol --test typescript`. The `protocol-ts-drift` flake check fails when the checked-in files differ; `web-check` type-checks the web set.
