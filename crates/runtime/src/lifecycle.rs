@@ -15,6 +15,15 @@ use crate::errors::internal;
 use crate::ports::{AgentLaunch, SupervisorConn};
 use crate::session::{Attachment, Doubt, Session};
 
+/// Why recovery has no supervisor to attach to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoSupervisor {
+    /// None runs.
+    Gone,
+    /// It couldn't be reached (a timeout, or another writer still holds it): it may still run.
+    Unreachable,
+}
+
 /// What a new attachment reads from.
 pub(crate) struct Attached {
     pub generation: u64,
@@ -154,13 +163,18 @@ impl Core {
         self.after_process(id)
     }
 
-    /// Recovery found no supervisor for the session (a reboot, or it died while the daemon was
-    /// down). A run it cut off is delivered again (see `heal`).
-    pub(crate) fn no_supervisor(&mut self, id: SessionId) -> Result<(), RpcError> {
+    /// Recovery found no supervisor for the session to attach to. One known to be gone (a
+    /// reboot, or it died while the daemon was down) cut off the run it had: that run is
+    /// delivered again (see `heal`). One that couldn't be reached may still run it.
+    pub(crate) fn no_supervisor(
+        &mut self,
+        id: SessionId,
+        why: NoSupervisor,
+    ) -> Result<(), RpcError> {
         let session = self.session_mut(id)?;
         session.live.loading = false;
         let view = session.view();
-        let cut_off = session.derived.process.live && view.run_active;
+        let cut_off = why == NoSupervisor::Gone && session.derived.process.live && view.run_active;
         let unfinished_start = session.data.pending_start.is_some();
         if unfinished_start && !session.data.closed() {
             session.live.relaunch = true;

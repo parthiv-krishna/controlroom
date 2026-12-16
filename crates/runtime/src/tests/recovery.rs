@@ -236,6 +236,29 @@ async fn a_reboot_delivers_the_run_it_cut_off_again() {
 }
 
 #[tokio::test]
+async fn a_supervisor_that_cant_be_reached_isnt_taken_for_gone() {
+    let mut h = Harness::new(script()).await;
+    let busy = h.create().await;
+    h.prompt(busy, "slow").await;
+    h.wait(busy, "streaming", |s| s.preview == "slow").await;
+    // The daemon restarts while the supervisor (and its run) lives on, but can't be reached.
+    let h = h
+        .restart_after(|host| host.set_unreachable(busy, true))
+        .await;
+    let notices: Vec<_> = h
+        .timeline(busy)
+        .await
+        .into_iter()
+        .filter(|i| matches!(i.body, ItemBody::Notice { .. }))
+        .collect();
+    assert!(notices.is_empty(), "not sent again: {notices:?}");
+    assert_eq!(h.summary(busy).queue.len, 0, "nothing put back");
+    assert_eq!(h.host.prompts(busy), ["slow"]);
+    assert_eq!(h.host.launches(busy), 1, "no second agent");
+    assert!(h.host.supervisor_running(busy));
+}
+
+#[tokio::test]
 async fn dormant_session_resumes_lazily_on_prompt() {
     let mut h =
         Harness::new(FakeScript::default().default_turn([FakeStep::Text("reply".into())])).await;

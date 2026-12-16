@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 
 use crate::core::Task;
 use crate::ingest::Source;
+use crate::lifecycle::NoSupervisor;
 use crate::ports::SupervisorConn;
 use crate::runtime::Inner;
 
@@ -200,11 +201,12 @@ pub(crate) async fn recover_session(inner: Arc<Inner>, id: SessionId) {
     match inner.host.connect(id).await {
         Ok(Some(conn)) => start_attachment(&inner, id, conn),
         Ok(None) => {
-            let _ = inner.transact(|core| core.no_supervisor(id));
+            let _ = inner.transact(|core| core.no_supervisor(id, NoSupervisor::Gone));
         }
+        // The supervisor may still run (and the run in it): nothing is sent again.
         Err(e) => {
             tracing::warn!("session {id}: connecting to its supervisor: {e}");
-            let _ = inner.transact(|core| core.no_supervisor(id));
+            let _ = inner.transact(|core| core.no_supervisor(id, NoSupervisor::Unreachable));
         }
     }
 }

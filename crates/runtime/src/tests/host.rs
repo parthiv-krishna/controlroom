@@ -106,6 +106,8 @@ struct Proc {
     held: Vec<Held>,
     /// What the agent answers is never logged (a supervisor about to die).
     lose_output: bool,
+    /// Connecting to the supervisor fails (it runs, but can't be reached now).
+    unreachable: bool,
 }
 
 struct State {
@@ -170,6 +172,11 @@ impl FakeHost {
             proc.supervisor = false;
         }
         self.bump();
+    }
+
+    /// Makes connecting to the session's supervisor fail (or work again).
+    pub(crate) fn set_unreachable(&self, id: SessionId, unreachable: bool) {
+        self.lock().procs.entry(id).or_default().unreachable = unreachable;
     }
 
     /// The agent dies (exit record), as on a crash while idle.
@@ -452,6 +459,9 @@ impl Host for FakeHost {
                 return Err(HostError("writer_busy".into()));
             }
             let mut state = self.lock();
+            if state.procs.get(&session).is_some_and(|p| p.unreachable) {
+                return Err(HostError("unreachable".into()));
+            }
             let Some(proc) = state.procs.get_mut(&session).filter(|p| p.supervisor) else {
                 return Ok(None);
             };
