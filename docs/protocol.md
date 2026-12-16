@@ -141,7 +141,7 @@ Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnect
 | `notice.dismiss {id, item_id, by?}` | unpin an open agent notice (`summary.notices[]`), recorded with the device; the agent isn't told; dismissing again is a no-op |
 | `todo.add {texts[], index?, by?}` · `todo.update` · `todo.remove` · `todo.reorder` | shared todo list |
 | `agents.list` · `doctor.report` · `settings.get` · `settings.set` | the server's agents and checks (`DoctorReport {daemon_version, user?, agents_config?, agents_config_error?, agents[], checked_at}`); settings (`idle_timeout_h`, retention) |
-| `models.configure {providers[ConfiguredProvider], defaults}` → `ack` | the agent's model accounts as its pi sees them (no secrets): `ConfiguredProvider {id, label, sign_in, api?, base_url, models[], headers, stand_in}` (`base_url` at the account's route host `http://<id>.models.internal…`; `stand_in` what pi's `auth.json` holds). The agent daemon writes pi's agent dir from it and its Nix file's pi config, only when that changes; an agent launched before is replaced before its next run. Sent by the controller on every connect (before `sessions.subscribe`), after each Settings › Models change, and every minute. Idempotent, no `op_id` |
+| `models.configure {providers[ConfiguredProvider], defaults}` → `ack` | the agent's model accounts as its pi sees them (no secrets): `ConfiguredProvider {id, label, sign_in, api?, base_url, models[], headers, stand_in}` (`base_url` at the account's route host `http://<id>.models.internal…`; `stand_in` what pi's `auth.json` holds). The agent daemon writes pi's agent dir from it and its Nix file's pi config when that changes (an agent launched before is replaced before its next run), and again, replacing no agent, on its first push since it started or when the dir lost `models.json`. Sent by the controller on every connect (before `sessions.subscribe`), after each Settings › Models change, and every minute. Idempotent, no `op_id` |
 | `models.catalog` → `ModelsCatalog {models[ModelChoice], error?, usage{<account>: {day, week, total}}}` | the models the agent's pi offers with its configuration (pi's own list), and each account's usage from the agent's sessions |
 
 Notifications: `sessions.events`, `session.events {head_seq, ops[], raw[], detail?}`.
@@ -150,7 +150,7 @@ Notifications: `sessions.events`, `session.events {head_seq, ops[], raw[], detai
 
 ### 5.1 Models API (`accounts`)
 
-Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they ship together); at most 16 requests in flight per connection. The UI's `models.*` pass through to it unchanged; the controller fills `models` and `models_error` of every `ModelsState` from the agent's `models.catalog`, and `usage` of each provider (`models_error` is "Can't reach the agent" without one), and pushes `models.configuration` to the agent after every change.
+Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they ship together); at most 16 requests in flight per connection. The UI's `models.*` pass through to it unchanged; the controller fills `models` and `models_error` of every `ModelsState` from the agent's `models.catalog`, and `usage` of each provider (`models_error` is "Can't reach the agent" without one, or the error when the catalog doesn't come within a few seconds), and pushes `models.configuration` to the agent after every change, one push at a time.
 
 | Method | Purpose |
 | --- | --- |
