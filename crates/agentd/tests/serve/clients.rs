@@ -114,6 +114,17 @@ fn subscriptions_resume_from_since_seq_and_since_rev() {
         rev["snapshot"].is_null(),
         "a known rev resumes without a snapshot"
     );
+    // The changes since that rev follow as events.
+    let resumed = client.wait_notification("the backlog", |n| {
+        n["method"] == "sessions.events" && n["params"]["subscription_id"] == rev["subscription_id"]
+    });
+    let changes = resumed["params"]["changes"].as_array().unwrap();
+    assert!(
+        changes
+            .first()
+            .is_some_and(|c| c["rev"].as_u64() == feed["rev"].as_u64().map(|r| r + 1)),
+        "{changes:?}"
+    );
 
     let later = env.client();
     later.watch_sessions();

@@ -81,7 +81,9 @@ async fn sessions_feed(
     backlog: Vec<SessionsChange>,
     mut changes: Receiver<SessionsChange>,
 ) {
-    let mut last = rev;
+    // The backlog holds the changes after the client's `since_rev` up to `rev`; the live
+    // receiver may repeat some of them.
+    let mut last = backlog.first().map_or(rev, |c| Rev(c.rev.0 - 1));
     let mut batch = backlog;
     loop {
         batch.retain(|c| c.rev > last);
