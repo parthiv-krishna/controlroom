@@ -313,6 +313,9 @@ let
       inherit name;
       inherit (agent) memory vcpus;
       vm_unit = "microvm@${name}.service";
+      # microvm.nix's links of the VM (`current`: declared, `booted`: running), readable by
+      # everyone: the controller restarts an agent whose configuration changed.
+      vm_state_dir = "${stateDir}/${name}";
       egress_unit = "${egressUnit name}.service";
       egress_user = egressUser name;
       vsock_socket = vsockSocket name;

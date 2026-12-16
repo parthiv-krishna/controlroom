@@ -225,6 +225,8 @@ in
         auth.mode = cfg.auth.mode;
         agents_manifest = "/etc/controlroom/agents.json";
         accounts_socket = modelsSocket;
+        # The agents' lifecycle: polkit lets this user start, stop and restart their VM units.
+        systemctl = "${config.systemd.package}/bin/systemctl";
       }
       (lib.mkIf (cfg.publicUrl != null) { public_url = cfg.publicUrl; })
       (lib.mkIf (cfg.auth.mode == "oidc") {
@@ -364,7 +366,8 @@ in
         LoadCredential = lib.mapAttrsToList (name: file: "${name}:${toString file}") loadedCredentials;
 
         # Hardening. The server serves HTTP, talks to the agents' and the accounts service's
-        # sockets and HTTPS to the identity provider and push services; it starts no processes.
+        # sockets and HTTPS to the identity provider and push services; the only process it starts
+        # is systemctl (the agents' VM units, through polkit and D-Bus).
         CapabilityBoundingSet = "";
         AmbientCapabilities = "";
         NoNewPrivileges = true;

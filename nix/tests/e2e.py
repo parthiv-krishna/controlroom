@@ -22,9 +22,10 @@ BASE_URL = "http://127.0.0.1:8080"
 SPEC_TIMEOUT = timedelta(minutes=15)
 MOCK = "http://127.0.0.1:4000/control"
 SECRETS = "/var/lib/controlroom-e2e"
-AGENT = "agent-alpha"
-VSOCK = f"/run/controlroom-agents/{AGENT}/vsock.sock"
-EGRESS_LOG = f"/var/log/controlroom-egress/{AGENT}/egress.jsonl"
+ALPHA = "agent-alpha"
+BETA = "agent-beta"
+AGENTS = (ALPHA, BETA)
+EGRESS_LOG = f"/var/log/controlroom-egress/{ALPHA}/egress.jsonl"
 ACCOUNTS = "/var/lib/controlroom-accounts"
 
 # ------------------------------------------------------------------------------- helpers
@@ -77,18 +78,18 @@ class Spec:
             raise Exception(f"spec {self.name} failed (exit {status})")
 
 
-def in_guest(command: str) -> str:
+def in_guest(command: str, agent: str = ALPHA) -> str:
     """The host command that runs `command` in a login shell as `agent` in the agent's VM."""
-    return f"microvm-exec run {VSOCK} 1025 {shlex.quote(command)}"
+    return f"microvm-exec run /run/controlroom-agents/{agent}/vsock.sock 1025 {shlex.quote(command)}"
 
 
-def guest(command: str) -> tuple[int, str]:
-    return server.execute(in_guest(command))
+def guest(command: str, agent: str = ALPHA) -> tuple[int, str]:
+    return server.execute(in_guest(command, agent))
 
 
-def guest_ok(command: str) -> str:
-    rc, out = guest(command)
-    assert rc == 0, f"guest command failed ({rc}): {command}\n{out}"
+def guest_ok(command: str, agent: str = ALPHA) -> str:
+    rc, out = guest(command, agent)
+    assert rc == 0, f"guest command failed ({rc}) in {agent}: {command}\n{out}"
     return out
 
 
@@ -151,9 +152,23 @@ def push_handshakes() -> int:
     return int(server.succeed("journalctl -u push-mock | grep -c 'TLS handshake for push.example.com' || true"))
 
 
-def connections() -> int:
-    """How often the controller connected to the agent daemon."""
-    return int(server.succeed("journalctl -u controlroom | grep -c 'connected to the agent daemon' || true"))
+def connections(agent: str = ALPHA) -> int:
+    """How often the controller connected to the agent's daemon."""
+    return int(server.succeed(f"journalctl -u controlroom | grep 'connected to the agent daemon' | grep -c 'agent={agent}' || true"))
+
+
+def wait_connected(agent: str, after: int) -> None:
+    """Waits until the controller connected to the agent's daemon more than `after` times."""
+    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep 'connected to the agent daemon' | grep -c 'agent={agent}') -gt {after}", timeout=300)
+
+
+def vm_link(agent: str, name: str) -> str:
+    """Where microvm.nix's `current` or `booted` link of the agent's VM points."""
+    return server.succeed(f"readlink /var/lib/microvms/{agent}/{name}").strip()
+
+
+def invocation(unit: str) -> str:
+    return server.succeed(f"systemctl show -p InvocationID --value {unit}").strip()
 
 
 def egress_lines(route: str) -> list[dict[str, Any]]:
@@ -166,13 +181,16 @@ def collect_logs() -> None:
     """Copies the Playwright results, the host's journals, the agent daemon's journal and the
     mock model's requests to $out."""
     server.execute(f"mkdir -p {E2E}")
-    for unit in ("controlroom", "controlroom-accounts", f"controlroom-egress-{AGENT}", f"microvm@{AGENT}", "mock-model", "push-mock"):
+    units = ["controlroom", "controlroom-accounts", "mock-model", "push-mock"]
+    for agent in AGENTS:
+        units += [f"controlroom-egress-{agent}", f"microvm@{agent}"]
+        server.execute(in_guest("sudo journalctl -u controlroom-agentd --no-pager", agent) + f" > {E2E}/controlroom-agentd-{agent}.log")
+    for unit in units:
         server.execute(f"journalctl -u {unit} --no-pager > {E2E}/{unit}.log")
-    server.execute(in_guest("sudo journalctl -u controlroom-agentd --no-pager") + f" > {E2E}/controlroom-agentd.log")
     server.execute(f"cp {EGRESS_LOG} {E2E}/egress.jsonl")
     server.execute(f"curl -sf {MOCK}/requests > {E2E}/mock-requests.json")
     server.copy_from_machine(E2E, "server")
-    for log in ("controlroom", "controlroom-accounts", "controlroom-agentd"):
+    for log in ("controlroom", "controlroom-accounts", f"controlroom-agentd-{ALPHA}", f"controlroom-agentd-{BETA}"):
         print(server.execute(f"tail -n 120 {E2E}/{log}.log")[1])
 
 
@@ -185,10 +203,11 @@ def boot() -> None:
         server.wait_for_unit(f"{unit}.service")
     server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
     server.wait_until_succeeds(f"curl -sf {MOCK}/state")
-    # The agent starts with the host (autostart); the controller reaches its daemon over vsock.
-    server.wait_for_unit(f"microvm@{AGENT}.service", timeout=600)
-    server.wait_until_succeeds(in_guest("true"), timeout=600)
-    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'connected to the agent daemon'", timeout=300)
+    # The agents start with the host (autostart); the controller reaches their daemons over vsock.
+    for agent in AGENTS:
+        server.wait_for_unit(f"microvm@{agent}.service", timeout=600)
+        server.wait_until_succeeds(in_guest("true", agent), timeout=600)
+        wait_connected(agent, 0)
 
 
 def models() -> None:
@@ -251,11 +270,11 @@ def sessions() -> None:
     assert daemon.split()[1] == "00000000000000c0", daemon
     before = connections()
     guest_ok("sudo systemctl restart controlroom-agentd")
-    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    wait_connected(ALPHA, before)
     before = connections()
     server.succeed("systemctl restart controlroom")
     server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
-    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    wait_connected(ALPHA, before)
     guest_ok(f"mkdir -p {work}/.gates && touch {work}/.gates/go")
     spec.release("restart")
     spec.finish()
@@ -337,7 +356,7 @@ def credential() -> None:
     )
     before = connections()
     server.succeed("systemctl restart controlroom")
-    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    wait_connected(ALPHA, before)
     server.wait_until_succeeds(in_guest("grep -q openai-codex.models.internal ~/.pi/agent/models.json"))
     Spec("credential").finish()
     # The egress asked for the token and answered the marked 503, each time.
@@ -354,6 +373,66 @@ def credential() -> None:
     server.succeed("journalctl -u controlroom-accounts | grep -q 'token refresh failed'")
 
 
+def agents() -> None:
+    """Two agents: a session on each, which the other agent's VM knows nothing of. Stopping
+    agent-beta leaves agent-alpha working; started again, it answers. A changed configuration of
+    agent-beta (a host switch) waits while its session runs a command, then the controller
+    restarts the agent on it, once nothing is busy."""
+    mock(
+        say("Alpha here."),
+        say("Beta here."),
+        say("Alpha is still here."),
+        say("Beta is back."),
+        bash("call_wait", "wait", "until [ -e .gates/go ]; do sleep 0.2; done; echo waited"),
+        say("Done waiting."),
+        say("Beta after the restart."),
+    )
+    spec = Spec("agents")
+    ids = spec.step("isolation")
+    # Each agent's daemon has its own session only: the other's isn't even known in its VM.
+    for agent, own, other in ((ALPHA, ids["alpha"], ids["beta"]), (BETA, ids["beta"], ids["alpha"])):
+        known = guest_ok("sudo -u controlroom controlroom-agentd ctl call sessions.subscribe '{}'", agent)
+        assert own in known and other not in known, f"{agent}: {known}"
+        guest_ok(f"sudo test -d /var/lib/controlroom/sessions/{own}", agent)
+        rc, _ = guest(f"sudo test -e /var/lib/controlroom/sessions/{other}", agent)
+        assert rc != 0, f"{agent} has {other}"
+    spec.release("isolation")
+
+    spec.step("stopped")
+    state = server.succeed(f"systemctl show -p ActiveState --value microvm@{BETA}").strip()
+    assert state == "inactive", state
+    server.succeed(f"journalctl -u controlroom | grep 'agent lifecycle' | grep 'agent={BETA}' | grep -q Laptop")
+    spec.release("stopped")
+
+    spec.step("configured")
+    booted, unit = vm_link(BETA, "booted"), f"microvm@{BETA}"
+    running = invocation(unit)
+    server.succeed("/run/current-system/specialisation/beta-changed/bin/switch-to-configuration test")
+    current = vm_link(BETA, "current")
+    assert current != booted, current
+    spec.release("configured")
+    spec.step("busy")
+    # The UI showed the waiting update; nothing restarted while the session runs its command.
+    assert invocation(unit) == running and vm_link(BETA, "booted") == booted
+    work = guest_ok("cd ~/work/on-beta-* && pwd", BETA).strip()
+    before = connections(BETA)
+    guest_ok(f"mkdir -p {work}/.gates && touch {work}/.gates/go", BETA)
+    spec.release("busy")
+
+    spec.step("restarted")
+    # Restarted on the new configuration (its unit started anew, and booted what is declared).
+    server.wait_until_succeeds(f"test \"$(systemctl show -p InvocationID --value {unit})\" != {running}", timeout=300)
+    server.wait_until_succeeds(f"test \"$(readlink /var/lib/microvms/{BETA}/booted)\" = {current}", timeout=300)
+    server.succeed(f"journalctl -u controlroom | grep 'restarting the agent' | grep 'agent={BETA}' | grep -q 'no session is busy'")
+    wait_connected(BETA, before)
+    # The restart kept the agent's home: the session's directory and what its command wrote.
+    server.wait_until_succeeds(in_guest(f"test -e {work}/.gates/go", BETA), timeout=300)
+    spec.release("restarted")
+    spec.finish()
+    mock_done()
+    assert "After the restart?" in conversation()[-1]
+
+
 try:
     boot()
     models()
@@ -362,6 +441,7 @@ try:
     notices()
     schedules()
     credential()
+    agents()
 except Exception:
     collect_logs()
     raise

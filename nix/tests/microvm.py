@@ -101,6 +101,7 @@ with subtest("the manifest lists the declared agents"):
     alpha = agents[ALPHA]
     assert set(agents) == {ALPHA, BETA}, manifest
     assert alpha["vsock_socket"] == VSOCK and alpha["vm_unit"] == UNIT, alpha
+    assert alpha["vm_state_dir"] == f"/var/lib/microvms/{ALPHA}", alpha
     assert alpha["egress_unit"] == EGRESS and alpha["egress_user"] == EGRESS_USER, alpha
     assert alpha["egress_log"] == LOG and alpha["memory"] == 2048 and alpha["vcpus"] == 2, alpha
     assert {(r["name"], r["host"]) for r in alpha["routes"]} == {

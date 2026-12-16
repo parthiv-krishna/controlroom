@@ -62,15 +62,26 @@ export async function openSession(page: Page, name: string): Promise<void> {
   await expect(header(page).locator('.et.heading')).toHaveText(name);
 }
 
-/** Creates a session from the new-session dialog and waits until it is open. Without a prompt nothing runs yet. */
-export async function newSession(page: Page, opts: { name: string; prompt?: string }): Promise<void> {
+/**
+ * Creates a session from the new-session dialog (on `agent`, else the dialog's choice: the first
+ * running agent) and waits until it is open. Without a prompt nothing runs yet.
+ */
+export async function newSession(page: Page, opts: { name: string; prompt?: string; agent?: string }): Promise<void> {
   await page.getByRole('button', { name: 'New session', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New session' });
+  if (opts.agent) await choose(dialog, 'Agent', opts.agent);
   await dialog.getByLabel('Name').fill(opts.name);
   if (opts.prompt) await dialog.getByLabel('Prompt').fill(opts.prompt);
   await dialog.getByRole('button', { name: /Create$/ }).click();
   await expect(dialog).toHaveCount(0);
   await expect(header(page).locator('.et.heading')).toHaveText(opts.name);
+}
+
+/** The open session's id, from the address. */
+export function openSessionId(page: Page): string {
+  const id = /#\/s\/([0-9A-Z]{26})/.exec(page.url())?.[1];
+  if (!id) throw new Error(`no session open at ${page.url()}`);
+  return id;
 }
 
 /** The open session's header (title, status, badges, actions). */

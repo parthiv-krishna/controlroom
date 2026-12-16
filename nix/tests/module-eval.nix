@@ -112,6 +112,7 @@ let
         listen = "127.0.0.1:8080";
         agents_manifest = "/etc/controlroom/agents.json";
         accounts_socket = "/run/controlroom-accounts/models.sock";
+        systemctl = "${pkgs.systemd}/bin/systemctl";
         public_url = "https://controlroom.example.com";
         auth = {
           mode = "oidc";
@@ -140,6 +141,7 @@ let
         listen = "127.0.0.1:9000";
         agents_manifest = "/etc/controlroom/agents.json";
         accounts_socket = "/run/controlroom-accounts/models.sock";
+        systemctl = "${pkgs.systemd}/bin/systemctl";
         auth.mode = "dev-token";
         session_ttl_days = 7;
       };

@@ -1,16 +1,19 @@
 # The browser end-to-end test (spec §14) in a NixOS VM with nested KVM: `server` is a
 # controlroom host through the NixOS module (../module.nix): controlroom-web with the controller
-# (dev-token mode on loopback), the accounts service, and one agent, `agent-alpha`, a microVM with
-# its egress proxy and the agent daemon inside, running pi (the controlroom-pi bundle) with its
-# builtin tools as `agent`. The agent declares the accounts `mock` (a gateway the models scenario
-# adds to the fixture tool's mock model, which requires its key) and `openai-codex` (an expired
-# sign-in the credential scenario adds). A mock push service stands in for Web Push. Headless
-# Chromium drives the UI (web/e2e-vm).
+# (dev-token mode on loopback), the accounts service, and two agents, `agent-alpha` and
+# `agent-beta`, each a microVM with its egress proxy and the agent daemon inside, running pi (the
+# controlroom-pi bundle) with its builtin tools as `agent`. Both declare the account `mock` (a
+# gateway the models scenario adds to the fixture tool's mock model, which requires its key);
+# agent-alpha also `openai-codex` (an expired sign-in the credential scenario adds). The
+# specialisation `beta-changed` declares another configuration of agent-beta, which the agents
+# scenario switches to. A mock push service stands in for Web Push. Headless Chromium drives the
+# UI (web/e2e-vm).
 #
 # The test script (./e2e.py) runs one Playwright spec per scenario and does what a user or an
 # operator would do in between: restart the agent daemon (in the VM) and the controller, release a
-# waiting command, put a sign-in into the accounts service. It reads the guest through a
-# test-only command channel on vsock (./microvm-exec.py), not part of the product.
+# waiting command, put a sign-in into the accounts service, switch the host's configuration. It
+# reads the guests through a test-only command channel on vsock (./microvm-exec.py), not part of
+# the product.
 #
 # `run` always succeeds: its $out holds `status`, `seconds` (how long it took) and, on failure,
 # the Playwright traces and the host's, accounts', egress's and agent daemon's logs. `check` fails
@@ -113,8 +116,8 @@ let
         module
       ];
       virtualisation = {
-        memorySize = 8192;
-        cores = 4;
+        memorySize = 12288;
+        cores = 6;
         diskSize = 8192;
         # Nested KVM for the agent's cloud-hypervisor.
         qemu.options = [ "-cpu max" ];
@@ -142,6 +145,20 @@ let
           inherit (accounts) package piBundle;
         };
         agentHost = agentHost;
+        agents.agent-beta = {
+          autostart = true;
+          memory = 2048;
+          vcpus = 2;
+          homeSize = 1024;
+          stateSize = 256;
+          storeOverlaySize = 512;
+          models.accounts = [ "mock" ];
+          modules = [ guestModule ];
+          pi = {
+            settings.quietStartup = true;
+            agentsMd = "Work in your session's directory.";
+          };
+        };
         agents.agent-alpha = {
           autostart = true;
           memory = 3072;
@@ -160,6 +177,10 @@ let
           };
         };
       };
+      # Another configuration of agent-beta, as a host switch would declare it: the running VM
+      # keeps the one it booted until the controller restarts it.
+      specialisation.beta-changed.configuration.services.controlroom.agents.agent-beta.pi.agentsMd =
+        pkgs.lib.mkForce "Work in your session's directory. Keep it tidy.";
       systemd.services.controlroom = {
         requires = secretsUnit;
         after = secretsUnit;
