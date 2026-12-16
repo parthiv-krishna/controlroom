@@ -45,12 +45,21 @@ describe('StateFeed', () => {
     expect(feed.cursor?.rev).toBe(3);
   });
 
-  it('follows the agent link', () => {
+  it('follows the agents', () => {
     const feed = new StateFeed();
     feed.reset(fixture.snapshot, { epoch: 'E', rev: 1 });
-    expect(feed.agent).toEqual({ name: 'agent-alpha', reachable: true });
-    feed.apply([{ rev: 2, kind: 'agent_changed', agent: { name: 'agent-alpha', reachable: false } }]);
-    expect(feed.agent.reachable).toBe(false);
+    expect(feed.agentList).toEqual([{ name: 'agent-alpha', state: 'running', config_changed: false, error: null }]);
+    const beta = { name: 'agent-beta', state: 'stopped', config_changed: false, error: null } as const;
+    feed.apply([
+      { rev: 2, kind: 'agent_changed', agent: { name: 'agent-alpha', state: 'starting', config_changed: true, error: null } },
+      { rev: 3, kind: 'agent_changed', agent: beta },
+    ]);
+    expect(feed.agentList.map((a) => [a.name, a.state, a.config_changed])).toEqual([
+      ['agent-alpha', 'starting', true],
+      ['agent-beta', 'stopped', false],
+    ]);
+    feed.apply([{ rev: 4, kind: 'agent_removed', name: 'agent-alpha' }]);
+    expect(feed.agentList).toEqual([beta]);
   });
 
   it('needs a cursor before applying events', () => {

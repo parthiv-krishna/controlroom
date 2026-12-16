@@ -1,13 +1,15 @@
 <script lang="ts">
   // The session header, two lines. First: the editable title (it shrinks last), status and a ⋯ menu
   // (todo, schedules, link to task, restart agent, mark read/unread, raw, archive). Second,
-  // wrapping: badges, options, parent and task chips, and the usage statusline.
+  // wrapping: badges, options, the agent (when there are two or more), parent and task chips, and
+  // the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
+  import { agentDetail, namesAgents } from '../model/agents';
   import { displayName } from '../model/filters';
   import { statusKind, statusLabel } from '../model/status';
   import { columnLabel, tasksFor } from '../model/tasks';
-  import type { SessionSummary, SessionDetail } from '../protocol';
+  import type { SessionDetail, UiSessionSummary } from '../protocol';
   import EditableTitle from '../ui/EditableTitle.svelte';
   import ActionMenu, { type MenuAction } from '../ui/ActionMenu.svelte';
   import StatusIcon from '../ui/StatusIcon.svelte';
@@ -15,8 +17,9 @@
   import SessionBadges from './SessionBadges.svelte';
   import Statusline from './Statusline.svelte';
 
-  let { s, detail }: { s: SessionSummary; detail: SessionDetail | null } = $props();
+  let { s, detail }: { s: UiSessionSummary; detail: SessionDetail | null } = $props();
   const app = useApp();
+  const agent = $derived(namesAgents(app.client.feed.agentList) ? app.client.feed.agents.get(s.agent) : undefined);
   const tasks = $derived(tasksFor(app.tasks, s));
   const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);
@@ -51,6 +54,7 @@
   <div class="meta">
     <SessionBadges {s} {detail} />
     <AgentOptions {s} />
+    {#if agent}<span class="chip agent" title="Agent {agent.name}: {agentDetail(agent)}" aria-label="Agent {agent.name}">{agent.name}</span>{/if}
     {#if parent}{@const p = parent}<button class="chip parent" title="Parent session: {displayName(p)}" onclick={() => app.open(p)}>↑ {displayName(p)}</button>{/if}
     {#each tasks as t (t.id)}<button class="chip task" title="Task: {t.title} ({columnLabel(t.status)})" aria-label="Task {t.title}" onclick={() => app.openTask(t.id)}><span aria-hidden="true">◆</span><span class="tt"> {t.title}</span></button>{/each}
     <Statusline {s} />
@@ -68,6 +72,8 @@
   .chip { font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 5px; background: var(--bg3); border: none; color: var(--fg); cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: color-mix(in srgb, var(--accent) 15%, var(--bg3)); }
   .parent { color: var(--muted); }
+  .agent { cursor: default; }
+  .agent:hover { background: var(--bg3); }
   /* A phone shows a task as ◆ (its name in the tooltip). */
   @media (max-width: 760px) { .tt { display: none; } }
 </style>

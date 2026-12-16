@@ -47,10 +47,16 @@ export function describeError(e: unknown): string {
     case 'timeout': return 'Timed out';
     case 'already_resolved': return d.request.answer ? `Already answered on ${d.request.answer.by?.label ?? 'another device'}` : 'Already answered';
     case 'agent_unavailable': return `${d.agent}: ${d.detail}`;
+    case 'agent_stopped': return `${d.agent} is stopped`;
     case 'not_resumable': return "The agent can't resume this session";
     case 'invalid_state': return `Not possible while ${d.state.replace(/_/g, ' ')}`;
     case 'busy': return 'Busy, try again';
     case 'unauthenticated': return 'Signed out';
     default: return e.message;
   }
+}
+
+/** The agent a call failed on because it is stopped (or failed), if that is why. */
+export function stoppedAgent(e: unknown): string | undefined {
+  return e instanceof RpcError && e.data.kind === 'agent_stopped' ? e.data.agent : undefined;
 }

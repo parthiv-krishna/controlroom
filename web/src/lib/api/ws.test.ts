@@ -101,9 +101,9 @@ describe('WebSocketTransport', () => {
     expect(t.auth).toEqual({ status: 'ok' });
     await handshake(t);
     expect(t.state).toBe('open');
-    const call = t.request('agents.list', {});
+    const call = t.request('agents.list', { agent: 'agent-alpha' });
     const sent = JSON.parse(last().sent[1]);
-    expect(sent).toMatchObject({ jsonrpc: '2.0', method: 'agents.list', params: {} });
+    expect(sent).toMatchObject({ jsonrpc: '2.0', method: 'agents.list', params: { agent: 'agent-alpha' } });
     last().answer('agents.list', { result: { agents: [] } });
     await expect(call).resolves.toEqual({ agents: [] });
   });
@@ -111,7 +111,7 @@ describe('WebSocketTransport', () => {
   it('holds everything but the handshake until hello is answered', async () => {
     const t = make();
     await settle();
-    const early = t.request('settings.get', {});
+    const early = t.request('settings.get', { agent: 'agent-alpha' });
     last().open();
     const ping = t.request('ping', {});
     const hello = t.request('hello', HELLO);
@@ -134,11 +134,11 @@ describe('WebSocketTransport', () => {
     last().push('state.events', { subscription_id: 's', changes: [] });
     expect(got).toEqual([{ subscription_id: 's', changes: [] }]);
 
-    const a = t.request('settings.get', {});
+    const a = t.request('settings.get', { agent: 'agent-alpha' });
     last().answer('settings.get', { error: { code: -32100, message: 'no', data: { kind: 'unauthenticated' } } });
     await expect(a).rejects.toMatchObject({ code: -32100, data: { kind: 'unauthenticated' } });
 
-    const b = t.request('settings.get', {});
+    const b = t.request('settings.get', { agent: 'agent-alpha' });
     last().answer('settings.get', { error: 'garbage' });
     await expect(b).rejects.toMatchObject({ data: { kind: 'unknown' } });
   });
@@ -149,15 +149,15 @@ describe('WebSocketTransport', () => {
     expect(t.auth).toEqual({ status: 'login', login_url: 'http://h/auth/login' });
     expect(FakeSocket.all).toHaveLength(0);
     expect(t.state).toBe('closed');
-    await expect(t.request('settings.get', {})).rejects.toMatchObject({ reason: 'closed' });
+    await expect(t.request('settings.get', { agent: 'agent-alpha' })).rejects.toMatchObject({ reason: 'closed' });
   });
 
   it('a call that never left fails with offline when its timeout ends', async () => {
     const t = make();
     await settle();
-    const quick = t.request('settings.get', {}, { timeoutMs: 50 });
+    const quick = t.request('settings.get', { agent: 'agent-alpha' }, { timeoutMs: 50 });
     const quickFailed = expect(quick).rejects.toMatchObject({ reason: 'offline' });
-    const slow = t.request('agents.list', {}, { timeoutMs: 5_000 });
+    const slow = t.request('agents.list', { agent: 'agent-alpha' }, { timeoutMs: 5_000 });
     await vi.advanceTimersByTimeAsync(60);
     await quickFailed;
     await handshake(t);
@@ -170,7 +170,7 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const read = t.request('settings.get', {});
+    const read = t.request('settings.get', { agent: 'agent-alpha' });
     const command = t.request('session.mark_unread', { op_id: 'op-1', id: 's1' });
     const other = t.request('tasks.delete', { task_id: 't1' });
     const otherFailed = expect(other).rejects.toMatchObject({ reason: 'lost' });
@@ -179,7 +179,7 @@ describe('WebSocketTransport', () => {
     await otherFailed;
     expect(t.state).toBe('connecting');
     // Calls made meanwhile wait as well.
-    const meanwhile = t.request('agents.list', {});
+    const meanwhile = t.request('agents.list', { agent: 'agent-alpha' });
     await handshake(t);
     expect(last().methods()).toEqual(['hello', 'settings.get', 'session.mark_unread', 'agents.list']);
     expect(JSON.parse(last().sent[2]).params.op_id).toBe('op-1');
@@ -209,7 +209,7 @@ describe('WebSocketTransport', () => {
     expect(t.state).toBe('closed');
     await expect(t.request('client.focus', { device_id: 'd1', session_id: null, visible: true }, { queue: false })).rejects.toMatchObject({ reason: 'offline' });
     let settled = false;
-    void t.request('settings.get', {}).catch(() => (settled = true));
+    void t.request('settings.get', { agent: 'agent-alpha' }).catch(() => (settled = true));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(settled).toBe(false);
   });
@@ -219,7 +219,7 @@ describe('WebSocketTransport', () => {
     await settle();
     await handshake(t);
     const first = last();
-    const call = t.request('settings.get', {}, { timeoutMs: 100 });
+    const call = t.request('settings.get', { agent: 'agent-alpha' }, { timeoutMs: 100 });
     const timedOut = expect(call).rejects.toMatchObject({ data: { kind: 'timeout' } });
     await vi.advanceTimersByTimeAsync(100);
     await timedOut;
@@ -289,7 +289,7 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const call = t.request('settings.get', {});
+    const call = t.request('settings.get', { agent: 'agent-alpha' });
     t.close();
     await expect(call).rejects.toMatchObject({ reason: 'closed' });
     await vi.advanceTimersByTimeAsync(1_000);
@@ -300,7 +300,7 @@ describe('WebSocketTransport', () => {
     const t = make();
     await settle();
     await handshake(t);
-    const call = t.request('settings.get', {}, { timeoutMs: 50 });
+    const call = t.request('settings.get', { agent: 'agent-alpha' }, { timeoutMs: 50 });
     last().answer('settings.get', { result: { keys: [] } });
     await expect(call).resolves.toEqual({ keys: [] });
     await vi.advanceTimersByTimeAsync(60);

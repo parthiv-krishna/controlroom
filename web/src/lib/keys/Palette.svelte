@@ -57,7 +57,7 @@
       if (!r || !opt) continue;
       const id = r.origin_child ?? s.id;
       const ok = await app.client.call('request.respond', { op_id: newOpId(), id, request_id: r.id, response: { kind: 'choice', option_id: opt.id } });
-      if (ok) app.toasts.show(`${opt.label}: ${r.title}`, 'ok', { id });
+      if (ok) app.toasts.show(`${opt.label}: ${r.title}`, 'ok', { session: { id } });
       return;
     }
     app.toasts.show('Nothing to approve');

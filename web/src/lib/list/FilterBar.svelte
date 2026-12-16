@@ -1,7 +1,9 @@
 <script lang="ts">
   // Search, the two-pane Filter menu (State, Task), Group by, active filter chips, and
-  // "+ Session"; a line while the agent sessions run on is missing or can't be reached.
+  // "+ Session"; a line when no agent is declared, and one per agent that doesn't run (with Start
+  // when it is stopped).
   import { useApp } from '../app/app.svelte';
+  import { agentDetail, agentProblem, namesAgents } from '../model/agents';
   import { FACETS, STATES, filterCount, type FacetKey } from '../model/filters';
   import { GROUPS } from '../model/grouping';
   import { dismissable } from '../ui/actions';
@@ -13,6 +15,8 @@
   const n = $derived(filterCount(view.filters));
   const groupLabel = $derived(GROUPS.find(([g]) => g === app.prefs.group)?.[1] ?? 'Task');
   const feed = app.client.feed;
+  const named = $derived(namesAgents(feed.agentList));
+  const away = $derived(feed.agentList.filter((a) => a.state !== 'running'));
 
   interface Opt {
     value: string;
@@ -93,10 +97,15 @@
     </div>
   {/if}
 </div>
-{#if feed.loaded && !feed.agent.name}
+{#if feed.loaded && !feed.agentList.length}
   <div class="agent small warn-t" role="status" data-agent-link title="Declare an agent in the server's configuration">No agent</div>
-{:else if feed.loaded && !feed.agent.reachable}
-  <div class="agent small warn-t" role="status" data-agent-link title="Its sessions keep running; commands wait until it is back">Can't reach the agent</div>
+{:else if feed.loaded}
+  {#each away as a (a.name)}
+    <div class="agent small warn-t" role="status" data-agent-link title={agentDetail(a)}>
+      {agentProblem(a, named)}
+      {#if a.state === 'stopped'}<button class="btn xs" aria-label="Start {a.name}" disabled={!app.client.online} onclick={() => app.startAgent(a.name)}>Start</button>{/if}
+    </div>
+  {/each}
 {/if}
 {#if n}<div class="chips">
   {#each FACETS as [k] (k)}
@@ -128,7 +137,7 @@
   .opts label > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gmenu { right: 0; padding: 5px; min-width: 160px; display: flex; flex-direction: column; }
   .chk { width: 14px; }
-  .agent { margin-top: 8px; }
+  .agent { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 8px; }
   .new { display: grid; place-items: center; width: 28px; height: 28px; flex: none; background: var(--fg); color: var(--bg); border: 1px solid var(--fg); border-radius: 8px; padding: 0; font: inherit; font-size: 16px; font-weight: 500; cursor: pointer; }
   .new:hover { opacity: 0.88; }

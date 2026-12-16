@@ -2,7 +2,7 @@
 // competes for space above its transcript at once (three open requests, two pinned warnings, a
 // credential problem, a done todo list with auto-continue paused, a schedule) and a long final
 // agent message. The space-budget smoke tests and the review screenshots open it.
-import type { SessionSummary, Request, Schedule, SessionDetail, TimelineItem } from '../protocol';
+import type { Request, Schedule, SessionDetail, TimelineItem, UiSessionSummary } from '../protocol';
 import type { Fixture } from './fixture';
 
 export const BUSY_ID = '01JAS000000000000000000019';
@@ -96,6 +96,7 @@ const REQUESTS: Request[] = [
 
 const SCHEDULE: Schedule = {
   id: '01JAC000000000000000000009',
+  agent: 'agent-alpha',
   session_id: BUSY_ID,
   name: 'Release check',
   spec: { kind: 'interval', every_s: 6 * 3600 },
@@ -142,7 +143,7 @@ function timeline(): TimelineItem[] {
 export function withBusySession(source: Fixture): Fixture {
   const f = structuredClone(source);
   const base = f.snapshot.sessions[0];
-  const busy: SessionSummary = {
+  const busy: UiSessionSummary = {
     ...base,
     id: BUSY_ID,
     name: 'nightly release check',

@@ -43,21 +43,29 @@ export interface Toast {
   level: 'info' | 'ok' | 'warn' | 'error';
   /** Offers an Open button. */
   session?: SessionRef;
+  /** Offers a Start button for this agent (a call failed because it is stopped). */
+  agent?: string;
+}
+
+/** What a toast offers besides its text. */
+export interface ToastOffer {
+  session?: SessionRef;
+  agent?: string;
 }
 
 /** How long a toast shows. */
 export const TOAST_MS = 4500;
 
-/** Toasts; an identical one (text, level and session) while one shows collapses into it. */
+/** Toasts; an identical one (text, level and offer) while one shows collapses into it. */
 export class Toasts {
   list = $state<Toast[]>([]);
   private next = 1;
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>();
 
-  show(text: string, level: Toast['level'] = 'info', session?: SessionRef): void {
-    const same = this.list.find((t) => t.text === text && t.level === level && t.session?.id === session?.id);
+  show(text: string, level: Toast['level'] = 'info', offer: ToastOffer = {}): void {
+    const same = this.list.find((t) => t.text === text && t.level === level && t.session?.id === offer.session?.id && t.agent === offer.agent);
     const id = same?.id ?? this.next++;
-    if (!same) this.list.push({ id, text, level, session });
+    if (!same) this.list.push({ id, text, level, ...offer });
     clearTimeout(this.timers.get(id));
     this.timers.set(
       id,

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import timelines from '../fixtures/timelines.json' with { type: 'json' };
-import type { SessionSummary, TimelineItem } from '../src/lib/protocol';
+import type { TimelineItem, UiSessionSummary } from '../src/lib/protocol';
 import { S, calls, emitSession, emitState, shownCount, start } from './helpers';
 
 // The agent's warning and error notices (`notify_user`) live in the transcript, compact (one line,
@@ -10,7 +10,7 @@ import { S, calls, emitSession, emitState, shownCount, start } from './helpers';
 const timeline = (page: Page) => page.getByRole('main').getByLabel('Timeline');
 const line = (page: Page) => page.locator('[data-attention]');
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
-const inbox = fixture.snapshot.sessions.find((s) => s.id === S.inbox) as unknown as SessionSummary;
+const inbox = fixture.snapshot.sessions.find((s) => s.id === S.inbox) as unknown as UiSessionSummary;
 
 /** What the server sends once the user dismissed `itemId` (the summary and the item). */
 async function dismissed(page: Page, itemId: string) {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import timelines from '../fixtures/timelines.json' with { type: 'json' };
-import type { SessionSummary, TimelineItem } from '../src/lib/protocol';
+import type { TimelineItem, UiSessionSummary } from '../src/lib/protocol';
 import { S, calls, emitSession, emitState, start } from './helpers';
 
 // Restarting a session's agent (⋯ › Restart agent; a running turn stops after a one-line
@@ -13,7 +13,7 @@ const header = (page: Page) => page.locator('[data-pane="header"]');
 const line = (page: Page) => page.locator('[data-attention]');
 const restarts = async (page: Page) => (await calls(page, 'session.restart')).map((c) => (c.params as { id: string }).id);
 // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
-const session = (id: string) => fixture.snapshot.sessions.find((s) => s.id === id) as unknown as SessionSummary;
+const session = (id: string) => fixture.snapshot.sessions.find((s) => s.id === id) as unknown as UiSessionSummary;
 
 async function restartFromMenu(page: Page) {
   await header(page).getByRole('button', { name: 'Session actions' }).click();
@@ -42,7 +42,7 @@ test("the model unreachable: the failed state's attention item, with its error, 
   const failure = page.locator('[data-model-unreachable]');
   await expect(failure).toHaveCount(0);
   const problem = { error: 'Connection error.', at: 1767592800000 };
-  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', unread: true, model_unreachable: problem } as SessionSummary;
+  const failed = { ...session(S.blog), state: 'failed', last_outcome: 'failed', last_error: 'Connection error.', unread: true, model_unreachable: problem } as UiSessionSummary;
   await emitState(page, [{ kind: 'session_upserted', session: failed }]);
   // It leads the line (above the blog session's open question), its details in the tooltip.
   await expect(line(page)).toHaveAttribute('data-model-unreachable', 'true');

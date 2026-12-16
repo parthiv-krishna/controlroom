@@ -1,12 +1,15 @@
 <script lang="ts">
-  // New session: name, tasks (pre-filled when started from a task, incl. "+ New task …"), first
-  // message, and optionally its working directory in the agent's VM (by default
-  // ~/work/<name>-<id8>, created if missing). Creating needs the agent to be reached.
+  // New session: its agent (picked when there are two or more), name, tasks (pre-filled when
+  // started from a task, incl. "+ New task …"), first message, and optionally its working
+  // directory in the agent's VM (by default ~/work/<name>-<id8>, created if missing). Creating
+  // needs the agent to run; a stopped one can be started from here.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { NewSessionPreset } from '../app/view.svelte';
   import { describeError } from '../api/errors';
+  import { agentDetail, agentProblem, defaultAgent, namesAgents } from '../model/agents';
   import { textContent } from '../model/misc';
   import { columnLabel } from '../model/tasks';
+  import Dropdown from '../ui/Dropdown.svelte';
   import Modal from '../ui/Modal.svelte';
   import TagInput, { type Suggestion } from '../ui/TagInput.svelte';
 
@@ -17,7 +20,10 @@
 
   let name = $state('');
   let workdir = $state('');
-  const agent = $derived(feed.agent);
+  const named = $derived(namesAgents(feed.agentList));
+  let picked = $state<string | null>(null);
+  const agent = $derived((picked ? feed.agents.get(picked) : undefined) ?? defaultAgent(feed.agentList));
+  const problem = $derived(agentProblem(agent, named));
   // svelte-ignore state_referenced_locally
   let prompt = $state(preset.prompt ?? '');
   // svelte-ignore state_referenced_locally
@@ -38,12 +44,13 @@
   }
 
   async function create() {
-    if (busy || !agent.reachable) return;
+    if (busy || !agent || problem) return;
     error = null;
     busy = true;
     try {
       const r = await app.client.request('session.create', {
         op_id: newOpId(),
+        agent: agent.name,
         name: name.trim() || null,
         workdir: workdir.trim() || null,
         // The first message goes in the same call (the server overwrites its origin), and existing
@@ -71,20 +78,26 @@
 
 <Modal label="New session" oncancel={close} onprimary={create}>
   <h3>New session</h3>
+  {#if named && agent}<div class="field"><span>Agent</span><Dropdown label="Agent" value={agent.name} options={feed.agentList.map((a) => ({ value: a.name, label: a.name, hint: agentProblem(a, false) ?? undefined }))} onchange={(v) => (picked = v)} /></div>{/if}
   <label class="field"><span>Name</span><input placeholder="Optional" bind:value={name} data-autofocus /></label>
   <div class="field"><span>Tasks</span><TagInput label="Tasks" bind:values={tasks} suggest={suggestTasks} chip={taskChip} placeholder="Add to a task…" empty="Type to find a task" /></div>
   <label class="field"><span>Prompt</span><textarea rows="3" placeholder="Optional" bind:value={prompt}></textarea></label>
   <label class="field"><span>Directory</span><input aria-label="Working directory" placeholder="~/work/…" title="Absolute or under ~/; created if missing" autocomplete="off" spellcheck="false" bind:value={workdir} /></label>
-  {#if !agent.name}<div class="small warn-t" role="status">No agent</div>
-  {:else if !agent.reachable}<div class="small warn-t" role="status">Can't reach the agent</div>{/if}
+  {#if problem}
+    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : "Declare an agent in the server's configuration"}>
+      {problem}
+      {#if agent?.state === 'stopped'}{@const name = agent.name}<button class="btn xs" aria-label="Start {name}" disabled={!app.client.online} onclick={() => app.startAgent(name)}>Start</button>{/if}
+    </div>
+  {/if}
   {#if error}<div class="small bad-t" role="alert">{error}</div>{/if}
   <div class="acts">
     <button class="btn" onclick={close}><span class="kbd">Esc</span> Cancel</button>
-    <button class="btn primary" disabled={busy || !app.client.online || !agent.reachable} onclick={create}><span class="kbd">↵</span> Create</button>
+    <button class="btn primary" disabled={busy || !app.client.online || !!problem} onclick={create}><span class="kbd">↵</span> Create</button>
   </div>
 </Modal>
 
 <style>
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .problem { display: flex; align-items: center; gap: 8px; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 </style>

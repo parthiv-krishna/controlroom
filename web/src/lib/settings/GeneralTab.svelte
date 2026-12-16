@@ -1,20 +1,17 @@
 <script lang="ts">
-  // Settings › General: theme, the account, the server's session settings (idle stop, retention:
-  // global, the agent daemon's), the agent daemon's doctor report, keyboard (pane navigation, vim
-  // keys, the shortcuts).
+  // Settings › General: theme, the account, each agent's session settings (idle stop, retention:
+  // its agent daemon's), the agents (state, Start, Stop, Restart, the doctor report), keyboard
+  // (pane navigation, vim keys, the shortcuts).
   import { useApp } from '../app/app.svelte';
   import type { Theme } from '../app/prefs.svelte';
   import { SHORTCUTS } from '../keys/shortcuts';
-  import type { DoctorReport } from '../protocol';
-  import DoctorView from './DoctorView.svelte';
+  import { namesAgents } from '../model/agents';
+  import AgentRow from './AgentRow.svelte';
   import ServerSessions from './ServerSessions.svelte';
 
   const app = useApp();
   const THEMES: [Theme, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']];
-  let doctor = $state<DoctorReport | null>(null);
-  $effect(() => {
-    if (app.client.online) void app.client.call('doctor.report', {}).then((r) => (doctor = r ?? null));
-  });
+  const agents = $derived(app.client.feed.agentList);
 </script>
 
 <div class="row">
@@ -31,9 +28,9 @@
   </div>
 {/if}
 <div class="sec-h">Sessions</div>
-<ServerSessions />
+{#each agents as a (a.name)}<ServerSessions agent={a.name} named={namesAgents(agents)} />{/each}
 <div class="sec-h">Agents</div>
-{#if doctor}<DoctorView {doctor} />{:else}<div class="small muted">Checking…</div>{/if}
+{#each agents as a (a.name)}<AgentRow agent={a} />{:else}<div class="small muted">No agent</div>{/each}
 <div class="sec-h">Keyboard</div>
 <label class="check"><input type="checkbox" bind:checked={app.prefs.keyboard.navigator} /> <span><b>Pane navigation</b>{' '}<span class="muted">Ctrl-h/j/k/l</span></span></label>
 <label class="check"><input type="checkbox" bind:checked={app.prefs.keyboard.listVim} /> <span><b>Vim keys in lists</b></span></label>

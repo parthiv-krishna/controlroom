@@ -25,8 +25,8 @@ export class Client {
   device = $state<LocalDevice>({ id: '', label: '', named: true });
   readonly feed = new StateFeed();
   readonly sessions: SessionFeeds;
-  /** Reports a failed call (a toast). */
-  onError: (message: string) => void = () => {};
+  /** Reports a failed call (a toast), with its error. */
+  onError: (message: string, error: unknown) => void = () => {};
 
   private stateSub: string | null = null;
   private syncing: Promise<void> | null = null;
@@ -106,7 +106,7 @@ export class Client {
   /** Reports a failed call, unless the offline indicator or the login screen already says it. */
   private report(method: UiMethod, e: unknown): void {
     if (e instanceof ConnectionError && (isRead(method) || e.reason === 'closed')) return;
-    this.onError(describeError(e));
+    this.onError(describeError(e), e);
   }
 
   private onState(state: ConnState): void {
@@ -139,7 +139,7 @@ export class Client {
       this.offlineSince = null;
     } catch (e) {
       // The connection dropped (the next `open` syncs again), or the server refused.
-      if (!(e instanceof ConnectionError) && this.transport.state === 'open') this.onError(describeError(e));
+      if (!(e instanceof ConnectionError) && this.transport.state === 'open') this.onError(describeError(e), e);
     }
   }
 

@@ -3,7 +3,7 @@
   // the phone) and the one attention line; below it the panel bar (todo, schedules), the queue and
   // the composer.
   import { useApp } from '../app/app.svelte';
-  import type { SessionSummary } from '../protocol';
+  import type { UiSessionSummary } from '../protocol';
   import Timeline from '../timeline/Timeline.svelte';
   import AttentionLine from './AttentionLine.svelte';
   import Composer from './Composer.svelte';
@@ -11,7 +11,7 @@
   import QueuePanel from './QueuePanel.svelte';
   import SessionHeader from './SessionHeader.svelte';
 
-  let { s, header = false }: { s: SessionSummary; header?: boolean } = $props();
+  let { s, header = false }: { s: UiSessionSummary; header?: boolean } = $props();
   const app = useApp();
   const detail = $derived(app.detail(s));
   const key = $derived(s.id);

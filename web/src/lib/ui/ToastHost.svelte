@@ -12,6 +12,10 @@
         {@const ref = t.session}
         <button class="btn xs" onclick={() => app.open(ref)}>Open</button>
       {/if}
+      {#if t.agent}
+        {@const agent = t.agent}
+        <button class="btn xs" aria-label="Start {agent}" onclick={() => { app.toasts.dismiss(t.id); void app.startAgent(agent); }}>Start</button>
+      {/if}
     </div>
   {/each}
 </div>

@@ -2,6 +2,7 @@
 // state, overlays, the derived session listing, and the actions that carry UI policy (confirm
 // before archiving a running session, keep archived rows until navigating away, …).
 import { getContext, setContext } from 'svelte';
+import { stoppedAgent } from '../api/errors';
 import { visibleSessions } from '../model/filters';
 import { GROUPS, groupSessions, type Group, type GroupBy } from '../model/grouping';
 import { deepLinkHash } from '../model/misc';
@@ -9,7 +10,7 @@ import { busy } from '../model/status';
 import { taskPrompt } from '../model/tasks';
 import { randomUuid } from '../model/uuid';
 import { leadsToMatch, treeIndex, treeRoots, type TreeIndex } from '../model/tree';
-import type { SessionSummary, OpId, SessionDetail, SessionId, Task, TaskStatus } from '../protocol';
+import type { SessionSummary, OpId, SessionDetail, SessionId, Task, TaskStatus, UiSessionSummary } from '../protocol';
 import type { Client } from '../state/client.svelte';
 import { Accounts } from './accounts.svelte';
 import { Dialogs, Toasts } from './overlays.svelte';
@@ -36,15 +37,15 @@ export class App {
   });
 
   /** Every session. */
-  readonly sessions: SessionSummary[];
+  readonly sessions: UiSessionSummary[];
   /** Every task. */
   readonly tasks: Task[];
-  readonly current: SessionSummary | undefined;
+  readonly current: UiSessionSummary | undefined;
   /** The session list as shown: visible sessions, their groups and the subagent tree. */
   readonly listing: { visible: Set<string>; tree: TreeIndex; groups: Group[] };
 
   constructor(readonly client: Client) {
-    client.onError = (message) => this.toasts.show(message, 'error');
+    client.onError = (message, error) => this.toasts.show(message, 'error', { agent: stoppedAgent(error) });
     this.accounts = new Accounts(client);
     const feed = client.feed;
     this.sessions = $derived(feed.sessionList);
@@ -193,6 +194,11 @@ export class App {
    * Relaunches the session's agent (a fresh launch: credentials, model access, defaults) and
    * resumes it; a running turn stops, after a confirm.
    */
+  /** Starts an agent's VM (the user's action: nothing else starts a stopped agent). */
+  async startAgent(agent: string): Promise<void> {
+    await this.client.call('agent.start', { agent });
+  }
+
   async restartAgent(s: SessionSummary): Promise<void> {
     if (busy(s) && !(await this.dialogs.confirm({ title: 'Stop the turn and restart the agent?', ok: 'Restart', danger: true }))) return;
     await this.client.call('session.restart', onSession(s));

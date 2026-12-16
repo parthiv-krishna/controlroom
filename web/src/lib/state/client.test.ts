@@ -108,7 +108,7 @@ describe('Client sync', () => {
     const client = new Client(t, device);
     const errors: string[] = [];
     client.onError = (m) => errors.push(m);
-    await expect(client.call('agents.list', {})).resolves.toBeUndefined();
+    await expect(client.call('agents.list', { agent: 'agent-alpha' })).resolves.toBeUndefined();
     expect(errors).toEqual(['offline']);
   });
 

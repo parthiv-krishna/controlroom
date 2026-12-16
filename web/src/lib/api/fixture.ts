@@ -308,5 +308,6 @@ const ACK_METHODS = new Set<UiMethod>([
   'unsubscribe', 'tasks.delete', 'contact_grants.revoke', 'devices.remove', 'schedules.delete', 'client.focus', 'client.activity',
   'session.cancel', 'session.close', 'session.reopen', 'session.resume', 'session.restart', 'session.delete', 'session.update',
   'session.set_option', 'queue.edit', 'queue.remove', 'queue.reorder', 'queue.resume', 'todo.remove', 'todo.reorder', 'notice.dismiss',
+  'agent.start', 'agent.stop', 'agent.restart',
 ] satisfies AckMethod[]);
 const isAck = (method: UiMethod): boolean => ACK_METHODS.has(method);

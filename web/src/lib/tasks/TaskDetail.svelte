@@ -4,7 +4,7 @@
   import { useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
   import { statusKind } from '../model/status';
-  import { PRIORITIES, TASK_COLUMNS, columnTasks, orderFor, rollup } from '../model/tasks';
+  import { PRIORITIES, TASK_COLUMNS, columnTasks, linksSession, orderFor, rollup } from '../model/tasks';
   import type { Priority, Task, TaskStatus } from '../protocol';
   import RequestCard from '../session/RequestCard.svelte';
   import Dropdown from '../ui/Dropdown.svelte';
@@ -37,7 +37,7 @@
     item = '';
   }
   const linkable = $derived(
-    app.sessions.filter((s) => s.state !== 'closed' && !t.links.includes(s.id)),
+    app.sessions.filter((s) => s.state !== 'closed' && !linksSession(t, s)),
   );
   async function remove() {
     if (!(await app.dialogs.confirm({ title: 'Delete task?', body: 'Linked sessions are kept.', ok: 'Delete', danger: true }))) return;
@@ -68,7 +68,7 @@
   <div class="sec-h">Sessions <span>({r.sessions.length})</span></div>
   <div class="sessions">
     {#each r.sessions as s, i (s ? s.id : `missing-${i}`)}
-      {@const link = t.links[i]}
+      {@const link = t.links[i].session_id}
       {#if s}
         <div class="s" class:on={!!app.view.current && app.view.current.id === s.id} class:unread={s.unread} role="button" tabindex="0" onclick={(e) => { if (!(e.target as HTMLElement).closest('button, input, textarea')) app.open(s); }} onkeydown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) app.open(s); }}>
           <StatusIcon kind={statusKind(s)} />

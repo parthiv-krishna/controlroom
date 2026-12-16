@@ -25,6 +25,7 @@
  "snapshot": {
   "sessions": [
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000001",
     "name": null,
     "title": "auth token refresh race",
@@ -157,6 +158,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000002",
     "name": "flaky e2e tests",
     "title": null,
@@ -253,6 +255,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000003",
     "name": "e2e flake hunt",
     "title": null,
@@ -353,6 +356,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000004",
     "name": "release 0.2 checklist",
     "title": null,
@@ -453,6 +457,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000005",
     "name": null,
     "title": "docs site refresh",
@@ -588,6 +593,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000006",
     "name": "blog: deep dive",
     "title": null,
@@ -736,6 +742,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000007",
     "name": "NixOS module hardening",
     "title": null,
@@ -832,6 +839,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000008",
     "name": "nightly data pipeline",
     "title": null,
@@ -928,6 +936,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000009",
     "name": "migrate UI to Svelte 5 runes",
     "title": null,
@@ -1024,6 +1033,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000010",
     "name": "lint cleanup",
     "title": null,
@@ -1120,6 +1130,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000011",
     "name": "benchmark coordinator",
     "title": null,
@@ -1247,6 +1258,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000012",
     "name": "sweep: 64k–128k",
     "title": null,
@@ -1374,6 +1386,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000013",
     "name": "sweep: 8k–32k",
     "title": null,
@@ -1470,6 +1483,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000014",
     "name": "dataset dedupe",
     "title": null,
@@ -1597,6 +1611,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000015",
     "name": "deploy scripts",
     "title": null,
@@ -1754,6 +1769,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000016",
     "name": "rotate secrets",
     "title": null,
@@ -1850,6 +1866,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000017",
     "name": "upgrade tokio to 1.47",
     "title": null,
@@ -1977,6 +1994,7 @@
     "resumable": true
    },
    {
+    "agent": "agent-alpha",
     "id": "01JAS000000000000000000018",
     "name": "inbox triage",
     "title": null,
@@ -2113,8 +2131,14 @@
      }
     ],
     "links": [
-     "01JAS000000000000000000001",
-     "01JAS000000000000000000017"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000001"
+     },
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000017"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2128,8 +2152,14 @@
     "notes": "",
     "checklist": [],
     "links": [
-     "01JAS000000000000000000002",
-     "01JAS000000000000000000003"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000002"
+     },
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000003"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2154,8 +2184,14 @@
      }
     ],
     "links": [
-     "01JAS000000000000000000004",
-     "01JAS000000000000000000010"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000004"
+     },
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000010"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2169,8 +2205,14 @@
     "notes": "",
     "checklist": [],
     "links": [
-     "01JAS000000000000000000005",
-     "01JAS000000000000000000006"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000005"
+     },
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000006"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2184,7 +2226,10 @@
     "notes": "",
     "checklist": [],
     "links": [
-     "01JAS000000000000000000011"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000011"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2222,8 +2267,14 @@
     "notes": "",
     "checklist": [],
     "links": [
-     "01JAS000000000000000000016",
-     "01JAS000000000000000000099"
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000016"
+     },
+     {
+      "agent": "agent-alpha",
+      "session_id": "01JAS000000000000000000099"
+     }
     ],
     "created_at": 1767168000000,
     "updated_at": 1767513600000,
@@ -2233,6 +2284,7 @@
   "schedules": [
    {
     "id": "01JAC000000000000000000001",
+    "agent": "agent-alpha",
     "session_id": "01JAS000000000000000000018",
     "name": "Inbox triage",
     "spec": {
@@ -2266,6 +2318,7 @@
    },
    {
     "id": "01JAC000000000000000000002",
+    "agent": "agent-alpha",
     "session_id": "01JAS000000000000000000002",
     "name": "Nightly CI check",
     "spec": {
@@ -2302,6 +2355,7 @@
   "contact_grants": [
    {
     "id": "01JAG000000000000000000001",
+    "agent": "agent-alpha",
     "from": "01JAS000000000000000000009",
     "to": "01JAS000000000000000000002",
     "scope": "pair",
@@ -2312,10 +2366,14 @@
     }
    }
   ],
-  "agent": {
-   "name": "agent-alpha",
-   "reachable": true
-  }
+  "agents": [
+   {
+    "name": "agent-alpha",
+    "state": "running",
+    "config_changed": false,
+    "error": null
+   }
+  ]
  },
  "details": {
   "01JAS000000000000000000002": {
@@ -2966,8 +3024,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -2997,8 +3061,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3028,8 +3098,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3059,8 +3135,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3090,8 +3172,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3121,8 +3209,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3152,8 +3246,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3183,8 +3283,14 @@
     }
    ],
    "links": [
-    "01JAS000000000000000000001",
-    "01JAS000000000000000000017"
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000001"
+    },
+    {
+     "agent": "agent-alpha",
+     "session_id": "01JAS000000000000000000017"
+    }
    ],
    "created_at": 1767168000000,
    "updated_at": 1767513600000,
@@ -3192,6 +3298,7 @@
   },
   "schedules.create": {
    "id": "01JAC000000000000000000001",
+   "agent": "agent-alpha",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -3225,6 +3332,7 @@
   },
   "schedules.update": {
    "id": "01JAC000000000000000000001",
+   "agent": "agent-alpha",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -3258,6 +3366,7 @@
   },
   "schedules.run_now": {
    "id": "01JAC000000000000000000001",
+   "agent": "agent-alpha",
    "session_id": "01JAS000000000000000000018",
    "name": "Inbox triage",
    "spec": {
@@ -5862,6 +5971,7 @@
       "rev": 101,
       "kind": "session_upserted",
       "session": {
+       "agent": "agent-alpha",
        "id": "01JAS000000000000000000002",
        "name": "flaky e2e tests",
        "title": null,
@@ -6055,6 +6165,7 @@
       "rev": 102,
       "kind": "session_upserted",
       "session": {
+       "agent": "agent-alpha",
        "id": "01JAS000000000000000000013",
        "name": "sweep: 8k–32k",
        "title": null,

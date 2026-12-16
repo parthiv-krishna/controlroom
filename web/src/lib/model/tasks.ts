@@ -13,7 +13,7 @@ export const TASK_COLUMNS: { id: TaskStatus; label: string; icon: string }[] = [
 export const PRIORITIES: Priority[] = ['p0', 'p1', 'p2', 'p3'];
 export const columnLabel = (s: TaskStatus): string => TASK_COLUMNS.find((c) => c.id === s)?.label ?? s;
 
-export const linksSession = (t: Task, s: { id: string }): boolean => t.links.includes(s.id);
+export const linksSession = (t: Task, s: { id: string }): boolean => t.links.some((l) => l.session_id === s.id);
 
 /** The tasks that link a session. */
 export const tasksFor = (tasks: readonly Task[], s: { id: string }): Task[] => tasks.filter((t) => linksSession(t, s));
@@ -47,7 +47,7 @@ export interface Rollup {
 
 export function rollup(sessions: readonly SessionSummary[], t: Task): Rollup {
   const r: Rollup = { approvals: 0, questions: 0, problems: 0, unread: 0, working: 0, sessions: [] };
-  for (const id of t.links) {
+  for (const { session_id: id } of t.links) {
     const s = sessions.find((x) => x.id === id) ?? null;
     r.sessions.push(s);
     if (!s) continue;

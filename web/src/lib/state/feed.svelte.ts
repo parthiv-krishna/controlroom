@@ -3,19 +3,19 @@
 // replaces exactly one entry, so only the components reading that entry (or iterating the map)
 // update. The UI derives nothing: every object is shown as the server sent it.
 import { SvelteMap } from 'svelte/reactivity';
-import type { AgentLink, ContactGrant, Device, Schedule, SessionSummary, StateChange, StateCursor, StateSnapshot, Task } from '../protocol';
+import type { Agent, ContactGrant, Device, Schedule, StateChange, StateCursor, StateSnapshot, Task, UiSessionSummary } from '../protocol';
 
 export type ApplyResult = 'applied' | 'gap';
 
 export class StateFeed {
-  /** Global sessions by id. */
-  readonly sessions = new SvelteMap<string, SessionSummary>();
+  /** Every agent's sessions by id, each with its agent. */
+  readonly sessions = new SvelteMap<string, UiSessionSummary>();
   readonly tasks = new SvelteMap<string, Task>();
   readonly contactGrants = new SvelteMap<string, ContactGrant>();
   readonly schedules = new SvelteMap<string, Schedule>();
   readonly devices = new SvelteMap<string, Device>();
-  /** The agent sessions run on, and whether the server reaches it. */
-  agent = $state<AgentLink>({ name: null, reachable: false });
+  /** The declared agents by name, with their state. */
+  readonly agents = new SvelteMap<string, Agent>();
   /** Set by the first snapshot. */
   loaded = $state(false);
   /** The last applied position (not reactive: only the sync engine reads it). */
@@ -26,6 +26,8 @@ export class StateFeed {
   readonly contactGrantList = $derived([...this.contactGrants.values()]);
   readonly scheduleList = $derived([...this.schedules.values()]);
   readonly deviceList = $derived([...this.devices.values()]);
+  /** The agents, by name. */
+  readonly agentList = $derived([...this.agents.values()].sort((a, b) => a.name.localeCompare(b.name)));
 
   /** Replaces everything with a snapshot at `cursor`. */
   reset(snapshot: StateSnapshot, cursor: StateCursor): void {
@@ -34,7 +36,7 @@ export class StateFeed {
     fill(this.contactGrants, snapshot.contact_grants, (g) => g.id);
     fill(this.schedules, snapshot.schedules, (s) => s.id);
     fill(this.devices, snapshot.devices, (d) => d.device_id);
-    this.agent = snapshot.agent;
+    fill(this.agents, snapshot.agents, (a) => a.name);
     this.cursor = cursor;
     this.loaded = true;
   }
@@ -71,7 +73,8 @@ export class StateFeed {
       case 'schedule_removed': this.schedules.delete(c.schedule_id); break;
       case 'device_upserted': this.devices.set(c.device.device_id, c.device); break;
       case 'device_removed': this.devices.delete(c.device_id); break;
-      case 'agent_changed': this.agent = c.agent; break;
+      case 'agent_changed': this.agents.set(c.agent.name, c.agent); break;
+      case 'agent_removed': this.agents.delete(c.name); break;
       default: // a newer server's change kind: nothing to show
     }
   }

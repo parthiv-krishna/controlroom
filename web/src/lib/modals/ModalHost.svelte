@@ -2,7 +2,7 @@
   // The open modal: new session, new task, start fresh, link to tasks, task detail.
   import { newOpId, useApp } from '../app/app.svelte';
   import { displayName } from '../model/filters';
-  import { TASK_COLUMNS } from '../model/tasks';
+  import { TASK_COLUMNS, linksSession } from '../model/tasks';
   import TaskDetail from '../tasks/TaskDetail.svelte';
   import Modal from '../ui/Modal.svelte';
   import NewSession from './NewSession.svelte';
@@ -51,7 +51,7 @@
         {#if ts.length}
           <div class="sec-h">{c.icon} {c.label}</div>
           {#each ts as t (t.id)}
-            {@const on = t.links.includes(s.id)}
+            {@const on = linksSession(t, s)}
             <label class="check">
               <input type="checkbox" checked={on} disabled={!app.client.online} onchange={(e) => app.client.call(e.currentTarget.checked ? 'tasks.link' : 'tasks.unlink', { task_id: t.id, session_id: s.id })} />
               <span class="prio {t.priority}">{t.priority.toUpperCase()}</span> {t.title}
