@@ -3,6 +3,13 @@
 // picks one. A session of an agent that doesn't run is its last saved summary (cached).
 import type { Agent, ModelChoice, SessionSummary } from '../protocol';
 
+/** The running agents' names, one per line: a key that changes when an agent starts or stops. */
+export const runningAgents = (agents: readonly Agent[]): string =>
+  agents
+    .filter((a) => a.state === 'running')
+    .map((a) => a.name)
+    .join('\n');
+
 /** Whether the UI names agents: there are two or more. */
 export const namesAgents = (agents: readonly Agent[]): boolean => agents.length >= 2;
 

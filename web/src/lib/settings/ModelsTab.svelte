@@ -10,7 +10,8 @@
   // none does when it is set up.
   import { useApp } from '../app/app.svelte';
   import { hasAccounts, providerName, usageLine } from '../model/accounts';
-  import { agentsUsing, namesAgents } from '../model/agents';
+  import { RetryDelay } from '../app/retry';
+  import { agentsUsing, namesAgents, runningAgents } from '../model/agents';
   import { AUTH_HEADERS, THINKING_LEVELS, defaultProviders, isToken, parseModels, providerDetail, providerHistory, providerStatus, refreshedLine, signInProblem } from '../model/models';
   import type { AuthHeader, ModelDefaults, ModelProvider, ModelsState } from '../protocol';
   import Dropdown from '../ui/Dropdown.svelte';
@@ -20,8 +21,25 @@
   const online = $derived(app.client.online);
   let models = $state<ModelsState | null>(null);
   const reload = () => app.client.call('models.list', {}).then((r) => r && (models = r));
+  // Models that missed an agent's are asked again while online: after 1 s, then twice as long each
+  // time up to 30 s, and at once (the waits starting over) when the running agents change.
+  const running = $derived(runningAgents(app.client.feed.agentList));
+  const retry = new RetryDelay();
   $effect(() => {
-    if (online) void reload();
+    void running;
+    if (!online) return;
+    retry.reset();
+    void reload();
+  });
+  $effect(() => {
+    if (!online || !models?.models_error) return;
+    const timer = setTimeout(() => {
+      app.client
+        .request('models.list', {})
+        .then((r) => (models = r))
+        .catch(() => {});
+    }, retry.take());
+    return () => clearTimeout(timer);
   });
 
   $effect(() => {

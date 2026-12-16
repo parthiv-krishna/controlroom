@@ -1,8 +1,9 @@
 // The catalog behind the model pickers: a picker's effect calls `ensure` on every change of its
-// session's summary, and a stopped agent leaves the catalog partial. It is asked again only when
-// the running agents change (or after a reconnect), never once per summary change.
+// session's summary, and a stopped agent leaves the catalog partial. It is asked again when the
+// running agents change, after a reconnect, and after a growing wait while partial; never once
+// per summary change.
 import { flushSync } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Agent, ModelsState } from '../protocol';
 import type { Client } from '../state/client.svelte';
 import { Catalog } from './catalog.svelte';
@@ -82,6 +83,74 @@ describe('Catalog', () => {
     flushSync();
     await w.churn(3);
     expect(w.asked).toHaveLength(2);
+    w.stop();
+  });
+});
+
+describe('Catalog retries', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** Lets the timers run for `ms`, answering requests and rerunning effects. */
+  const wait = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    flushSync();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it('asks again while partial: after 1 s, then twice as long each time, up to 30 s', async () => {
+    const w = world();
+    flushSync();
+    await wait(0);
+    expect(w.asked).toHaveLength(1);
+    const waits = [1000, 2000, 4000, 8000, 16000, 30000, 30000];
+    for (const [i, ms] of waits.entries()) {
+      await wait(ms - 1);
+      expect(w.asked, `before retry ${i + 1}`).toHaveLength(i + 1);
+      await wait(1);
+      expect(w.asked, `retry ${i + 1}`).toHaveLength(i + 2);
+    }
+    w.stop();
+  });
+
+  it('starts the waits over when the running agents change, and stops once complete', async () => {
+    const w = world();
+    flushSync();
+    await wait(0);
+    await wait(1000);
+    await wait(2000);
+    expect(w.asked).toHaveLength(3);
+    // Another agent runs (beta still doesn't): asked at once, then again after 1 s.
+    w.feed.agentList = [agent('agent-alpha', 'running'), agent('agent-beta', 'stopped'), agent('agent-gamma', 'running')];
+    flushSync();
+    await wait(0);
+    expect(w.asked).toHaveLength(4);
+    await wait(1000);
+    expect(w.asked).toHaveLength(5);
+    // Complete: no more retries.
+    w.feed.agentList = [agent('agent-alpha', 'running'), agent('agent-beta', 'running')];
+    flushSync();
+    await wait(0);
+    expect(w.asked).toHaveLength(6);
+    await wait(120_000);
+    expect(w.asked).toHaveLength(6);
+    w.stop();
+  });
+
+  it('waits while offline', async () => {
+    const w = world();
+    flushSync();
+    await wait(0);
+    w.conn.online = false;
+    flushSync();
+    await wait(120_000);
+    expect(w.asked).toHaveLength(1);
+    w.conn.online = true;
+    flushSync();
+    await wait(0);
+    expect(w.asked).toHaveLength(2);
+    await wait(1000);
+    expect(w.asked).toHaveLength(3);
     w.stop();
   });
 });
