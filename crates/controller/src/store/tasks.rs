@@ -1,13 +1,13 @@
-//! Tasks (kanban items), their checklists, project assignments and session links.
+//! Tasks (kanban items), their checklists and session links.
 //!
 //! Links name a session without foreign keys: deleting a session never deletes them. Deleting
-//! the task removes its links, checklist and assignments. Checklist entries are rows of their
+//! the task removes its links and checklist. Checklist entries are rows of their
 //! own, so editing one entry never rewrites the others.
 
 use std::collections::HashMap;
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{ChecklistItemId, ProfileId, ProjectId, SessionId, TaskId};
+use controlroom_protocol::ids::{ChecklistItemId, SessionId, TaskId};
 use controlroom_protocol::ui::{ChecklistItem, Priority, Task, TaskStatus};
 use rusqlite::{Connection, OptionalExtension};
 
@@ -24,10 +24,6 @@ pub struct NewTask {
     pub order: Option<f64>,
     /// Priority.
     pub priority: Priority,
-    /// Assigned projects, in order (all in `profile_id`).
-    pub project_ids: Vec<ProjectId>,
-    /// Its profile.
-    pub profile_id: ProfileId,
     /// Notes.
     pub notes: String,
     /// Checklist texts.
@@ -42,8 +38,7 @@ pub struct Tasks<'a> {
     owner: &'a OwnerId,
 }
 
-const COLUMNS: &str =
-    "id, title, status, position, priority, notes, created_at, updated_at, profile_id";
+const COLUMNS: &str = "id, title, status, position, priority, notes, created_at, updated_at";
 
 fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
     Ok(Task {
@@ -52,8 +47,6 @@ fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         status: enum_col(row, 2)?,
         order: row.get(3)?,
         priority: enum_col(row, 4)?,
-        project_ids: Vec::new(),
-        profile_id: Some(parsed_col(row, 8)?),
         notes: row.get(5)?,
         checklist: Vec::new(),
         links: Vec::new(),
@@ -62,21 +55,9 @@ fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
     })
 }
 
-/// Fills in the child rows (assignments, checklist, links) of `tasks`.
+/// Fills in the child rows (checklist, links) of `tasks`.
 fn attach_children(conn: &Connection, owner: &OwnerId, tasks: &mut [Task]) -> StoreResult<()> {
     let index: HashMap<TaskId, usize> = tasks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
-    let mut stmt = conn.prepare(
-        "SELECT task_id, project_id FROM task_projects WHERE owner_id = ?1 ORDER BY position",
-    )?;
-    let rows = stmt.query_map([owner.as_str()], |r| {
-        Ok((parsed_col::<TaskId>(r, 0)?, parsed_col::<ProjectId>(r, 1)?))
-    })?;
-    for row in rows {
-        let (task, project) = row?;
-        if let Some(&i) = index.get(&task) {
-            tasks[i].project_ids.push(project);
-        }
-    }
     let mut stmt = conn.prepare(
         "SELECT task_id, item_id, text, done FROM task_checklist WHERE owner_id = ?1
          ORDER BY position, item_id",
@@ -119,31 +100,6 @@ fn touch(conn: &Connection, owner: &OwnerId, id: TaskId) -> StoreResult<bool> {
         (owner.as_str(), id.to_string(), UnixMillis::now().0),
     )?;
     Ok(n > 0)
-}
-
-fn set_projects(
-    conn: &Connection,
-    owner: &OwnerId,
-    task: TaskId,
-    projects: &[ProjectId],
-) -> StoreResult<()> {
-    conn.execute(
-        "DELETE FROM task_projects WHERE owner_id = ?1 AND task_id = ?2",
-        (owner.as_str(), task.to_string()),
-    )?;
-    let mut stmt = conn.prepare(
-        "INSERT OR IGNORE INTO task_projects (owner_id, task_id, project_id, position)
-         VALUES (?1, ?2, ?3, ?4)",
-    )?;
-    for (position, project) in projects.iter().enumerate() {
-        stmt.execute(rusqlite::params![
-            owner.as_str(),
-            task.to_string(),
-            project.to_string(),
-            position as i64
-        ])?;
-    }
-    Ok(())
 }
 
 fn add_link(
@@ -191,7 +147,7 @@ impl<'a> Tasks<'a> {
         Self { store, owner }
     }
 
-    /// Creates a task with its checklist, assignments and links. Projects must exist.
+    /// Creates a task with its checklist and links.
     pub fn insert(&self, task: NewTask) -> StoreResult<Task> {
         let id = TaskId::generate();
         let now = UnixMillis::now().0;
@@ -208,8 +164,8 @@ impl<'a> Tasks<'a> {
             };
             tx.execute(
                 "INSERT INTO tasks (id, owner_id, title, status, position, priority, notes,
-                                    profile_id, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                                    created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
                 rusqlite::params![
                     id.to_string(),
                     self.owner.as_str(),
@@ -218,11 +174,9 @@ impl<'a> Tasks<'a> {
                     order,
                     enum_str(&task.priority)?,
                     task.notes,
-                    task.profile_id.to_string(),
                     now
                 ],
             )?;
-            set_projects(tx, self.owner, id, &task.project_ids)?;
             for (i, text) in task.checklist.iter().enumerate() {
                 add_item(tx, self.owner, id, i as f64, text)?;
             }
@@ -274,30 +228,22 @@ impl<'a> Tasks<'a> {
         title: Option<&str>,
         priority: Option<Priority>,
         notes: Option<&str>,
-        project_ids: Option<&[ProjectId]>,
     ) -> StoreResult<bool> {
         let priority = priority.as_ref().map(enum_str).transpose()?;
-        self.store.transaction(|tx| {
-            let n = tx.execute(
-                "UPDATE tasks SET title = COALESCE(?3, title), priority = COALESCE(?4, priority),
+        let n = self.store.lock().execute(
+            "UPDATE tasks SET title = COALESCE(?3, title), priority = COALESCE(?4, priority),
                      notes = COALESCE(?5, notes), updated_at = ?6
                  WHERE owner_id = ?1 AND id = ?2",
-                rusqlite::params![
-                    self.owner.as_str(),
-                    id.to_string(),
-                    title,
-                    priority,
-                    notes,
-                    UnixMillis::now().0
-                ],
-            )?;
-            if n > 0
-                && let Some(projects) = project_ids
-            {
-                set_projects(tx, self.owner, id, projects)?;
-            }
-            Ok(n > 0)
-        })
+            rusqlite::params![
+                self.owner.as_str(),
+                id.to_string(),
+                title,
+                priority,
+                notes,
+                UnixMillis::now().0
+            ],
+        )?;
+        Ok(n > 0)
     }
 
     /// Moves a task to a column and position.
@@ -395,19 +341,6 @@ impl<'a> Tasks<'a> {
         )?;
         let rows = stmt
             .query_map((self.owner.as_str(), session.to_string()), |r| {
-                parsed_col(r, 0)
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
-    /// The tasks assigned to a project.
-    pub fn in_project(&self, project: ProjectId) -> StoreResult<Vec<TaskId>> {
-        let conn = self.store.lock();
-        let mut stmt = conn
-            .prepare("SELECT task_id FROM task_projects WHERE owner_id = ?1 AND project_id = ?2")?;
-        let rows = stmt
-            .query_map((self.owner.as_str(), project.to_string()), |r| {
                 parsed_col(r, 0)
             })?
             .collect::<Result<Vec<_>, _>>()?;

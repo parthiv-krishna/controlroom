@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use controlroom_client_core::daemon::{CallOptions, DaemonClient};
+use crate::agentd::client::{CallOptions, DaemonClient};
 use controlroom_protocol::agentd::methods::SessionSubscribe;
 use controlroom_protocol::agentd::{
     SessionSubscribeParams, SessionSubscribeResult, UnsubscribeParams,

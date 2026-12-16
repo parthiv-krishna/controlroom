@@ -4,7 +4,7 @@
 //!
 //! **Finding the fake agent.** `CARGO_BIN_EXE_*` only covers this package's binaries, so the
 //! harness looks for `controlroom-fake-agent` next to `controlroom-agentd`: both land in the
-//! same target directory under `cargo test` of the workspace and under crane's `cargoTest`.
+//! same target directory under `cargo test` of all crates and under crane's `cargoTest`.
 //! `$CONTROLROOM_FAKE_AGENT` overrides the path; if it is missing (`cargo test -p
 //! controlroom-agentd` on a clean tree) the harness builds it once through `$CARGO`.
 //!

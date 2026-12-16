@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use controlroom_client_core::bootstrap::DirBinaries;
-use controlroom_protocol::ids::{DeviceId, SessionId};
+use controlroom_protocol::ids::DeviceId;
 use controlroom_protocol::ui::AuthMode;
 use controlroom_protocol::{RpcError, UnixMillis};
 
@@ -17,7 +16,6 @@ use crate::hub::{CloseReason, Hub};
 use crate::notify::parse_subscription;
 use crate::rpc::{self, UiClient};
 use crate::store::{NewAuthSession, OwnerId, Store, StoreError};
-use crate::terminals::{self, Opener, TerminalStream};
 
 /// Why the controller couldn't start.
 #[derive(Debug, thiserror::Error)]
@@ -43,30 +41,16 @@ pub struct Controller {
 }
 
 impl Controller {
-    /// Opens the store, generates each owner's controlroom key on first start, and starts
-    /// every machine. Must run inside a Tokio runtime. Without usable bundled daemons the
-    /// controller still starts (machines with a daemon connect; nothing is installed).
+    /// Opens the store and starts every owner's hub. Must run inside a Tokio runtime.
     pub fn start(config: ControllerConfig) -> Result<Self, StartError> {
         let store = Store::open(&config.store_path)?;
         let controller_id = store.controller_id()?;
-        let binaries = match &config.bundled_daemons_dir {
-            None => Err("no bundled daemons directory is configured".to_owned()),
-            Some(dir) => DirBinaries::open(dir)
-                .map(Arc::new)
-                .map_err(|e| format!("bundled daemons: {e}")),
-        };
-        if let Err(why) = &binaries {
-            tracing::warn!(%why, "daemons can't be installed or upgraded");
-        }
         let services = Arc::new(Services {
             store,
-            master_key: config.master_key,
-            binaries,
             server_version: config.server_version,
             controller_id,
             auth: config.auth,
             push: config.push,
-            key_comment: config.key_comment,
             agentd_socket: config.agentd_socket,
             tuning: config.tuning,
         });
@@ -236,24 +220,6 @@ impl Controller {
         Ok(rpc::open(hub, principal, None))
     }
 
-    /// Opens a terminal stream to `shell` of `session` for an authenticated login session
-    /// (spec §22): `unknown_session` or `shell_gone` when there is no such shell. Revoking the
-    /// login closes it; see [`TerminalStream`].
-    pub fn open_terminal(
-        &self,
-        auth: &Authenticated,
-        session: SessionId,
-        shell: &str,
-    ) -> Result<TerminalStream, RpcError> {
-        let hub = self.hub(&auth.principal.owner)?;
-        let opener = Opener {
-            principal: auth.principal.clone(),
-            token_hash: Some(auth.token_hash.clone()),
-            device: auth.device_id.clone(),
-        };
-        terminals::open(hub, opener, session, shell)
-    }
-
     /// Attaches a browser's `PushSubscription.toJSON()` to a registered device (the same as
     /// `notifications.subscribe`).
     pub fn subscribe_push(
@@ -274,7 +240,7 @@ impl Controller {
         Ok(())
     }
 
-    /// Closes every connection and stops every machine task.
+    /// Closes every connection and stops every hub.
     pub async fn shutdown(&self) {
         let hubs: Vec<_> = self
             .hubs

@@ -1,24 +1,14 @@
-//! Test harness (feature `test-support`, Unix only): fake execution machines, the built
-//! daemon, and a UI client driver, for this crate's and the web shell's end-to-end tests.
+//! Test harness (feature `test-support`, Unix only): an in-process agent daemon, the built
+//! fake agent, and a UI client driver, for this crate's, the web shell's and the end-to-end
+//! tests.
 //!
-//! - [`RemoteHost`] is client-core's in-process SSH server with a scratch `$HOME`, a plain
-//!   `/bin/sh` login shell and an `agents.toml` that runs `controlroom-fake-agent` (pi RPC)
-//!   scenarios with gate steps. Dropping it SIGKILLs every process whose command line mentions
-//!   its home (the daemon that `controlroomd connect` started, supervisors, agents), pass or
-//!   fail.
-//! - [`bundled_daemons`] makes a bundled-daemons directory from the freshly built
-//!   `controlroomd` (without its debug info, see [`copy_daemon`]).
-//! - [`UiDriver`] speaks the UI API (old or next) over a [`UiClient`] and mirrors the state
-//!   feed.
-//! - [`FakeAgentd`] is an in-process agent daemon on a unix socket; [`FakeHost`] an in-process
-//!   host daemon behind a [`RemoteHost`].
-//! - [`Relay`] sits in front of a host's SSH port and can cut the link.
+//! - [`FakeAgentd`] is an in-process agent daemon on a unix socket.
+//! - [`UiDriver`] speaks the UI API over a [`UiClient`] and mirrors the state feed.
 //!
-//! **Finding the binaries.** Integration tests run from `target/<profile>/deps/`, so
-//! `controlroomd` and `controlroom-fake-agent` are looked up in `target/<profile>/`, where
-//! `cargo test` of the workspace (and crane's `cargoTest`) builds them.
-//! `$CONTROLROOM_DAEMON_BIN` and `$CONTROLROOM_FAKE_AGENT` override the paths; a missing binary
-//! is built once with `$CARGO` in the same profile.
+//! **Finding the binaries.** Integration tests run from `target/<build>/deps/`, so
+//! `controlroom-fake-agent` and `controlroom-agentd` are looked up in the target directory
+//! above, where `cargo test` of all crates (and crane's `cargoTest`) builds them. An
+//! environment variable overrides each path; a missing binary is built once with `$CARGO`.
 //!
 //! **No sleeps.** Waits poll for a condition with a deadline that only turns a hang into a
 //! failure; agents stop at named gates that tests release.
@@ -26,13 +16,9 @@
 #![allow(clippy::unwrap_used, clippy::missing_panics_doc)]
 
 mod fake_agentd;
-mod fake_host;
-mod relay;
 mod wire;
 
 pub use fake_agentd::{FakeAgentd, session_summary};
-pub use fake_host::FakeHost;
-pub use relay::Relay;
 
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
@@ -41,7 +27,6 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub use controlroom_client_core::test_support::{TestServer, USER};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
@@ -49,10 +34,6 @@ use crate::{CloseReason, UiClient};
 
 /// How long any wait may take before the test fails.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A stand-in `$SHELL` that runs `-lc <command>` with a plain `/bin/sh`, so host profile
-/// scripts can't print into transcripts.
-const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
 
 fn target_dir() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
@@ -64,22 +45,23 @@ fn target_dir() -> PathBuf {
     }
 }
 
-/// A workspace binary (`bin` of `package`) from the same profile as the running test, built if
+/// A binary (`bin` of `package`) from the same build as the running test, built if
 /// missing; `$<env_override>` overrides the path.
-pub fn workspace_binary(package: &str, bin: &str, env_override: &str) -> PathBuf {
+pub fn built_binary(package: &str, bin: &str, env_override: &str) -> PathBuf {
     if let Some(path) = std::env::var_os(env_override) {
         return PathBuf::from(path);
     }
     let dir = target_dir();
     let path = dir.join(bin);
     if !path.exists() {
-        let profile = match dir.file_name().and_then(|p| p.to_str()) {
-            Some("debug") | None => "dev".to_owned(),
-            Some(other) => other.to_owned(),
-        };
+        let release = dir.file_name().is_some_and(|d| d == "release");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let status = Command::new(cargo)
-            .args(["build", "-p", package, "--bin", bin, "--profile", &profile])
+        let mut build = Command::new(cargo);
+        build.args(["build", "-p", package, "--bin", bin]);
+        if release {
+            build.arg("--release");
+        }
+        let status = build
             .status()
             .unwrap_or_else(|e| panic!("building {bin}: {e}"));
         assert!(status.success(), "building {bin} failed");
@@ -88,48 +70,16 @@ pub fn workspace_binary(package: &str, bin: &str, env_override: &str) -> PathBuf
     path
 }
 
-/// The built `controlroomd`.
-pub fn controlroomd() -> &'static Path {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(|| workspace_binary("controlroomd", "controlroomd", "CONTROLROOM_DAEMON_BIN"))
-}
-
 /// The built `controlroom-fake-agent`.
 pub fn fake_agent() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| {
-        workspace_binary(
+        built_binary(
             "controlroom-fake-agent",
             "controlroom-fake-agent",
             "CONTROLROOM_FAKE_AGENT",
         )
     })
-}
-
-/// The version the built `controlroomd` reports (the workspace version).
-pub const DAEMON_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// The bundled-binary file name for this machine.
-pub fn bundled_name() -> String {
-    format!("controlroomd-{}-linux", std::env::consts::ARCH)
-}
-
-/// The nono version test bundles carry.
-pub const BUNDLED_NONO_VERSION: &str = "0.80.0";
-
-/// Adds a stand-in nono (it only answers `--version`; tests run no sandboxes) to a
-/// bundled-daemons directory.
-fn bundle_fake_nono(dir: &Path) {
-    write_executable(
-        &dir.join(format!("nono-{}-linux", std::env::consts::ARCH)),
-        format!("#!/bin/sh\n[ \"$1\" = --version ] && echo 'nono {BUNDLED_NONO_VERSION}'\n")
-            .as_bytes(),
-    );
-    std::fs::write(
-        dir.join("nono-version"),
-        format!("{BUNDLED_NONO_VERSION}\n"),
-    )
-    .unwrap();
 }
 
 /// Writes an executable file from a child shell (writing it from this process could race with
@@ -152,46 +102,6 @@ pub fn write_executable(path: &Path, content: &[u8]) {
     );
 }
 
-/// A bundled-daemons directory holding the built `controlroomd` and a stand-in nono.
-pub fn bundled_daemons() -> tempfile::TempDir {
-    let dir = tempfile::Builder::new().prefix("crbin").tempdir().unwrap();
-    copy_daemon(&dir.path().join(bundled_name()));
-    std::fs::write(dir.path().join("version"), format!("{DAEMON_VERSION}\n")).unwrap();
-    bundle_fake_nono(dir.path());
-    dir
-}
-
-/// Copies the built `controlroomd` to `dest` without its debug info, from a child process (as
-/// in [`write_executable`]). Debug info is most of a debug build (about 180 of 230 MB), and
-/// tests upload the daemon over SSH, where a debug build's crypto makes the full binary take
-/// many seconds of CPU per install (minutes under load). Copies it whole where `strip` is
-/// missing.
-pub fn copy_daemon(dest: &Path) {
-    let status = Command::new("/bin/sh")
-        .arg("-c")
-        .arg(r#"{ strip --strip-debug -o "$2" "$1" 2>/dev/null || cp "$1" "$2"; } && chmod 755 "$2""#)
-        .arg("sh")
-        .arg(controlroomd())
-        .arg(dest)
-        .status()
-        .unwrap();
-    assert!(
-        status.success(),
-        "copying controlroomd to {}",
-        dest.display()
-    );
-}
-
-/// A bundled-daemons directory whose "daemon" is `script`, claiming `version`, with a
-/// stand-in nono.
-pub fn bundled_script(script: &str, version: &str) -> tempfile::TempDir {
-    let dir = tempfile::Builder::new().prefix("crbin").tempdir().unwrap();
-    write_executable(&dir.path().join(bundled_name()), script.as_bytes());
-    std::fs::write(dir.path().join("version"), format!("{version}\n")).unwrap();
-    bundle_fake_nono(dir.path());
-    dir
-}
-
 /// Polls `cond` until it holds, failing after [`TIMEOUT`].
 pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     let deadline = Instant::now() + TIMEOUT;
@@ -201,206 +111,22 @@ pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
-/// A fake execution machine reachable over SSH as [`USER`].
-pub struct RemoteHost {
-    server: TestServer,
-    agents: Vec<(String, String)>,
-}
-
-impl RemoteHost {
-    /// Starts the SSH server. No key is authorized yet: see [`Self::authorize`].
-    pub async fn start() -> Self {
-        let server = TestServer::start(Vec::new()).await;
-        let home = server.home_path().to_owned();
-        write_executable(&home.join(".login-shell"), LOGIN_SHELL.as_bytes());
-        for dir in ["work", "gates", ".pi/agent"] {
-            std::fs::create_dir_all(home.join(dir)).unwrap();
-        }
-        server.set_env("SHELL", home.join(".login-shell").to_str().unwrap());
-        server.set_env(
-            "PI_CODING_AGENT_DIR",
-            home.join(".pi/agent").to_str().unwrap(),
-        );
-        Self {
-            server,
-            agents: Vec::new(),
-        }
-    }
-
-    /// The SSH server.
-    pub fn server(&self) -> &TestServer {
-        &self.server
-    }
-
-    /// The SSH port.
-    pub fn port(&self) -> u16 {
-        self.server.addr.port()
-    }
-
-    /// The remote `$HOME`.
-    pub fn home(&self) -> &Path {
-        self.server.home_path()
-    }
-
-    /// A working directory for sessions.
-    pub fn work(&self) -> String {
-        self.home().join("work").to_string_lossy().into_owned()
-    }
-
-    /// The `machines.add` params for this host.
-    pub fn new_machine(&self, name: &str) -> Value {
-        json!({"host": "127.0.0.1", "port": self.port(), "user": USER, "name": name})
-    }
-
-    /// Registers agent `name` as the fake agent (pi RPC) running `scenario`.
-    pub fn agent(&mut self, name: &str, scenario: Value) {
-        let file = self.home().join(format!(".scenario-{name}.json"));
-        std::fs::write(&file, scenario.to_string()).unwrap();
-        let command = format!(
-            "{} --scenario {} --gate-dir {}",
-            fake_agent().display(),
-            file.display(),
-            self.home().join("gates").display()
-        );
-        self.agents.push((name.to_owned(), command));
-        let toml: String = self
-            .agents
-            .iter()
-            .map(|(name, command)| {
-                format!("[agents.{name}]\ncommand = {command:?}\ndriver = \"pi\"\n")
-            })
-            .collect();
-        let dir = self.home().join(".config/controlroom");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("agents.toml"), toml).unwrap();
-    }
-
-    /// Appends a public key line to `~/.ssh/authorized_keys`.
-    pub fn authorize(&self, public_key_line: &str) {
-        let dir = self.home().join(".ssh");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("authorized_keys");
-        let mut contents = std::fs::read_to_string(&path).unwrap_or_default();
-        contents.push_str(public_key_line.trim());
-        contents.push('\n');
-        std::fs::write(path, contents).unwrap();
-    }
-
-    /// `~/.ssh/authorized_keys`.
-    pub fn authorized_keys(&self) -> String {
-        std::fs::read_to_string(self.home().join(".ssh/authorized_keys")).unwrap_or_default()
-    }
-
-    /// Runs a command as the remote user would in a terminal (e.g. the key install command).
-    pub fn run_local(&self, command: &str) {
-        let status = Command::new("sh")
-            .arg("-c")
-            .arg(command)
-            .env("HOME", self.home())
-            .current_dir(self.home())
-            .status()
-            .unwrap();
-        assert!(status.success(), "{command} failed");
-    }
-
-    /// Lets the agent pass gate `name`.
-    pub fn release(&self, name: &str) {
-        std::fs::write(self.home().join(format!("gates/{name}.release")), b"").unwrap();
-    }
-
-    /// Waits until an agent reaches gate `name`.
-    pub async fn wait_gate(&self, name: &str) {
-        let path = self.home().join(format!("gates/{name}.reached"));
-        wait_until(&format!("gate {name}"), || path.exists()).await;
-    }
-
-    /// The `current` daemon link target (e.g. `versions/0.1.0`).
-    pub fn current_daemon(&self) -> Option<String> {
-        std::fs::read_link(self.home().join(".local/share/controlroom/current"))
-            .ok()
-            .map(|p| p.to_string_lossy().into_owned())
-    }
-
-    /// Pids of processes whose command line mentions this host's home and `needle`.
-    pub fn processes(&self, needle: &str) -> Vec<i32> {
-        let home = self.home().to_string_lossy().into_owned();
-        let me = std::process::id() as i32;
-        let mut pids = Vec::new();
-        for entry in std::fs::read_dir("/proc").unwrap().flatten() {
-            let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
-                continue;
-            };
-            let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
-                continue;
-            };
-            let cmdline = String::from_utf8_lossy(&cmdline).replace('\0', " ");
-            if pid != me && cmdline.contains(&home) && cmdline.contains(needle) {
-                pids.push(pid);
-            }
-        }
-        pids
-    }
-}
-
-impl Drop for RemoteHost {
-    fn drop(&mut self) {
-        // A supervisor killed mid-launch may already have forked: scan until two scans in a
-        // row find nothing.
-        let mut quiet = 0;
-        let deadline = std::time::Instant::now() + TIMEOUT;
-        while quiet < 2 && std::time::Instant::now() < deadline {
-            let pids = self.processes("");
-            quiet = if pids.is_empty() { quiet + 1 } else { 0 };
-            for pid in pids {
-                let _ = Command::new("kill")
-                    .arg("-KILL")
-                    .arg(pid.to_string())
-                    .status();
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        if std::thread::panicking() {
-            let log = self.home().join(".local/state/controlroom/daemon.log");
-            let text = std::fs::read_to_string(log).unwrap_or_default();
-            eprintln!("--- daemon.log (last lines) ---");
-            for line in text.lines().rev().take(40).collect::<Vec<_>>().iter().rev() {
-                eprintln!("{line}");
-            }
-        }
-    }
-}
-
 /// The state feed as a client sees it, by id.
 #[derive(Debug, Default)]
 pub struct Mirror {
-    /// Profiles.
-    pub profiles: HashMap<String, Value>,
-    /// Machines.
-    pub machines: HashMap<String, Value>,
-    /// Sessions (`MachineSession`).
+    /// Sessions.
     pub sessions: HashMap<String, Value>,
     /// Tasks.
     pub tasks: HashMap<String, Value>,
-    /// Projects.
-    pub projects: HashMap<String, Value>,
     /// Devices.
     pub devices: HashMap<String, Value>,
     /// Schedules.
     pub schedules: HashMap<String, Value>,
-    /// Grants.
-    pub grants: HashMap<String, Value>,
-    /// Overlaps.
-    pub overlaps: Value,
-    /// How often each machine became `connected`.
-    pub connected_count: HashMap<String, u32>,
+    /// Contact grants.
+    pub contact_grants: HashMap<String, Value>,
 }
 
 impl Mirror {
-    /// A machine, or `null`.
-    pub fn machine(&self, id: &str) -> Value {
-        self.machines.get(id).cloned().unwrap_or(Value::Null)
-    }
-
     /// A session, or `null`.
     pub fn session(&self, id: &str) -> Value {
         self.sessions.get(id).cloned().unwrap_or(Value::Null)
@@ -420,47 +146,16 @@ impl Mirror {
                 })
                 .collect()
         };
-        self.profiles = index(&snapshot["profiles"]);
-        self.machines = index(&snapshot["machines"]);
         self.sessions = index(&snapshot["sessions"]);
         self.tasks = index(&snapshot["tasks"]);
-        self.projects = index(&snapshot["projects"]);
         self.devices = index(&snapshot["devices"]);
         self.schedules = index(&snapshot["schedules"]);
-        self.grants = index(&snapshot["grants"]);
-        self.overlaps = snapshot["overlaps"].clone();
+        self.contact_grants = index(&snapshot["contact_grants"]);
     }
 
     fn apply(&mut self, change: &Value) {
         let id = |v: &Value| v.as_str().unwrap_or_default().to_owned();
         match change["kind"].as_str().unwrap_or_default() {
-            "profile_upserted" => {
-                self.profiles
-                    .insert(id(&change["profile"]["id"]), change["profile"].clone());
-            }
-            "profile_removed" => {
-                self.profiles.remove(&id(&change["profile_id"]));
-            }
-            "machine_upserted" => {
-                let m = &change["machine"];
-                let key = id(&m["id"]);
-                let was = self
-                    .machines
-                    .get(&key)
-                    .map(|o| o["connectivity"]["state"].clone());
-                if m["connectivity"]["state"] == "connected"
-                    && was.as_ref().is_none_or(|w| *w != "connected")
-                {
-                    *self.connected_count.entry(key.clone()).or_default() += 1;
-                }
-                self.machines.insert(key, m.clone());
-            }
-            "machine_removed" => {
-                let key = id(&change["machine_id"]);
-                self.machines.remove(&key);
-                self.sessions
-                    .retain(|_, s| s["machine_id"] != change["machine_id"]);
-            }
             "session_upserted" => {
                 let s = &change["session"];
                 self.sessions.insert(id(&s["id"]), s.clone());
@@ -474,13 +169,6 @@ impl Mirror {
             }
             "task_removed" => {
                 self.tasks.remove(&id(&change["task_id"]));
-            }
-            "project_upserted" => {
-                self.projects
-                    .insert(id(&change["project"]["id"]), change["project"].clone());
-            }
-            "project_removed" => {
-                self.projects.remove(&id(&change["project_id"]));
             }
             "device_upserted" => {
                 self.devices
@@ -496,13 +184,14 @@ impl Mirror {
             "schedule_removed" => {
                 self.schedules.remove(&id(&change["schedule_id"]));
             }
-            "grant_upserted" => {
-                self.grants
-                    .insert(id(&change["grant"]["id"]), change["grant"].clone());
+            "contact_grant_upserted" => {
+                self.contact_grants.insert(
+                    id(&change["contact_grant"]["id"]),
+                    change["contact_grant"].clone(),
+                );
             }
-            "overlaps_changed" => self.overlaps = change["overlaps"].clone(),
-            "grant_removed" => {
-                self.grants.remove(&id(&change["grant_id"]));
+            "contact_grant_removed" => {
+                self.contact_grants.remove(&id(&change["contact_grant_id"]));
             }
             _ => {}
         }
@@ -650,31 +339,14 @@ impl UiDriver {
         result
     }
 
-    /// Creates a profile (not private, any model account); returns its id.
-    pub async fn create_profile(&mut self, name: &str) -> String {
-        let profile = self
-            .ok("profiles.create", json!({"name": name, "color": "#7c3aed"}))
-            .await;
-        profile["id"].as_str().unwrap().to_owned()
-    }
-
-    /// The first profile, created (as "Garden club") on a fresh install, as setup does.
-    pub async fn ensure_profile(&mut self) -> String {
-        let list = self.ok("profiles.list", json!({})).await;
-        match list["profiles"][0]["id"].as_str() {
-            Some(id) => id.to_owned(),
-            None => self.create_profile("Garden club").await,
-        }
-    }
-
     /// Waits until `pred` holds for the mirrored state, failing after [`TIMEOUT`].
     pub async fn wait(&mut self, what: &str, pred: impl Fn(&Mirror) -> bool) {
         let deadline = Instant::now() + TIMEOUT;
         while !pred(&self.mirror) {
             assert!(
                 Instant::now() < deadline,
-                "timed out waiting for {what}; machines: {:#?}",
-                self.mirror.machines
+                "timed out waiting for {what}; sessions: {:#?}",
+                self.mirror.sessions
             );
             if !self.pump(deadline).await {
                 assert!(pred(&self.mirror), "closed while waiting for {what}");

@@ -14,16 +14,10 @@
 //! the user to delete it.
 
 mod auth_sessions;
+mod contact_grants;
 mod devices;
-mod grants;
-mod keys;
-mod machines;
-mod moves;
 mod prefs;
-mod profiles;
-mod projects;
 mod push;
-mod sandbox;
 mod schedules;
 mod schema;
 mod tasks;
@@ -41,16 +35,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use auth_sessions::{AuthSessionLookup, AuthSessionRow, AuthSessions, NewAuthSession};
+pub use contact_grants::ContactGrants;
 pub use devices::Devices;
-pub use grants::Grants;
-pub use keys::{KeyKind, KeyRow, Keys, NewKey};
-pub use machines::{MachineRow, Machines, NewMachineRow, SeenUpdate};
-pub use moves::{MoveWrite, Moves};
 pub use prefs::Prefs;
-pub use profiles::{NewProfile, ProfileChanges, ProfileContents, Profiles};
-pub use projects::Projects;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
-pub use sandbox::SandboxDefaultsStore;
 pub use schedules::{NewSchedule, Schedules, Timing};
 pub use tasks::{NewTask, Tasks};
 
@@ -82,7 +70,7 @@ pub enum StoreError {
         /// What.
         value: String,
     },
-    /// A write would break a uniqueness rule (e.g. two machines with one name).
+    /// A write would break a uniqueness rule.
     #[error("{0}")]
     Conflict(String),
 }
@@ -194,8 +182,8 @@ impl Store {
         Ok(rows.into_iter().map(OwnerId).collect())
     }
 
-    /// This installation's controller id, generated on first use. Daemons serve one controller
-    /// at a time and recognize a reconnecting controller by it.
+    /// This installation's controller id, generated on first use. The agent daemon serves one
+    /// controller at a time and recognizes a reconnecting controller by it.
     pub fn controller_id(&self) -> StoreResult<ControllerId> {
         let conn = self.lock();
         let existing: Option<String> = conn
@@ -225,39 +213,14 @@ pub struct OwnerRepo<'s> {
 }
 
 impl OwnerRepo<'_> {
-    /// SSH keys.
-    pub fn keys(&self) -> Keys<'_> {
-        Keys::new(self.store, &self.owner)
-    }
-
-    /// Profiles.
-    pub fn profiles(&self) -> Profiles<'_> {
-        Profiles::new(self.store, &self.owner)
-    }
-
-    /// Machine records.
-    pub fn machines(&self) -> Machines<'_> {
-        Machines::new(self.store, &self.owner)
-    }
-
-    /// Moving machines, projects and their tasks between profiles.
-    pub fn moves(&self) -> Moves<'_> {
-        Moves::new(self.store, &self.owner)
-    }
-
-    /// Projects.
-    pub fn projects(&self) -> Projects<'_> {
-        Projects::new(self.store, &self.owner)
-    }
-
-    /// Tasks, their checklists, project assignments and session links.
+    /// Tasks, their checklists and session links.
     pub fn tasks(&self) -> Tasks<'_> {
         Tasks::new(self.store, &self.owner)
     }
 
     /// Contact grants.
-    pub fn grants(&self) -> Grants<'_> {
-        Grants::new(self.store, &self.owner)
+    pub fn contact_grants(&self) -> ContactGrants<'_> {
+        ContactGrants::new(self.store, &self.owner)
     }
 
     /// Devices.
@@ -278,11 +241,6 @@ impl OwnerRepo<'_> {
     /// Schedules.
     pub fn schedules(&self) -> Schedules<'_> {
         Schedules::new(self.store, &self.owner)
-    }
-
-    /// Sandbox defaults per scope.
-    pub fn sandbox_defaults(&self) -> SandboxDefaultsStore<'_> {
-        SandboxDefaultsStore::new(self.store, &self.owner)
     }
 
     /// UI and notification preferences.
@@ -306,20 +264,6 @@ pub(crate) fn json_col<T: DeserializeOwned>(
     })
 }
 
-/// Decodes a nullable JSON column inside a row mapper.
-pub(crate) fn json_col_opt<T: DeserializeOwned>(
-    row: &rusqlite::Row<'_>,
-    idx: usize,
-) -> rusqlite::Result<Option<T>> {
-    let text: Option<String> = row.get(idx)?;
-    text.map(|text| {
-        serde_json::from_str(&text).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
-        })
-    })
-    .transpose()
-}
-
 /// Decodes a parsed (e.g. ULID) column inside a row mapper.
 pub(crate) fn parsed_col<T>(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<T>
 where
@@ -330,21 +274,6 @@ where
     text.parse().map_err(|e: T::Err| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
     })
-}
-
-/// Decodes a nullable parsed column inside a row mapper.
-pub(crate) fn parsed_col_opt<T>(row: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<Option<T>>
-where
-    T: FromStr,
-    T::Err: std::error::Error + Send + Sync + 'static,
-{
-    let text: Option<String> = row.get(idx)?;
-    text.map(|text| {
-        text.parse().map_err(|e: T::Err| {
-            rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
-        })
-    })
-    .transpose()
 }
 
 /// Parses a stored value outside a row mapper.
@@ -375,16 +304,4 @@ pub(crate) fn enum_col<T: DeserializeOwned>(
     serde_json::from_value(serde_json::Value::String(text)).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
     })
-}
-
-/// Maps a UNIQUE constraint failure to [`StoreError::Conflict`].
-pub(crate) fn conflict(e: rusqlite::Error, message: impl FnOnce() -> String) -> StoreError {
-    match &e {
-        rusqlite::Error::SqliteFailure(err, _)
-            if err.code == rusqlite::ErrorCode::ConstraintViolation =>
-        {
-            StoreError::Conflict(message())
-        }
-        _ => StoreError::Sqlite(e),
-    }
 }

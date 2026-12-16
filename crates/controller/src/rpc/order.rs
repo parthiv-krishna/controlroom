@@ -5,21 +5,17 @@
 //! concurrently. Keys:
 //!
 //! - a session-scoped command (`id`): that session;
-//! - any other machine-scoped command: that machine;
-//! - the handshake, heartbeat, the slow SSH flows (`machines.add`, `machines.add_confirm`,
-//!   `keys.rotate`), a sign-in's long poll (`models.login_wait`) and a provider test
-//!   (`models.test`), and calls that name neither a machine nor a session (`schedules.run_now`,
-//!   `session.create` and the server's `doctor.report`): none;
+//! - the handshake, heartbeat, a sign-in's long poll (`models.login_wait`), a provider test
+//!   (`models.test`), `schedules.run_now`, `session.create` and `doctor.report`: none;
 //! - everything else (controller data, subscriptions, focus): one shared key.
 //!
 //! So two edits of the same session's queue, or a task create followed by a task move, are
-//! applied in the order they were sent, while a slow command on one machine never holds up
-//! another machine.
+//! applied in the order they were sent, while a slow command never holds up another session.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use controlroom_protocol::ids::{MachineId, SessionId};
+use controlroom_protocol::ids::SessionId;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -27,7 +23,6 @@ use tokio::sync::oneshot;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum OrderKey {
     Session(SessionId),
-    Machine(MachineId),
     Local,
 }
 
@@ -37,24 +32,19 @@ pub(crate) fn order_key(method: &str, params: &Value) -> Option<OrderKey> {
         method,
         "hello"
             | "ping"
-            | "machines.add"
-            | "machines.add_confirm"
-            | "keys.rotate"
             | "schedules.run_now"
             | "models.login_wait"
             | "models.test"
+            | "session.create"
+            | "doctor.report"
     ) {
         return None;
     }
-    let text = |field: &str| params.get(field)?.as_str();
-    let machine: Option<MachineId> = text("machine_id").and_then(|s| s.parse().ok());
-    let session: Option<SessionId> = text("id").and_then(|s| s.parse().ok());
-    match (machine, session) {
-        (_, Some(s)) => Some(OrderKey::Session(s)),
-        (Some(m), None) => Some(OrderKey::Machine(m)),
-        (None, None) if matches!(method, "session.create" | "doctor.report") => None,
-        (None, None) => Some(OrderKey::Local),
-    }
+    let session: Option<SessionId> = params
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse().ok());
+    Some(session.map_or(OrderKey::Local, OrderKey::Session))
 }
 
 /// Hands out turns per key in arrival order.
@@ -108,22 +98,14 @@ mod tests {
 
     #[test]
     fn keys_follow_the_params() {
-        let m = MachineId::generate();
         let s = SessionId::generate();
         assert_eq!(
             order_key("queue.edit", &json!({"id": s})),
             Some(OrderKey::Session(s))
         );
-        assert_eq!(
-            order_key("session.create", &json!({"workspaces": []})),
-            None
-        );
-        assert_eq!(
-            order_key("fs.list", &json!({"machine_id": m, "path": "~"})),
-            Some(OrderKey::Machine(m))
-        );
+        assert_eq!(order_key("session.create", &json!({})), None);
         assert_eq!(order_key("tasks.move", &json!({})), Some(OrderKey::Local));
-        assert_eq!(order_key("machines.add_confirm", &json!({})), None);
+        assert_eq!(order_key("models.login_wait", &json!({})), None);
     }
 
     #[tokio::test]

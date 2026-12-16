@@ -5,7 +5,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use controlroom_client_core::MasterKey;
 use controlroom_protocol::Rev;
 use controlroom_protocol::agentd::{
     SessionsChange, SessionsEvent, SessionsEventsParams, SessionsSubscribeResult,
@@ -165,8 +164,6 @@ impl Setup {
 fn start_hub(store: &Store, push: &Arc<Recorder>) -> Arc<Hub> {
     let services = Arc::new(Services {
         store: store.clone(),
-        master_key: MasterKey::from_bytes([7; 32]),
-        binaries: Err("none".into()),
         server_version: "0.0.0-test".into(),
         controller_id: store.controller_id().unwrap(),
         auth: AuthPolicy {
@@ -178,7 +175,6 @@ fn start_hub(store: &Store, push: &Arc<Recorder>) -> Arc<Hub> {
             vapid_public_key: "BTest".into(),
             sender: push.clone(),
         }),
-        key_comment: "controlroom@controlroom.example.com".into(),
         agentd_socket: None,
         tuning: Tuning::default(),
     });
@@ -387,93 +383,43 @@ fn prefs_unchanged() -> NotificationsSetPreferencesParams {
     }
 }
 
-/// C11: a private profile's push carries its profile's name and the attention kind, never the
-/// session's name or machine; other profiles' pushes show the session.
+/// A push carries the session's name and the attention kind, never the notice's text.
 #[tokio::test(start_paused = true)]
-async fn a_private_profiles_push_carries_no_session_name_or_machine() {
-    use controlroom_protocol::agentd::ModelPolicy;
-
-    use crate::store::NewProfile;
-
+async fn a_push_carries_the_session_name_and_no_text() {
     let mut s = Setup::new();
     s.set_prefs(NotificationsSetPreferencesParams {
         delay_s: Some(0),
         ..prefs_unchanged()
     });
-    let new = |name: &str, private| NewProfile {
-        name: name.into(),
-        color: "#000".into(),
-        private,
-        models: if private {
-            ModelPolicy::Only { accounts: vec![] }
-        } else {
-            ModelPolicy::Any
-        },
-    };
-    let repo = s.hub.repo();
-    let books = repo.profiles().insert(new("Book club", true)).unwrap();
-    let garden = repo.profiles().insert(new("Garden club", false)).unwrap();
-    let session = |id: &str, name: &str, profile| {
-        let mut idle = summary();
-        idle.id = id.parse().unwrap();
-        idle.name = Some(name.into());
-        idle.profile_id = Some(profile);
-        let mut waiting = idle.clone();
-        waiting.requests = vec![request("r1", true)];
-        (idle, waiting)
-    };
-    let (idle, waiting) = session("01HZY3K6W8Q9X2V4N7B5C1D3E7", "Plot twist", books.id);
-    s.upsert(&idle);
-    s.upsert(&waiting);
-    let (idle, waiting) = session("01HZY3K6W8Q9X2V4N7B5C1D3E8", "Tomatoes", garden.id);
+    let mut idle = summary();
+    idle.id = "01HZY3K6W8Q9X2V4N7B5C1D3E7".parse().unwrap();
+    idle.name = Some("Tomatoes".into());
+    let mut waiting = idle.clone();
+    waiting.requests = vec![request("r1", true)];
     s.upsert(&idle);
     s.upsert(&waiting);
     settle().await;
-
     let payloads = s.push.payloads();
-    assert_eq!(payloads.len(), 4, "two sessions, two devices");
-    let private: Vec<_> = payloads
-        .iter()
-        .filter(|p| p["profile_id"] == serde_json::json!(books.id))
-        .collect();
-    assert_eq!(private.len(), 2);
-    for payload in private {
+    assert_eq!(payloads.len(), 2, "two devices");
+    for payload in &payloads {
         assert_eq!(
             *payload,
             serde_json::json!({
-                "session_id": "01HZY3K6W8Q9X2V4N7B5C1D3E7", "profile_id": books.id,
+                "session_id": "01HZY3K6W8Q9X2V4N7B5C1D3E7", "name": "Tomatoes",
                 "state": "approval", "url": "#/s/01HZY3K6W8Q9X2V4N7B5C1D3E7",
-                "kind": "private", "profile": "Book club",
             })
         );
-        assert!(!payload.to_string().contains("Plot twist"));
     }
-    let public = payloads
-        .iter()
-        .find(|p| p["profile_id"] == serde_json::json!(garden.id))
-        .unwrap();
-    assert_eq!(public["kind"], "session");
-    assert_eq!(public["name"], "Tomatoes");
 
-    // An agent notice in the private profile: metadata only, no session name or notice text.
-    let mut noticed = summary();
-    noticed.id = "01HZY3K6W8Q9X2V4N7B5C1D3E7".parse().unwrap();
-    noticed.name = Some("Plot twist".into());
-    noticed.profile_id = Some(books.id);
+    let mut noticed = idle;
     noticed.notices = vec![notice("n1", NoticeLevel::Error)];
     s.upsert(&noticed);
     settle().await;
     let payloads = s.push.payloads();
-    assert_eq!(payloads.len(), 6);
-    for payload in &payloads[4..] {
-        assert_eq!(
-            *payload,
-            serde_json::json!({
-                "session_id": "01HZY3K6W8Q9X2V4N7B5C1D3E7", "profile_id": books.id,
-                "state": "notice", "url": "#/s/01HZY3K6W8Q9X2V4N7B5C1D3E7",
-                "kind": "private", "profile": "Book club",
-            })
-        );
+    assert_eq!(payloads.len(), 4);
+    for payload in &payloads[2..] {
+        assert_eq!(payload["state"], "notice");
+        assert!(!payload.to_string().contains("backup"), "{payload}");
     }
 }
 

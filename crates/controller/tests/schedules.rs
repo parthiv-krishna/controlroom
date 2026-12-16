@@ -12,8 +12,8 @@ use controlroom_controller::store::{OwnerId, Store, Timing};
 use controlroom_controller::test_support::{FakeAgentd, UiDriver, session_summary};
 use controlroom_controller::{Clock, Controller, ManualClock};
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{MachineId, SessionId};
-use controlroom_protocol::session::{SessionState, WorkspaceSpec};
+use controlroom_protocol::ids::SessionId;
+use controlroom_protocol::session::SessionState;
 use controlroom_protocol::ui::SchedulesUpdateParams;
 use serde_json::{Value, json};
 use support::{config, ui};
@@ -24,7 +24,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 const MIN: i64 = 60_000;
 
 fn start(store: &Path, clock: &Clock, agentd: &FakeAgentd) -> Controller {
-    let mut config = config(store, None, None);
+    let mut config = config(store, None);
     config.tuning.clock = clock.clone();
     config.agentd_socket = Some(agentd.socket().to_owned());
     Controller::start(config).unwrap()
@@ -34,16 +34,10 @@ fn manual() -> (Clock, ManualClock) {
     Clock::manual(UnixMillis(T0))
 }
 
-/// A global session on the agent daemon, in `state`.
+/// A session on the agent daemon, in `state`.
 fn session(agentd: &FakeAgentd, state: SessionState) -> SessionId {
     let id = SessionId::generate();
-    let mut s = session_summary(
-        id,
-        &[WorkspaceSpec {
-            machine_id: MachineId::generate(),
-            path: "~/src".into(),
-        }],
-    );
+    let mut s = session_summary(id);
     s.state = state;
     agentd.upsert_session(s);
     id

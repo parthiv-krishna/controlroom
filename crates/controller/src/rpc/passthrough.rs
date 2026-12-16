@@ -7,31 +7,18 @@
 //!
 //! Settings › Models changes (`models.*`) are logged here with the device that made them,
 //! never with their params: those can hold an API key, which passes through once and is
-//! never stored or logged by the controller. So is every terminal of the user's own that is
-//! opened or closed (`session.terminal_*`; the device also fills `by`, for the agent daemon's
-//! and the host's logs).
-//!
-//! So is every sandbox level change of a session (`session.set_sandbox_level`, with the level)
-//! and every restart of a session's agent (`session.restart`).
-//!
-//! An answered `request.respond` may also change the sandbox defaults: "Always allow" and
-//! "Never" on a file request (see [`sandbox_decisions`]).
-//!
-//! Two methods are checked against the session's profile first ([`membership`]): a new
-//! workspace's machine must be in it (C2), and neither a new workspace nor a level change may
-//! run a shared machine at level off (C8).
+//! never stored or logged by the controller. So is every restart of a session's agent
+//! (`session.restart`).
 
 use std::sync::Arc;
 
-use controlroom_client_core::daemon::{CallError, CallOptions, CallTimeout};
-use controlroom_protocol::agentd::{SessionSetSandboxLevelParams, WorkspaceAddParams};
-use controlroom_protocol::ids::SessionId;
 use controlroom_protocol::session::PromptOrigin;
 use controlroom_protocol::{ErrorData, RpcError};
 use serde_json::{Map, Value};
 
-use super::{Conn, Reply, membership, sandbox, sandbox_decisions};
-use crate::errors::{internal, invalid_params, store_error};
+use super::{Conn, Reply};
+use crate::agentd::client::{CallError, CallOptions, CallTimeout};
+use crate::errors::{internal, invalid_params};
 use crate::hub::agentd_unavailable;
 
 /// What the controller fills in before forwarding.
@@ -41,8 +28,6 @@ pub(crate) enum Fill {
     None,
     /// `origin`: the user on this connection's device (replacing any value sent).
     PromptOrigin,
-    /// `sandbox`: the session's refreshed defaults (its machines and its tasks' projects).
-    Sandbox,
     /// `by`: the deciding (or editing) device is this connection's, always (a client's value
     /// is dropped).
     Responder,
@@ -52,10 +37,6 @@ pub(crate) enum Fill {
 struct Entry {
     method: &'static str,
     fill: Fill,
-    /// Needs the agent daemon to know the machines and profiles as the UI shows them (it refuses
-    /// a machine it doesn't see connected, and checks models against the reported policy):
-    /// waits for the queued machine and profile reports first.
-    reports: bool,
     /// May take long on the agent daemon (a provider test, pi's sign-in): the slow timeout.
     slow: bool,
     /// What to log with the device that made the call.
@@ -66,7 +47,6 @@ const fn plain(method: &'static str) -> Entry {
     Entry {
         method,
         fill: Fill::None,
-        reports: false,
         slow: false,
         audit: Audit::None,
     }
@@ -96,40 +76,19 @@ enum Audit {
     None,
     /// A Settings › Models change, with its `provider` param (nothing else: a key).
     Models,
-    /// One of the user's terminals opened (with its sandbox mode) or closed, once it succeeded.
-    Terminal,
-    /// A session's sandbox level changed, once it succeeded.
-    SandboxLevel,
     /// A session's agent restarted, once it succeeded.
     Restart,
-}
-
-/// One of the user's terminals: the device fills `by`, and it is logged.
-const fn terminal(method: &'static str) -> Entry {
-    Entry {
-        fill: Fill::Responder,
-        audit: Audit::Terminal,
-        ..plain(method)
-    }
 }
 
 /// Every passed-through method.
 const TABLE: &[Entry] = &[
     fill("session.prompt", Fill::PromptOrigin),
-    Entry {
-        reports: true,
-        ..plain("session.workspace_add")
-    },
-    plain("session.workspace_remove"),
     plain("session.cancel"),
     plain("session.close"),
     plain("session.reopen"),
-    fill("session.resume", Fill::Sandbox),
-    fill("session.start_fresh", Fill::Sandbox),
-    // A fresh launch: it gets the profile's policy as the UI shows it.
+    plain("session.resume"),
+    plain("session.start_fresh"),
     Entry {
-        fill: Fill::Sandbox,
-        reports: true,
         audit: Audit::Restart,
         ..plain("session.restart")
     },
@@ -137,18 +96,7 @@ const TABLE: &[Entry] = &[
     plain("session.update"),
     plain("session.mark_read"),
     plain("session.mark_unread"),
-    // The model is checked against the profile's current policy (A3).
-    Entry {
-        reports: true,
-        ..plain("session.set_option")
-    },
-    Entry {
-        fill: Fill::Sandbox,
-        audit: Audit::SandboxLevel,
-        ..plain("session.set_sandbox_level")
-    },
-    terminal("session.terminal_open"),
-    terminal("session.terminal_close"),
+    plain("session.set_option"),
     plain("queue.send_now"),
     plain("queue.edit"),
     plain("queue.remove"),
@@ -160,12 +108,6 @@ const TABLE: &[Entry] = &[
     fill("todo.update", Fill::Responder),
     fill("todo.remove", Fill::Responder),
     fill("todo.reorder", Fill::Responder),
-    plain("job.list"),
-    plain("job.logs"),
-    plain("job.kill"),
-    plain("job.follow"),
-    plain("job.unfollow"),
-    plain("sandbox.revoke"),
     plain("agents.list"),
     plain("settings.get"),
     plain("settings.set"),
@@ -223,18 +165,10 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
     let entry = entry(method)?;
     let mut params = object(params)?;
     fill_params(conn, entry.fill, &mut params)?;
-    check_profile(conn, method, &params)?;
-    if entry.reports {
-        conn.hub.outbound.barrier().await;
-    }
     if entry.audit == Audit::Models {
         audit(conn, method, &params);
     }
-    let logged = matches!(
-        entry.audit,
-        Audit::Terminal | Audit::SandboxLevel | Audit::Restart
-    )
-    .then(|| params.clone());
+    let session = params.get("id").and_then(Value::as_str).map(str::to_owned);
     let options = CallOptions {
         timeout: if entry.slow {
             CallTimeout::After(conn.hub.services.tuning.slow_call_timeout)
@@ -249,49 +183,11 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
         .call_raw_with(method, Value::Object(params), options)
         .await
         .map_err(agentd_error)?;
-    if let Some(params) = logged {
-        match entry.audit {
-            Audit::SandboxLevel => log_sandbox_level(conn, &params),
-            Audit::Restart => log_restart(conn, &params),
-            _ => log_terminal(conn, method, &params, &value),
-        }
-    }
-    if method == "request.respond" {
-        sandbox_decisions::remember(conn, &value)?;
+    if entry.audit == Audit::Restart {
+        let session = session.as_deref().unwrap_or("-");
+        tracing::info!(%session, device = %device(conn), "session agent restarted");
     }
     Ok(Reply { value, after: None })
-}
-
-/// Logs a session's new sandbox level (`defaults` when the explicit level was dropped) with
-/// its device.
-fn log_sandbox_level(conn: &Conn, params: &Map<String, Value>) {
-    let session = params.get("id").and_then(Value::as_str).unwrap_or("-");
-    let level = params
-        .get("level")
-        .and_then(Value::as_str)
-        .unwrap_or("defaults");
-    tracing::info!(%session, %level, device = %device(conn), "session sandbox level changed");
-}
-
-/// Logs a session's agent restarted with its device.
-fn log_restart(conn: &Conn, params: &Map<String, Value>) {
-    let session = params.get("id").and_then(Value::as_str).unwrap_or("-");
-    tracing::info!(%session, device = %device(conn), "session agent restarted");
-}
-
-/// Logs one of the user's terminals opened or closed, with its device and sandbox mode.
-fn log_terminal(conn: &Conn, method: &str, params: &Map<String, Value>, result: &Value) {
-    let device = device(conn);
-    let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("-").to_owned();
-    let session = text(params.get("id"));
-    if method == "session.terminal_open" {
-        let shell = text(result.get("name"));
-        let sandbox = text(result.get("sandbox"));
-        tracing::info!(%session, %shell, %sandbox, %device, "user terminal opened");
-    } else {
-        let shell = text(params.get("name"));
-        tracing::info!(%session, %shell, %device, "user terminal closed");
-    }
 }
 
 /// The connection's device, for the log.
@@ -310,43 +206,6 @@ fn audit(conn: &Conn, method: &str, params: &Map<String, Value>) {
         .and_then(Value::as_str)
         .unwrap_or("-");
     tracing::info!(%method, %provider, %device, "Settings › Models change");
-}
-
-/// The membership rules of a session command (C2, C8), for a session the controller can place
-/// in a profile; the agent daemon checks the rest.
-fn check_profile(conn: &Conn, method: &str, params: &Map<String, Value>) -> Result<(), RpcError> {
-    let decode = |what| invalid_params(format!("invalid {what} params"));
-    let hub = &conn.hub;
-    match method {
-        "session.workspace_add" => {
-            let p: WorkspaceAddParams = serde_json::from_value(Value::Object(params.clone()))
-                .map_err(|_| decode(method))?;
-            let (Some(session), Some(profile)) =
-                (hub.session(p.id), membership::session_profile(hub, p.id))
-            else {
-                return Ok(());
-            };
-            let machine = [p.workspace.machine_id];
-            membership::check_machines_in(hub, &hub.profile(profile)?, &machine)?;
-            membership::check_level(hub, profile, &machine, session.sandbox.level)
-        }
-        "session.set_sandbox_level" => {
-            let p: SessionSetSandboxLevelParams =
-                serde_json::from_value(Value::Object(params.clone()))
-                    .map_err(|_| decode(method))?;
-            let (Some(session), Some(profile)) =
-                (hub.session(p.id), membership::session_profile(hub, p.id))
-            else {
-                return Ok(());
-            };
-            let Some(level) = p.level.or(p.sandbox.map(|s| s.level)) else {
-                return Ok(());
-            };
-            let machines: Vec<_> = session.workspaces.iter().map(|w| w.machine_id).collect();
-            membership::check_level(hub, profile, &machines, level)
-        }
-        _ => Ok(()),
-    }
 }
 
 /// Fills `params` per `fill`.
@@ -370,25 +229,6 @@ fn fill_params(conn: &Conn, fill: Fill, params: &mut Map<String, Value>) -> Resu
                 params.remove("by");
             }
         },
-        Fill::Sandbox => {
-            let session: SessionId = params
-                .get("id")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .ok_or_else(|| invalid_params("id is required"))?;
-            // Without a cached summary (never seen), the agent daemon keeps the current defaults.
-            if let Some(session) = conn.hub.session(session) {
-                let machines: Vec<_> = session.workspaces.iter().map(|w| w.machine_id).collect();
-                let linked = conn
-                    .hub
-                    .repo()
-                    .tasks()
-                    .linked_to(session.id)
-                    .map_err(store_error)?;
-                let profile = membership::session_profile(&conn.hub, session.id);
-                let spec = sandbox::defaults(&conn.hub, profile, &machines, &linked)?;
-                params.insert("sandbox".into(), encode(&spec)?);
-            }
-        }
     }
     Ok(())
 }

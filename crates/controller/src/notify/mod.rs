@@ -14,10 +14,8 @@
 //! - **Restarts:** waiting pushes are rebuilt from current attention (`pending`).
 //! - **What pushes:** approvals and problems, the agent's warning and error notices (or errors
 //!   only), and, if opted in, questions and finished runs (`prefs`).
-//! - **Payloads** ([`PushPayload`]) carry metadata only: the session id and profile, the
-//!   session's and its primary machine's names, the attention kind, and a deep link. Never code,
-//!   prompts, tool output or notice text. A private profile's payload has no session or machine
-//!   name, only the profile's (C11).
+//! - **Payloads** ([`PushPayload`]) carry metadata only: the session id and name, the
+//!   attention kind, and a deep link. Never code, prompts, tool output or notice text.
 //! - Subscriptions the push service reports gone (404/410) are deleted.
 //! - **SSRF guard:** endpoints must be public `https` host names, are checked again at send
 //!   time, must resolve to public addresses, and redirects aren't followed (`endpoint`).
@@ -36,10 +34,10 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{DeviceId, ProfileId, SessionId};
+use controlroom_protocol::ids::{DeviceId, SessionId};
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::timeline::NoticeLevel;
-use controlroom_protocol::ui::{NoticePush, NotificationPreferences, PushContent, PushPayload};
+use controlroom_protocol::ui::{NoticePush, NotificationPreferences, PushPayload};
 use futures::future::BoxFuture;
 use tokio::sync::broadcast;
 use tokio::time::Instant;
@@ -123,41 +121,20 @@ fn truncate(s: &str) -> String {
 /// The session a notification is about, as its payload shows it.
 struct Subject {
     session_id: SessionId,
-    profile_id: Option<ProfileId>,
-    content: PushContent,
+    name: String,
 }
 
 impl Subject {
-    /// A private profile's session shows only the profile's name (C11). Others show the
-    /// session's name (the user's, else the agent's title, else the primary workspace's path)
-    /// and its primary machine.
-    fn of(hub: &Hub, session: &SessionSummary) -> Self {
-        let (profile_id, private) = hub.push_profile(session);
-        let content = match private {
-            Some(profile) => PushContent::Private {
-                profile: truncate(&profile),
-            },
-            None => {
-                let primary = session.workspaces.iter().find(|w| w.primary);
-                let name = session
-                    .name
-                    .clone()
-                    .or_else(|| session.title.clone())
-                    .or_else(|| primary.map(|w| w.path.to_string()))
-                    .unwrap_or_default();
-                let machine = primary
-                    .and_then(|w| hub.machine_name(w.machine_id))
-                    .unwrap_or_default();
-                PushContent::Session {
-                    name: truncate(&name),
-                    machine: truncate(&machine),
-                }
-            }
-        };
+    /// The session's name: the user's, else the agent's title.
+    fn of(session: &SessionSummary) -> Self {
+        let name = session
+            .name
+            .clone()
+            .or_else(|| session.title.clone())
+            .unwrap_or_default();
         Self {
             session_id: session.id,
-            profile_id,
-            content,
+            name: truncate(&name),
         }
     }
 
@@ -165,10 +142,9 @@ impl Subject {
     fn payload(&self, kind: AttentionKind) -> PushPayload {
         PushPayload {
             session_id: self.session_id,
-            profile_id: self.profile_id,
+            name: self.name.clone(),
             state: kind.push_state(),
             url: format!("#/s/{}", self.session_id),
-            content: self.content.clone(),
         }
     }
 }
@@ -283,7 +259,7 @@ async fn deliver(
     let Some(session) = hub.session(session_id).filter(|s| event.still_pending(s)) else {
         return Ok(());
     };
-    let subject = Subject::of(hub, &session);
+    let subject = Subject::of(&session);
     let body = serde_json::to_vec(&subject.payload(event.kind))?;
     let urgent = event.kind == AttentionKind::Approval;
     let event_key = event.event_key();

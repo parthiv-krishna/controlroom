@@ -46,7 +46,7 @@ pub(super) fn hello(conn: &Conn, p: UiHelloParams) -> Result<UiHelloResult, RpcE
         push: services.push.as_ref().map(|p| PushInfo {
             vapid_public_key: p.vapid_public_key.clone(),
         }),
-        capabilities: vec![Capability::SCHEDULES, Capability::PROFILES],
+        capabilities: vec![Capability::SCHEDULES],
     })
 }
 

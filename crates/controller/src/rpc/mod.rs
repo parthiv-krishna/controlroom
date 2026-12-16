@@ -12,18 +12,10 @@
 //! the connection isn't read further while at the cap.
 
 mod board;
-mod defaults_paths;
 mod dispatch;
-mod keys;
-mod machines;
-mod membership;
 mod order;
 mod passthrough;
 mod people;
-mod profile_move;
-mod profiles;
-mod sandbox;
-mod sandbox_decisions;
 mod schedules;
 mod state;
 mod subscriptions;

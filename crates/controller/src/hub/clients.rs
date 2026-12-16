@@ -100,15 +100,8 @@ pub(crate) struct Credentials {
     pub auth_token_hash: Option<String>,
 }
 
-/// An attached terminal stream (see `crate::terminals`): revocation closes it like a UI
-/// client.
-pub(crate) struct TerminalEntry {
-    pub close: watch::Sender<Option<CloseReason>>,
-    pub credentials: Credentials,
-}
-
 /// Sets a connection's close reason; the first one wins.
-pub(crate) fn close_once(close: &watch::Sender<Option<CloseReason>>, reason: CloseReason) {
+fn close_once(close: &watch::Sender<Option<CloseReason>>, reason: CloseReason) {
     close.send_if_modified(|current| {
         if current.is_none() {
             *current = Some(reason);

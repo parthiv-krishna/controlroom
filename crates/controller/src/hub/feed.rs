@@ -77,11 +77,11 @@ impl StateFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use controlroom_protocol::ids::ProjectId;
+    use controlroom_protocol::ids::TaskId;
 
     fn removed() -> StateEvent {
-        StateEvent::ProjectRemoved {
-            project_id: ProjectId::generate(),
+        StateEvent::TaskRemoved {
+            task_id: TaskId::generate(),
         }
     }
 

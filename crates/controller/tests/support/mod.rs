@@ -6,17 +6,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use controlroom_client_core::ssh::ConnectOptions;
-use controlroom_controller::test_support::{RemoteHost, UiDriver};
+use controlroom_controller::test_support::UiDriver;
 use controlroom_controller::{
-    AuthPolicy, Backoff, Controller, ControllerConfig, Identity, MasterKey, PushConfig,
-    PushOutcome, PushSender, Tuning,
+    AuthPolicy, Backoff, Controller, ControllerConfig, Identity, PushConfig, PushOutcome,
+    PushSender, Tuning,
 };
 use controlroom_protocol::ui::AuthMode;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
-/// A controller's scratch directory and its bundled daemons.
+/// A controller and its scratch directory.
 pub struct Setup {
     pub controller: Controller,
     pub dir: tempfile::TempDir,
@@ -24,33 +23,17 @@ pub struct Setup {
 
 pub fn tuning() -> Tuning {
     Tuning {
-        ssh: ConnectOptions {
-            connect_timeout: Duration::from_secs(5),
-            keepalive_interval: Duration::from_secs(5),
-            keepalive_max: 3,
-        },
         backoff: Backoff {
             initial: Duration::from_millis(100),
             max: Duration::from_millis(500),
-        },
-        auto_upgrade_quiet: Duration::from_millis(200),
-        auto_upgrade_retry: Backoff {
-            initial: Duration::from_secs(3600),
-            max: Duration::from_secs(3600),
         },
         ..Tuning::default()
     }
 }
 
-pub fn config(
-    store_path: &Path,
-    bundled: Option<&Path>,
-    push: Option<PushConfig>,
-) -> ControllerConfig {
+pub fn config(store_path: &Path, push: Option<PushConfig>) -> ControllerConfig {
     ControllerConfig {
         store_path: store_path.to_owned(),
-        master_key: MasterKey::from_bytes([7; 32]),
-        bundled_daemons_dir: bundled.map(Path::to_owned),
         server_version: "0.0.0-test".into(),
         auth: AuthPolicy {
             mode: AuthMode::DevToken,
@@ -58,24 +41,23 @@ pub fn config(
             allowed_groups: vec![],
         },
         push,
-        key_comment: "controlroom@controlroom.example.com".into(),
         agentd_socket: None,
         tuning: tuning(),
     }
 }
 
 /// A controller on a fresh store.
-pub fn controller(bundled: Option<&Path>, push: Option<PushConfig>) -> Setup {
+pub fn controller(push: Option<PushConfig>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let controller =
-        Controller::start(config(&dir.path().join("controller.sqlite"), bundled, push)).unwrap();
+        Controller::start(config(&dir.path().join("controller.sqlite"), push)).unwrap();
     Setup { controller, dir }
 }
 
 /// A controller on a fresh store, linked to the agent daemon at `agentd`.
-pub fn controller_with_agentd(bundled: Option<&Path>, agentd: &Path) -> Setup {
+pub fn controller_with_agentd(agentd: &Path) -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = config(&dir.path().join("controller.sqlite"), bundled, None);
+    let mut config = config(&dir.path().join("controller.sqlite"), None);
     config.agentd_socket = Some(agentd.to_owned());
     let controller = Controller::start(config).unwrap();
     Setup { controller, dir }
@@ -89,40 +71,6 @@ pub async fn ui(controller: &Controller, device: &str) -> UiDriver {
         .await;
     ui.subscribe_state().await;
     ui
-}
-
-/// The controlroom key's public line.
-pub async fn controlroom_key(ui: &mut UiDriver) -> String {
-    ui.ok("keys.list", json!({})).await["controlroom"]["public_key"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-/// Adds `host` (creating the first profile on a fresh install and authorizing the controlroom
-/// key first); returns the machine id once it is connected.
-pub async fn add_machine(ui: &mut UiDriver, host: &RemoteHost, name: &str) -> String {
-    add_machine_at(ui, host, name, host.port()).await
-}
-
-/// Like [`add_machine`], reaching the host's SSH server on `port` (e.g. through a [`Relay`](controlroom_controller::test_support::Relay)).
-pub async fn add_machine_at(ui: &mut UiDriver, host: &RemoteHost, name: &str, port: u16) -> String {
-    ui.ensure_profile().await;
-    let key = controlroom_key(ui).await;
-    host.authorize(&key);
-    let mut new = host.new_machine(name);
-    new["port"] = json!(port);
-    let added = ui.ok("machines.add", new.clone()).await;
-    let mut confirm = new;
-    confirm["host_key_fingerprint"] = added["host_key"]["fingerprint"].clone();
-    let result = ui.ok("machines.add_confirm", confirm).await;
-    assert_eq!(result["outcome"], "added", "{result}");
-    let id = result["machine"]["id"].as_str().unwrap().to_owned();
-    ui.wait("the machine connects", |m| {
-        m.machine(&id)["connectivity"]["state"] == "connected"
-    })
-    .await;
-    id
 }
 
 /// Records every push.

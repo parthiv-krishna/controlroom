@@ -5,15 +5,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# Test helpers for this crate's and the web shell's tests: a fake remote machine (client-core's
-# in-process SSH server with a scratch $HOME and the fake agent) and the built controlroomd.
-test-support = ["controlroom-client-core/test-support", "dep:tempfile"]
+# Test helpers for this crate's and the web shell's tests: a fake agent daemon and a world to
+# run the controller against it.
+test-support = ["dep:tempfile"]
 
 [dependencies]
-controlroom-client-core.workspace = true
 controlroom-protocol.workspace = true
-# What nono lets a standing grant cover (`limits`), to refuse grants that could never work.
-controlroom-credentials.workspace = true
 # Schedules: five-field cron with DST handling, in IANA time zones (the host's tz database,
 # falling back to a bundled one where the host has none, e.g. a minimal container).
 croner = { version = "4.0", default-features = false, features = ["jiff"] }

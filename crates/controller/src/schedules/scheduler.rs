@@ -41,7 +41,7 @@ pub(crate) struct Scheduler {
 }
 
 impl Scheduler {
-    /// Starts the task. Call once the hub's machines are registered.
+    /// Starts the task.
     pub(crate) fn start(&self, hub: &Arc<Hub>) {
         let task = Task {
             hub: Arc::downgrade(hub),
@@ -160,11 +160,7 @@ impl Task {
                 }
                 false
             }
-            BusEvent::Connectivity { .. }
-            | BusEvent::MachineChanged { .. }
-            | BusEvent::HostCallsDone { .. }
-            | BusEvent::Agentd { connected: false }
-            | BusEvent::PresenceChanged => false,
+            BusEvent::Agentd { connected: false } | BusEvent::PresenceChanged => false,
         }
     }
 

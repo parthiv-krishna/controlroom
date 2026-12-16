@@ -1,5 +1,5 @@
-//! The UI API without machines: handshake, framing, controller data, the state feed, devices,
-//! auth sessions and revocation.
+//! The UI API without an agent daemon: handshake, framing, controller data, the state feed,
+//! devices, auth sessions and revocation.
 #![cfg(unix)]
 
 mod support;
@@ -11,10 +11,11 @@ use support::{controller, ui};
 
 #[tokio::test]
 async fn hello_comes_first_and_bad_frames_fail_alone() {
-    let setup = controller(None, None);
+    let setup = controller(None);
     let principal = setup.controller.resolve(&Identity::DevToken).unwrap();
     let mut ui = UiDriver::new(setup.controller.open_trusted_client(principal).unwrap());
-    ui.err("keys.list", json!({}), "hello_required").await;
+    ui.err("tasks.create", json!({"title": "x"}), "hello_required")
+        .await;
     ui.ok("ping", json!({})).await;
     let hello = ui
         .ok(
@@ -25,8 +26,7 @@ async fn hello_comes_first_and_bad_frames_fail_alone() {
     assert_eq!(hello["auth"], "dev_token");
     assert_eq!(hello["user"]["id"], "dev");
     assert_eq!(hello["push"], Value::Null);
-    // The UI asks for the first profile only from a server that announces profiles.
-    assert_eq!(hello["capabilities"], json!(["schedules", "profiles"]));
+    assert_eq!(hello["capabilities"], json!(["schedules"]));
     ui.err(
         "hello",
         json!({"protocol_version": {"major": 2, "minor": 0}}),
@@ -42,22 +42,14 @@ async fn hello_comes_first_and_bad_frames_fail_alone() {
 }
 
 #[tokio::test]
-async fn projects_and_tasks_reach_every_tab_in_order() {
-    let setup = controller(None, None);
+async fn tasks_reach_every_tab_in_order() {
+    let setup = controller(None);
     let mut a = ui(&setup.controller, "laptop").await;
-    a.ensure_profile().await;
     let mut b = ui(&setup.controller, "phone").await;
-    let project = a
-        .ok(
-            "projects.create",
-            json!({"name": "app", "color": "#a78bfa"}),
-        )
-        .await;
-    let pid = project["id"].as_str().unwrap().to_owned();
     let task = a
         .ok(
             "tasks.create",
-            json!({"title": "ship", "project_ids": [pid], "checklist": ["a", "c"]}),
+            json!({"title": "ship", "checklist": ["a", "c"]}),
         )
         .await;
     let tid = task["id"].as_str().unwrap().to_owned();
@@ -106,20 +98,16 @@ async fn projects_and_tasks_reach_every_tab_in_order() {
         .collect();
     assert_eq!(texts, ["a", "b", "c"]);
 
-    a.ok("projects.delete", json!({"project_id": pid})).await;
-    b.wait("the project is gone and unassigned", |m| {
-        m.projects.is_empty() && m.tasks[&tid]["project_ids"] == json!([])
-    })
-    .await;
-    a.err("tasks.delete", json!({"task_id": pid}), "not_found")
+    a.ok("tasks.delete", json!({"task_id": tid})).await;
+    b.wait("the task is gone", |m| m.tasks.is_empty()).await;
+    a.err("tasks.delete", json!({"task_id": tid}), "not_found")
         .await;
 }
 
 #[tokio::test]
 async fn state_cursor_catches_up_or_snapshots() {
-    let setup = controller(None, None);
+    let setup = controller(None);
     let mut a = ui(&setup.controller, "laptop").await;
-    a.ensure_profile().await;
     let cursor = a.cursor.clone().unwrap();
     a.ok("tasks.create", json!({"title": "one"})).await;
     a.ok("tasks.create", json!({"title": "two"})).await;
@@ -144,10 +132,9 @@ async fn state_cursor_catches_up_or_snapshots() {
 }
 
 #[tokio::test]
-async fn devices_preferences_and_sandbox_defaults() {
-    let setup = controller(None, None);
+async fn devices_and_preferences() {
+    let setup = controller(None);
     let mut a = ui(&setup.controller, "laptop").await;
-    a.ensure_profile().await;
     // The server's label wins on re-register.
     let again = a
         .ok(
@@ -204,25 +191,6 @@ async fn devices_preferences_and_sandbox_defaults() {
     }
     a.ok("client.activity", json!({})).await;
 
-    let project = a
-        .ok("projects.create", json!({"name": "p", "color": "#000"}))
-        .await;
-    let scope = json!({"kind": "project", "project_id": project["id"]});
-    let defaults = a
-        .ok(
-            "sandbox.set_defaults",
-            json!({"scope": scope, "change": {"kind": "set_level", "level": "relaxed"}}),
-        )
-        .await;
-    assert_eq!(defaults["defaults"][0]["level"], "relaxed");
-    a.err(
-        "sandbox.set_defaults",
-        json!({"scope": {"kind": "machine", "machine_id": "01HZY3K6W8Q9X2V4N7B5C1D3E6"},
-               "change": {"kind": "clear_level"}}),
-        "not_found",
-    )
-    .await;
-
     // Schedules need a valid spec (the rest is in tests/schedules.rs).
     a.err(
         "schedules.create",
@@ -238,42 +206,11 @@ async fn devices_preferences_and_sandbox_defaults() {
     .await;
 }
 
-#[tokio::test]
-async fn keys_generate_import_delete() {
-    let setup = controller(None, None);
-    let mut a = ui(&setup.controller, "laptop").await;
-    let list = a.ok("keys.list", json!({})).await;
-    assert!(
-        list["controlroom"]["install_command"]
-            .as_str()
-            .unwrap()
-            .contains("authorized_keys")
-    );
-    let generated = a.ok("keys.generate", json!({"name": "work"})).await;
-    assert_eq!(generated["imported"], false);
-    a.err(
-        "keys.import",
-        json!({"name": "bad", "private_key": "nope"}),
-        "invalid_key",
-    )
-    .await;
-    let list = a.ok("keys.list", json!({})).await;
-    assert_eq!(list["additional"].as_array().unwrap().len(), 1);
-    a.ok("keys.delete", json!({"key_id": generated["id"]}))
-        .await;
-    a.err(
-        "keys.delete",
-        json!({"key_id": generated["id"]}),
-        "not_found",
-    )
-    .await;
-}
-
 /// Logins: the allow-list and mode are re-checked per request, and revoking a device or a
 /// login session closes its open connections.
 #[tokio::test]
 async fn revocation_closes_clients() {
-    let setup = controller(None, None);
+    let setup = controller(None);
     let c: &Controller = &setup.controller;
     let principal = c.resolve(&Identity::DevToken).unwrap();
     assert!(

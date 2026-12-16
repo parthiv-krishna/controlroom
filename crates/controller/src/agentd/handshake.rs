@@ -1,27 +1,20 @@
-//! The controller's `hello`: protocol version, the controller role and the
-//! typed refusals a daemon can answer with.
-//!
-//! The agent daemon API and the host API share the `hello` params and
-//! refusals; they differ in the protocol version and the result.
-//! [`agentd_hello`] speaks the agent daemon API and [`host_hello`] the host
-//! API.
+//! The controller's `hello` to the agent daemon: protocol version, the controller role and the
+//! typed refusals the agent daemon can answer with.
 
 use controlroom_protocol::agentd::methods::Hello;
 use controlroom_protocol::agentd::{ClientRole, HelloParams, HelloResult};
-use controlroom_protocol::host::HostHelloResult;
 use controlroom_protocol::ids::ControllerId;
 use controlroom_protocol::{
-    AGENTD_PROTOCOL_VERSION, ErrorData, HOST_PROTOCOL_VERSION, Method, ProtocolVersion, UnixMillis,
+    AGENTD_PROTOCOL_VERSION, ErrorData, Method, ProtocolVersion, UnixMillis,
 };
 use serde_json::Value;
 
-use super::{CallError, DaemonClient};
+use super::client::{CallError, DaemonClient};
 
 /// Why the handshake failed.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum HelloError {
-    /// The daemon speaks another protocol major: the machine is `incompatible`
-    /// until it is upgraded.
+    /// The agent daemon speaks another protocol major.
     #[error("{daemon_version} speaks protocol {protocol_version}, not {expected}")]
     Incompatible {
         /// The daemon's software version.
@@ -55,22 +48,6 @@ pub async fn agentd_hello(
     check_version(
         AGENTD_PROTOCOL_VERSION,
         &result.daemon_version,
-        result.protocol_version,
-    )?;
-    Ok(result)
-}
-
-/// Says the host API `hello` as controller `controller_id`.
-pub async fn host_hello(
-    client: &DaemonClient,
-    client_name: &str,
-    controller_id: ControllerId,
-) -> Result<HostHelloResult, HelloError> {
-    let result: HostHelloResult =
-        typed(hello_value(client, HOST_PROTOCOL_VERSION, client_name, controller_id).await?)?;
-    check_version(
-        HOST_PROTOCOL_VERSION,
-        &result.host_version,
         result.protocol_version,
     )?;
     Ok(result)

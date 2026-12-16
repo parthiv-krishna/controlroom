@@ -1,12 +1,10 @@
-//! The daemon API client: line-delimited JSON-RPC 2.0 over any byte stream,
-//! typically an SSH exec channel running `controlroomd connect`.
+//! The agent daemon API client: line-delimited JSON-RPC 2.0 over any byte stream (the agent
+//! daemon's unix socket).
 //!
 //! - Calls are multiplexed: [`DaemonClient::call_raw`] may run concurrently
 //!   from many tasks.
 //! - Every call has a timeout ([`ClientOptions::call_timeout`] unless
-//!   [`CallOptions::timeout`] overrides it; only calls that last as long as
-//!   the work they wait for, such as a host's `tool.run`, opt out with
-//!   [`CallTimeout::Never`]), and dropping a call's future
+//!   [`CallOptions::timeout`] overrides it), and dropping a call's future
 //!   cancels it, so post-connect steps can be abandoned at any point.
 //! - Lines are classified with the protocol's tolerant [`Message::parse`]. A
 //!   response whose body doesn't parse fails only its own call (as an
@@ -17,11 +15,8 @@
 //!   that runs on the reader task before the next message is read: this is
 //!   how a subscriber records a new subscription before any notification
 //!   for it is routed.
-//! - [`hello`] performs the handshake as the controller and maps the typed
-//!   refusals (incompatible protocol, another controller connected).
-
-mod handshake;
-mod line;
+//! - [`super::handshake::agentd_hello`] performs the handshake as the controller and maps the
+//!   typed refusals (incompatible protocol, another controller connected).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -36,8 +31,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
 
-pub use self::handshake::{HelloError, agentd_hello, host_hello};
-use self::line::{Line, read_line};
+use super::line::{Line, read_line};
 
 /// Receives every notification, in wire order, on the reader task. It must not
 /// block: hand slow work to another task.
@@ -64,16 +58,6 @@ pub enum CallError {
     /// The params could not be encoded.
     #[error("cannot encode params: {0}")]
     Encode(String),
-}
-
-impl CallError {
-    /// The typed protocol error, when the daemon answered (or answered malformed).
-    pub fn rpc(&self) -> Option<&RpcError> {
-        match self {
-            CallError::Rpc(e) => Some(e),
-            _ => None,
-        }
-    }
 }
 
 /// Connection-wide settings.
@@ -105,8 +89,6 @@ pub enum CallTimeout {
     Default,
     /// This long.
     After(Duration),
-    /// As long as it takes (the call still fails when the connection closes).
-    Never,
 }
 
 /// Per-call settings.
@@ -325,7 +307,6 @@ impl DaemonClient {
         let timeout = match options.timeout {
             CallTimeout::Default => inner.options.call_timeout,
             CallTimeout::After(timeout) => timeout,
-            CallTimeout::Never => return exchange.await,
         };
         tokio::time::timeout(timeout, exchange)
             .await
@@ -335,11 +316,6 @@ impl DaemonClient {
     /// Whether `other` is a clone of this client (the same connection).
     pub fn same_connection(&self, other: &DaemonClient) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
-    }
-
-    /// Whether the connection is gone.
-    pub fn is_closed(&self) -> bool {
-        self.inner.closed.borrow().is_some()
     }
 
     /// Resolves once the connection is gone, with the reason.

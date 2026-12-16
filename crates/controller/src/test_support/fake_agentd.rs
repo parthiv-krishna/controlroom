@@ -1,35 +1,20 @@
 //! An in-process fake agent daemon on a unix socket: it answers the controller's `hello`,
-//! serves a sessions feed the test edits, records every host bridge call (`hostops.respond`,
-//! `hostops.notify`, `hostops.machines`) and every pass-through call, and lets the test publish
-//! host requests (`hostops.request`) and withdraw them. Like the real one, `session.create`
-//! refuses a machine its latest report doesn't show connected; the test can hold machine
-//! reports (they are taken when released).
-//!
-//! Profiles: it records every `profiles.report`, gives a created session its `profile_id`, and
-//! moves a session (`session.move`) by changing it and publishing the summary. The test can
-//! make any method fail instead ([`FakeAgentd::refuse`]), e.g. `unsupported` as an agent daemon
-//! before profiles answers.
+//! serves a sessions feed the test edits and records every pass-through call. The test can
+//! make any method fail instead ([`FakeAgentd::refuse`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use controlroom_protocol::agentd::notifications::{
-    HostOpsRequest, HostOpsWithdraw, SessionsEvents,
-};
+use controlroom_protocol::agentd::notifications::SessionsEvents;
 use controlroom_protocol::agentd::{
-    DaemonSettings, HelloResult, HostMachine, HostOpRequest, HostOpsNotifyParams,
-    HostOpsRequestParams, HostOpsRespondParams, HostOpsSubscribeResult, HostOpsWithdrawParams,
-    ProfilesReportParams, PromptResult, RetentionPolicy, SessionCreateParams, SessionCreateResult,
-    SessionEventsParams, SessionMoveParams, SessionsChange, SessionsEvent, SessionsEventsParams,
+    DaemonSettings, HelloResult, PromptResult, RetentionPolicy, SessionCreateParams,
+    SessionCreateResult, SessionEventsParams, SessionsChange, SessionsEvent, SessionsEventsParams,
     SessionsSnapshot, SessionsSubscribeParams, SessionsSubscribeResult,
 };
-use controlroom_protocol::ids::{DaemonId, HostOpId, SessionId, SubscriptionId, WorkspaceId};
-use controlroom_protocol::session::{Availability, SessionState, SessionSummary, Workspace};
-use controlroom_protocol::ui::Connectivity;
-use controlroom_protocol::{
-    AGENTD_PROTOCOL_VERSION, ErrorData, Rev, RpcError, RpcOutcome, UnixMillis,
-};
+use controlroom_protocol::ids::{DaemonId, SessionId, SubscriptionId};
+use controlroom_protocol::session::{SessionState, SessionSummary};
+use controlroom_protocol::{AGENTD_PROTOCOL_VERSION, ErrorData, Rev, RpcError, UnixMillis};
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
@@ -43,11 +28,6 @@ struct State {
     rev: u64,
     sessions: Vec<SessionSummary>,
     sessions_sub: Option<SubscriptionId>,
-    hostops_sub: Option<SubscriptionId>,
-    pending: Vec<HostOpRequest>,
-    responses: Vec<HostOpsRespondParams>,
-    notifies: Vec<HostOpsNotifyParams>,
-    machines: Vec<Vec<HostMachine>>,
     calls: Vec<(String, Value)>,
     created: HashMap<String, SessionCreateResult>,
     /// The latest `session.subscribe` per session.
@@ -66,8 +46,6 @@ struct State {
 pub struct FakeAgentd {
     path: PathBuf,
     state: Arc<Mutex<State>>,
-    /// Machine reports wait while this is true.
-    hold_machines: Arc<tokio::sync::watch::Sender<bool>>,
     accept: tokio::task::JoinHandle<()>,
     _dir: tempfile::TempDir,
 }
@@ -91,25 +69,17 @@ impl FakeAgentd {
         let path = dir.path().join("agentd.sock");
         let listener = UnixListener::bind(&path).unwrap();
         let state: Arc<Mutex<State>> = Arc::default();
-        let hold_machines = Arc::new(tokio::sync::watch::channel(false).0);
         let accept = tokio::spawn({
             let state = state.clone();
-            let hold = hold_machines.clone();
             async move {
                 while let Ok((stream, _)) = listener.accept().await {
                     if state.lock().unwrap().down {
                         continue;
                     }
-                    let (st, hold) = (state.clone(), hold.clone());
+                    let st = state.clone();
                     let peer = serve(stream, move |peer, method, params| {
                         let st = st.clone();
-                        let mut held = hold.subscribe();
-                        async move {
-                            if method == "hostops.machines" {
-                                let _ = held.wait_for(|held| !held).await;
-                            }
-                            handle(&st, peer, &method, params)
-                        }
+                        async move { handle(&st, peer, &method, params) }
                     });
                     // One controller at a time: a new connection replaces the old one.
                     if let Some(old) = state.lock().unwrap().peer.replace(peer) {
@@ -121,7 +91,6 @@ impl FakeAgentd {
         Self {
             path,
             state,
-            hold_machines,
             accept,
             _dir: dir,
         }
@@ -141,11 +110,11 @@ impl FakeAgentd {
         self.lock().hellos
     }
 
-    /// Waits for the controller's next `hostops.subscribe` after `hello` number `n`.
+    /// Waits for the controller's next `sessions.subscribe` after `hello` number `n`.
     pub async fn wait_connected(&self, n: u32) {
-        wait_until("the controller subscribes to host requests", || {
+        wait_until("the controller subscribes to the sessions", || {
             let st = self.lock();
-            st.hellos >= n && st.hostops_sub.is_some()
+            st.hellos >= n && st.sessions_sub.is_some()
         })
         .await;
     }
@@ -153,77 +122,13 @@ impl FakeAgentd {
     /// Drops the controller's connection (it reconnects).
     pub fn drop_connection(&self) {
         let mut st = self.lock();
-        st.hostops_sub = None;
         st.sessions_sub = None;
         if let Some(peer) = st.peer.take() {
             peer.close();
         }
     }
 
-    /// Publishes a host request (pending until answered or withdrawn).
-    pub fn request(&self, request: HostOpRequest) {
-        let mut st = self.lock();
-        st.pending.push(request.clone());
-        if let (Some(peer), Some(sub)) = (&st.peer, st.hostops_sub) {
-            peer.notify::<HostOpsRequest>(HostOpsRequestParams {
-                subscription_id: sub,
-                requests: vec![request],
-            });
-        }
-    }
-
-    /// Withdraws a pending host request.
-    pub fn withdraw(&self, id: &HostOpId) {
-        let mut st = self.lock();
-        st.pending.retain(|r| &r.id != id);
-        if let (Some(peer), Some(sub)) = (&st.peer, st.hostops_sub) {
-            peer.notify::<HostOpsWithdraw>(HostOpsWithdrawParams {
-                subscription_id: sub,
-                ids: vec![id.clone()],
-            });
-        }
-    }
-
-    /// Every answer received for `id`, in order.
-    pub fn responses(&self, id: &HostOpId) -> Vec<RpcOutcome<Value>> {
-        self.lock()
-            .responses
-            .iter()
-            .filter(|r| &r.id == id)
-            .map(|r| r.outcome.clone())
-            .collect()
-    }
-
-    /// Waits for the first answer to `id`.
-    pub async fn response(&self, id: &HostOpId) -> RpcOutcome<Value> {
-        wait_until(&format!("an answer to {id}"), || {
-            !self.responses(id).is_empty()
-        })
-        .await;
-        self.responses(id).remove(0)
-    }
-
-    /// Every forwarded host notification, in order.
-    pub fn notifies(&self) -> Vec<HostOpsNotifyParams> {
-        self.lock().notifies.clone()
-    }
-
-    /// The latest machine report.
-    pub fn machines(&self) -> Option<Vec<HostMachine>> {
-        self.lock().machines.last().cloned()
-    }
-
-    /// Waits until the latest machine report satisfies `pred`; returns it.
-    pub async fn wait_machines(
-        &self,
-        what: &str,
-        pred: impl Fn(&[HostMachine]) -> bool,
-    ) -> Vec<HostMachine> {
-        wait_until(what, || self.machines().is_some_and(|m| pred(&m))).await;
-        self.machines().unwrap()
-    }
-
-    /// Every call of `method` received, with its params.
+    /// Every call of `method` received, its params in order.
     pub fn calls(&self, method: &str) -> Vec<Value> {
         self.lock()
             .calls
@@ -249,24 +154,6 @@ impl FakeAgentd {
         self.lock().errors.remove(method);
     }
 
-    /// Every `profiles.report` received, in order.
-    pub fn profile_reports(&self) -> Vec<ProfilesReportParams> {
-        self.calls("profiles.report")
-            .into_iter()
-            .map(|p| serde_json::from_value(p).unwrap())
-            .collect()
-    }
-
-    /// Waits until the latest profile report satisfies `pred`; returns it.
-    pub async fn wait_profiles(
-        &self,
-        what: &str,
-        pred: impl Fn(&ProfilesReportParams) -> bool,
-    ) -> ProfilesReportParams {
-        wait_until(what, || self.profile_reports().last().is_some_and(&pred)).await;
-        self.profile_reports().pop().unwrap()
-    }
-
     /// Every prompt delivered (once per op id), in order.
     pub fn prompts(&self) -> Vec<Value> {
         self.lock()
@@ -283,12 +170,6 @@ impl FakeAgentd {
         if down {
             self.drop_connection();
         }
-    }
-
-    /// Holds machine reports (`hostops.machines` isn't answered, so the controller's queue to
-    /// the agent daemon waits) or releases them.
-    pub fn hold_machines(&self, hold: bool) {
-        self.hold_machines.send_replace(hold);
     }
 
     /// Adds or replaces a session and publishes it.
@@ -354,14 +235,11 @@ fn publish(st: &mut State, event: SessionsEvent) {
     }
 }
 
-/// A new idle session on `workspaces` (all connected), created now.
-pub fn session_summary(
-    id: SessionId,
-    workspaces: &[controlroom_protocol::session::WorkspaceSpec],
-) -> SessionSummary {
+/// A new idle session, created now.
+pub fn session_summary(id: SessionId) -> SessionSummary {
     let now = UnixMillis::now();
-    let mut s: SessionSummary = serde_json::from_value(json!({
-        "id": id, "name": null, "title": null, "workspaces": [], "shells": [],
+    serde_json::from_value(json!({
+        "id": id, "name": null, "title": null,
         "created_at": now, "updated_at": now, "closed_at": null, "parent_id": null,
         "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
         "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
@@ -369,30 +247,10 @@ pub fn session_summary(
         "context": null,
         "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
         "requests": [], "todo": null,
-        "live_work": {"jobs": 0, "children": 0, "asks": 0, "host_calls": 0},
-        "options": [], "agent_live": true,
-        "sandbox": {"level": "strict", "default_level": "strict", "explicit": false,
-                    "looser_than_default": false, "grants": []},
-        "resumable": true
+        "live_work": {"children": 0, "asks": 0},
+        "options": [], "agent_live": true, "resumable": true
     }))
-    .unwrap();
-    s.workspaces = workspaces
-        .iter()
-        .enumerate()
-        .map(|(i, w)| Workspace {
-            id: WorkspaceId::generate(),
-            machine_id: w.machine_id,
-            path: w.path.clone(),
-            root: None,
-            primary: i == 0,
-            added_at: now,
-            availability: Availability {
-                connectivity: Connectivity::Connected,
-                since: now,
-            },
-        })
-        .collect();
-    s
+    .unwrap()
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Result<Value, RpcError> {
@@ -439,54 +297,14 @@ fn handle(
                 snapshot,
             })
         }
-        "hostops.subscribe" => {
-            let sub = SubscriptionId::generate();
-            st.hostops_sub = Some(sub);
-            st.peer = Some(peer);
-            to_value(&HostOpsSubscribeResult {
-                subscription_id: sub,
-                requests: st.pending.clone(),
-            })
-        }
-        "hostops.respond" => {
-            let p: HostOpsRespondParams = serde_json::from_value(params).unwrap();
-            // The first answer wins; the request is no longer pending.
-            st.pending.retain(|r| r.id != p.id);
-            st.responses.push(p);
-            Ok(json!({}))
-        }
-        "hostops.notify" => {
-            st.notifies.push(serde_json::from_value(params).unwrap());
-            Ok(json!({}))
-        }
-        "hostops.machines" => {
-            let p: controlroom_protocol::agentd::HostOpsMachinesParams =
-                serde_json::from_value(params).unwrap();
-            st.machines.push(p.machines);
-            Ok(json!({}))
-        }
         "session.create" => {
             let p: SessionCreateParams = serde_json::from_value(params).unwrap();
             if let Some(done) = st.created.get(&p.op_id.0) {
                 return to_value(done);
             }
-            let reported = st.machines.last().cloned().unwrap_or_default();
-            for w in &p.workspaces {
-                let machine = reported.iter().find(|m| m.machine_id == w.machine_id);
-                if !machine.is_some_and(|m| m.availability.is_connected()) {
-                    return Err(RpcError::new(
-                        ErrorData::MachineUnavailable {
-                            machine_id: w.machine_id,
-                            connectivity: Box::new(machine.map_or(Connectivity::Connecting, |m| {
-                                m.availability.connectivity.clone()
-                            })),
-                        },
-                        "not connected",
-                    ));
-                }
-            }
-            let mut session = session_summary(SessionId::generate(), &p.workspaces);
-            session.profile_id = p.profile_id;
+            let mut session = session_summary(SessionId::generate());
+            session.name = p.name.clone();
+            session.parent_id = p.parent_id;
             let result = SessionCreateResult {
                 session: session.clone(),
                 prompt: p.prompt.as_ref().map(|_| PromptResult::Queued {
@@ -510,29 +328,11 @@ fn handle(
             st.peer = Some(peer);
             Ok(json!({
             "subscription_id": sub, "head_seq": 0,
-            "detail": {"agent_sessions": [], "queue": [], "todos": [], "jobs": [], "peers": [],
+            "detail": {"agent_sessions": [], "queue": [], "todos": [], "peers": [],
                        "auto_continue": {"status": "off", "reason": null, "runs_used": 0, "budget": 0}},
             }))
         }
         "session.prompt" => prompt(&mut st, params),
-        "session.move" => {
-            let p: SessionMoveParams = serde_json::from_value(params).unwrap();
-            let Some(session) = st.sessions.iter_mut().find(|s| s.id == p.id) else {
-                return Err(RpcError::new(
-                    ErrorData::UnknownSession { id: p.id },
-                    "no such session",
-                ));
-            };
-            session.profile_id = Some(p.profile_id);
-            let session = session.clone();
-            publish(
-                &mut st,
-                SessionsEvent::SessionUpserted {
-                    session: Box::new(session),
-                },
-            );
-            Ok(json!({}))
-        }
         "doctor.report" | "agents.list" => Err(RpcError::new(ErrorData::Unsupported, "fake")),
         _ => Ok(st.results.get(method).cloned().unwrap_or_else(|| json!({}))),
     }

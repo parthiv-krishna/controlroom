@@ -2,15 +2,15 @@
 //! default policy. Created by the mailbox (R3); listed in the state feed and revocable.
 
 use controlroom_protocol::UnixMillis;
-use controlroom_protocol::ids::{DeviceId, GrantId, SessionId};
+use controlroom_protocol::ids::{ContactGrantId, DeviceId, SessionId};
 use controlroom_protocol::session::DeviceRef;
 use controlroom_protocol::ui::ContactGrant;
 use controlroom_protocol::ui::ContactScope;
 
 use super::{OwnerId, Store, StoreResult, enum_col, enum_str, parsed_col};
 
-/// Owner-scoped grant operations.
-pub struct Grants<'a> {
+/// Owner-scoped contact grant operations.
+pub struct ContactGrants<'a> {
     store: &'a Store,
     owner: &'a OwnerId,
 }
@@ -31,12 +31,12 @@ fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<ContactGrant> {
     })
 }
 
-impl<'a> Grants<'a> {
+impl<'a> ContactGrants<'a> {
     pub(super) fn new(store: &'a Store, owner: &'a OwnerId) -> Self {
         Self { store, owner }
     }
 
-    /// Records a grant.
+    /// Records a contact grant.
     pub fn insert(
         &self,
         from: SessionId,
@@ -44,8 +44,8 @@ impl<'a> Grants<'a> {
         scope: ContactScope,
         by: Option<&DeviceRef>,
     ) -> StoreResult<ContactGrant> {
-        let grant = ContactGrant {
-            id: GrantId::generate(),
+        let contact_grant = ContactGrant {
+            id: ContactGrantId::generate(),
             from,
             to,
             scope,
@@ -53,29 +53,29 @@ impl<'a> Grants<'a> {
             by: by.cloned(),
         };
         self.store.lock().execute(
-            "INSERT INTO grants (id, owner_id, from_session, to_session, scope, granted_at,
+            "INSERT INTO contact_grants (id, owner_id, from_session, to_session, scope, granted_at,
                                  by_device, by_label)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             rusqlite::params![
-                grant.id.to_string(),
+                contact_grant.id.to_string(),
                 self.owner.as_str(),
                 from.to_string(),
                 to.to_string(),
                 enum_str(&scope)?,
-                grant.granted_at.0,
+                contact_grant.granted_at.0,
                 by.map(|d| d.device_id.as_str().to_owned()),
                 by.map(|d| d.label.clone()),
             ],
         )?;
-        Ok(grant)
+        Ok(contact_grant)
     }
 
-    /// Every grant, oldest first.
+    /// Every contact grant, oldest first.
     pub fn list(&self) -> StoreResult<Vec<ContactGrant>> {
         let conn = self.store.lock();
         let mut stmt = conn.prepare(
             "SELECT id, from_session, to_session, scope, granted_at, by_device, by_label
-             FROM grants WHERE owner_id = ?1 ORDER BY granted_at, rowid",
+             FROM contact_grants WHERE owner_id = ?1 ORDER BY granted_at, rowid",
         )?;
         let rows = stmt
             .query_map([self.owner.as_str()], map)?
@@ -83,10 +83,10 @@ impl<'a> Grants<'a> {
         Ok(rows)
     }
 
-    /// Revokes a grant; returns whether it existed.
-    pub fn delete(&self, id: GrantId) -> StoreResult<bool> {
+    /// Revokes a contact grant; returns whether it existed.
+    pub fn delete(&self, id: ContactGrantId) -> StoreResult<bool> {
         let n = self.store.lock().execute(
-            "DELETE FROM grants WHERE owner_id = ?1 AND id = ?2",
+            "DELETE FROM contact_grants WHERE owner_id = ?1 AND id = ?2",
             (self.owner.as_str(), id.to_string()),
         )?;
         Ok(n > 0)

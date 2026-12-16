@@ -3,7 +3,7 @@
 //! daemon. The agent daemon stores op ids with their effect, so delivering the same due time again (a retry, or after a
 //! controller restart) returns the first result instead of prompting twice.
 
-use controlroom_client_core::daemon::CallError;
+use crate::agentd::client::CallError;
 use controlroom_protocol::agentd::{PromptResult, SessionPromptParams, methods};
 use controlroom_protocol::ids::OpId;
 use controlroom_protocol::session::{ContentPart, PromptOrigin, SessionState};

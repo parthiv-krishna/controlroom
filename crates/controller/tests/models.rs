@@ -38,7 +38,7 @@ async fn models_pass_through_with_the_device_and_keys_stay_out_of_logs() {
         .init();
 
     let agentd = FakeAgentd::start().await;
-    let setup = controller_with_agentd(None, agentd.socket());
+    let setup = controller_with_agentd(agentd.socket());
     let mut laptop = ui(&setup.controller, "laptop").await;
     agentd.wait_connected(1).await;
 

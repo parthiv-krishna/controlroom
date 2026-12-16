@@ -1,29 +1,33 @@
-//! The agent daemon client: one connection to `controlroom-agentd`'s local socket, kept up with
+//! The agent daemon link: one connection to `controlroom-agentd`'s local socket, kept up with
 //! backoff.
 //!
 //! After each `hello` (as this controller) it subscribes to every session's summary
-//! (`sessions.subscribe` from the last applied revision), takes over the pending host requests
-//! (`hostops.subscribe`), reports the machines (`hostops.machines`) and the profiles' policies
-//! (`profiles.report`; an agent daemon before profiles answers `unsupported`, which is only
-//! logged) and resumes every open UI session subscription. Response hooks apply each
-//! subscription's result before any of its notifications are routed. Disconnecting does nothing
-//! on the agent daemon's side: its sessions keep running, and host calls only pause.
+//! (`sessions.subscribe` from the last applied revision) and resumes every open UI session
+//! subscription. Response hooks apply each subscription's result before any of its
+//! notifications are routed. Disconnecting does nothing on the agent daemon's side: its
+//! sessions keep running.
+//!
+//! - [`client`]: the line-delimited JSON-RPC client;
+//! - [`handshake`]: the controller's `hello`.
+
+pub(crate) mod client;
+mod handshake;
+mod line;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
-use controlroom_client_core::daemon::{
-    CallOptions, ClientOptions, DaemonClient, ResponseHook, agentd_hello,
-};
-use controlroom_protocol::agentd::methods::{HostOpsSubscribe, SessionsSubscribe};
+use controlroom_protocol::agentd::methods::SessionsSubscribe;
 use controlroom_protocol::agentd::{
-    AgentdNotification, HostOpsSubscribeResult, SessionsSubscribeParams, SessionsSubscribeResult,
+    AgentdNotification, SessionsSubscribeParams, SessionsSubscribeResult,
 };
-use controlroom_protocol::{NoParams, RpcNotification, RpcOutcome, RpcResponse};
+use controlroom_protocol::{RpcNotification, RpcOutcome, RpcResponse};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::net::UnixStream;
 
+use self::client::{CallOptions, ClientOptions, DaemonClient, ResponseHook};
+use self::handshake::agentd_hello;
 use crate::hub::Hub;
 
 /// Keeps the connection up until the hub is gone (the hub aborts the task on shutdown).
@@ -119,19 +123,6 @@ async fn subscribe(hub: &Arc<Hub>, client: &DaemonClient) -> Result<(), String> 
         .call_with::<SessionsSubscribe>(&SessionsSubscribeParams { since_rev }, options)
         .await
         .map_err(|e| format!("sessions.subscribe failed: {e}"))?;
-    let options = CallOptions {
-        on_response: Some(hook(hub, |hub, r: HostOpsSubscribeResult| {
-            let mut st = hub.lock();
-            hub.hostops_subscribed(&mut st, r.subscription_id, r.requests);
-        })),
-        ..CallOptions::default()
-    };
-    client
-        .call_with::<HostOpsSubscribe>(&NoParams {}, options)
-        .await
-        .map_err(|e| format!("hostops.subscribe failed: {e}"))?;
-    hub.report_machines(true);
-    hub.report_profiles();
     Ok(())
 }
 
@@ -140,14 +131,6 @@ fn on_notification(hub: &Arc<Hub>, n: RpcNotification<Value>) {
     match AgentdNotification::from_parts(&n.method, n.params) {
         Ok(AgentdNotification::SessionsEvents(p)) => hub.lock().sessions_events(p),
         Ok(AgentdNotification::SessionEvents(p)) => hub.timeline_events(&p),
-        Ok(AgentdNotification::HostOpsRequest(p)) => {
-            let mut st = hub.lock();
-            hub.hostops_requested(&mut st, p.subscription_id, p.requests);
-        }
-        Ok(AgentdNotification::HostOpsWithdraw(p)) => {
-            let mut st = hub.lock();
-            hub.hostops_withdrawn(&mut st, p.subscription_id, &p.ids);
-        }
         Err(e) => {
             tracing::warn!(method = %n.method, error = %e.message, "bad agent daemon notification")
         }

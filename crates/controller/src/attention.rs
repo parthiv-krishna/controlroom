@@ -190,19 +190,16 @@ pub(crate) mod tests {
     /// An idle session with nothing pending.
     pub(crate) fn summary() -> SessionSummary {
         serde_json::from_value(json!({
-            "id": "01HZY3K6W8Q9X2V4N7B5C1D3E6", "name": null, "title": null, "workspaces": [],
-            "shells": [], "created_at": 0, "updated_at": 0, "closed_at": null,
+            "id": "01HZY3K6W8Q9X2V4N7B5C1D3E6", "name": null, "title": null,
+            "created_at": 0, "updated_at": 0, "closed_at": null,
             "parent_id": null, "state": "idle", "last_outcome": null,
             "last_error": null, "read_seq": 0, "last_turn_end_seq": 0, "unread": false,
             "preview": "", "attention": null,
             "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0},
             "context": null,
             "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
-            "requests": [], "todo": null, "live_work": {"jobs": 0, "children": 0, "asks": 0},
-            "options": [], "agent_live": true,
-            "sandbox": {"level": "strict", "default_level": "strict", "explicit": false,
-                        "looser_than_default": false, "grants": []},
-            "resumable": true
+            "requests": [], "todo": null, "live_work": {"children": 0, "asks": 0},
+            "options": [], "agent_live": true, "resumable": true
         }))
         .unwrap()
     }
@@ -234,7 +231,7 @@ pub(crate) mod tests {
         OpenNotice {
             item_id: ItemId::new(id),
             level,
-            text: "devbox has a failed unit".into(),
+            text: "the backup unit failed".into(),
             created_at: UnixMillis(id.len() as i64),
             origin_child: None,
         }

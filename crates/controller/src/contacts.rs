@@ -1,29 +1,23 @@
 //! A session's contact directory (architecture §10): the sessions it may reach without asking,
 //! namely its parent and children, the sessions linked to a task it is linked to, and pairs the
-//! user granted. Contact never crosses profiles (C5): a peer of another profile, or one whose
-//! profile isn't known, is left out, whatever the relation.
+//! user approved with a contact grant.
 
 use std::collections::{BTreeMap, HashSet};
 
-use controlroom_protocol::ids::{DaemonId, ProfileId, SessionId};
+use controlroom_protocol::ids::{DaemonId, SessionId};
 use controlroom_protocol::session::{Peer, PeerRef, PeerRelation, SessionSummary};
 use controlroom_protocol::ui::{ContactGrant, Task};
 
 /// The directory of `session`, each peer once (by its closest relation: parent, child, task,
-/// grant). `sessions` are every session of the agent daemon `agentd`; `profile_of` places a
-/// session in its profile (`HubState::session_profile`).
+/// contact grant). `sessions` are every session of the agent daemon `agentd`.
 pub(crate) fn directory(
     sessions: &BTreeMap<SessionId, SessionSummary>,
-    profile_of: impl Fn(&SessionSummary) -> Option<ProfileId>,
     tasks: &[Task],
-    grants: &[ContactGrant],
+    contact_grants: &[ContactGrant],
     agentd: DaemonId,
     session: SessionId,
 ) -> Vec<Peer> {
     let Some(me) = sessions.get(&session) else {
-        return Vec::new();
-    };
-    let Some(profile) = profile_of(me) else {
         return Vec::new();
     };
     let mut candidates: Vec<(SessionId, PeerRelation, Option<String>)> = Vec::new();
@@ -43,15 +37,15 @@ pub(crate) fn directory(
                 .map(|peer| (*peer, PeerRelation::Task, Some(task.title.clone()))),
         );
     }
-    for grant in grants {
-        let peer = if grant.from == session {
-            grant.to
-        } else if grant.to == session {
-            grant.from
+    for contact_grant in contact_grants {
+        let peer = if contact_grant.from == session {
+            contact_grant.to
+        } else if contact_grant.to == session {
+            contact_grant.from
         } else {
             continue;
         };
-        candidates.push((peer, PeerRelation::Grant, None));
+        candidates.push((peer, PeerRelation::ContactGrant, None));
     }
 
     let mut seen = HashSet::from([session]);
@@ -59,7 +53,7 @@ pub(crate) fn directory(
         .into_iter()
         .filter_map(|(id, relation, task)| {
             let peer = sessions.get(&id)?;
-            if profile_of(peer) != Some(profile) || !seen.insert(id) {
+            if !seen.insert(id) {
                 return None;
             }
             Some(Peer {
@@ -82,21 +76,19 @@ pub(crate) fn directory(
 #[cfg(test)]
 mod tests {
     use controlroom_protocol::UnixMillis;
-    use controlroom_protocol::ids::{GrantId, TaskId};
+    use controlroom_protocol::ids::{ContactGrantId, TaskId};
     use controlroom_protocol::ui::{ContactScope, Priority, TaskStatus};
 
     use super::*;
     use crate::attention::tests::summary;
 
-    fn task(title: &str, profile: ProfileId, links: &[SessionId]) -> Task {
+    fn task(title: &str, links: &[SessionId]) -> Task {
         Task {
             id: TaskId::generate(),
             title: title.into(),
             status: TaskStatus::Doing,
             order: 0.0,
             priority: Priority::P2,
-            project_ids: vec![],
-            profile_id: Some(profile),
             notes: String::new(),
             checklist: vec![],
             links: links.to_vec(),
@@ -105,9 +97,9 @@ mod tests {
         }
     }
 
-    fn grant(from: SessionId, to: SessionId) -> ContactGrant {
+    fn contact_grant(from: SessionId, to: SessionId) -> ContactGrant {
         ContactGrant {
-            id: GrantId::generate(),
+            id: ContactGrantId::generate(),
             from,
             to,
             scope: ContactScope::Pair,
@@ -116,38 +108,33 @@ mod tests {
         }
     }
 
-    /// Every relation reaches a peer of the same profile; none reaches another profile's
-    /// session or one without a known profile.
+    /// Every relation reaches its peer once, by the closest relation; unknown sessions are
+    /// left out.
     #[test]
-    fn the_directory_never_crosses_profiles() {
-        let (garden, books) = (ProfileId::generate(), ProfileId::generate());
+    fn the_directory_lists_each_related_session_once() {
         let mut sessions = BTreeMap::new();
-        let mut add = |name: &str, profile: Option<ProfileId>, parent: Option<SessionId>| {
+        let mut add = |name: &str, parent: Option<SessionId>| {
             let mut s = summary();
             s.id = SessionId::generate();
             s.name = Some(name.into());
-            s.profile_id = profile;
             s.parent_id = parent;
             sessions.insert(s.id, s.clone());
             s.id
         };
-        let me = add("planner", Some(garden), None);
-        add("child", Some(garden), Some(me));
-        let linked = add("linked", Some(garden), None);
-        let granted = add("granted", Some(garden), None);
-        add("other child", Some(books), Some(me));
-        let other_linked = add("other linked", Some(books), None);
-        let other_granted = add("other granted", Some(books), None);
-        let unplaced = add("unplaced", None, None);
-        let tasks = [task("seeds", garden, &[me, linked, other_linked, unplaced])];
-        let grants = [
-            grant(me, granted),
-            grant(other_granted, me),
-            grant(linked, granted),
+        let me = add("planner", None);
+        let child = add("child", Some(me));
+        let linked = add("linked", None);
+        let granted = add("granted", None);
+        add("stranger", None);
+        let tasks = [task("seeds", &[me, linked, child, SessionId::generate()])];
+        let contact_grants = [
+            contact_grant(me, granted),
+            contact_grant(linked, me),
+            contact_grant(linked, granted),
         ];
 
         let agentd = DaemonId::generate();
-        let peers = directory(&sessions, |s| s.profile_id, &tasks, &grants, agentd, me);
+        let peers = directory(&sessions, &tasks, &contact_grants, agentd, me);
         let found: Vec<_> = peers
             .iter()
             .map(|p| (p.peer.name.as_str(), p.relation, p.task.as_deref()))
@@ -157,22 +144,9 @@ mod tests {
             [
                 ("child", PeerRelation::Child, None),
                 ("linked", PeerRelation::Task, Some("seeds")),
-                ("granted", PeerRelation::Grant, None),
+                ("granted", PeerRelation::ContactGrant, None),
             ]
         );
         assert!(peers.iter().all(|p| p.peer.daemon_id == agentd));
-
-        // A session without a known profile reaches nobody.
-        assert!(
-            directory(
-                &sessions,
-                |s| s.profile_id,
-                &tasks,
-                &grants,
-                agentd,
-                unplaced
-            )
-            .is_empty()
-        );
     }
 }

@@ -1,15 +1,13 @@
-//! The controller: client store, machine manager, hub and event bus, UI API, attention and
-//! push. The web shell (`crates/web`) wraps it in HTTP.
+//! The controller: client store, hub and event bus, the agent daemon link, UI API, attention
+//! and push. The web shell (`crates/web`) wraps it in HTTP.
 //!
 //! # Shell-facing API
 //!
 //! **Start and stop.** [`Controller::start`] with a [`ControllerConfig`]: the SQLite store
-//! path, the required [`MasterKey`] (from the systemd credential), the bundled daemons
-//! directory (`CONTROLROOM_BUNDLED_DAEMONS_DIR`), the server version, the [`AuthPolicy`]
-//! (mode plus OIDC allow-list), optional Web Push ([`PushConfig::web_push`] with the VAPID key
-//! credential file), the key comment and [`Tuning`]. It must run inside a Tokio runtime; it
-//! starts every machine. [`Controller::shutdown`] closes every connection and stops the
-//! machine tasks.
+//! path, the server version, the [`AuthPolicy`] (mode plus OIDC allow-list), optional Web Push
+//! ([`PushConfig::web_push`] with the VAPID key credential file), the agent daemon's socket and
+//! [`Tuning`]. It must run inside a Tokio runtime. [`Controller::shutdown`] closes every
+//! connection.
 //!
 //! **Authentication.** The shell verifies the login (OIDC callback, or the dev token on
 //! loopback) and passes an [`Identity`] to [`Controller::resolve`], which applies the
@@ -33,14 +31,6 @@
 //! focus. Every request re-checks the login session and allow-list, and frames are one
 //! JSON-RPC message each (no batches, no newlines).
 //!
-//! **Terminal streams.** For each `/api/stream/terminal/…` WebSocket,
-//! [`Controller::open_terminal`] returns a [`TerminalStream`] attached to a session shell (spec
-//! §22): pass the browser's input bytes to [`TerminalInput::send`] and its resizes to
-//! [`TerminalInput::resize`], and write every [`TerminalFrame`] from [`TerminalOutput::recv`]
-//! (output as binary frames, events as text). `recv` returning `None` means the stream ended
-//! (after an `ended` event; close normally) or was closed ([`TerminalOutput::close_reason`],
-//! as for UI connections).
-//!
 //! **Push.** The browser subscribes through the UI API (`notifications.subscribe`);
 //! [`Controller::subscribe_push`] does the same for an HTTP endpoint if the shell prefers one.
 //! [`Controller::vapid_public_key`] is the browser's `applicationServerKey`.
@@ -50,15 +40,13 @@
 //! # Modules
 //!
 //! - [`store`]: the owner-scoped SQLite client store, with column-targeted writes;
-//! - `hub`: one owner's live state (machines, session cache, state feed, session fan-out, UI
-//!   clients) and its event bus;
-//! - `machines`: the per-machine tasks (connect, bootstrap, reconnect with backoff,
-//!   auto-upgrade) and the daemon link;
+//! - `hub`: one owner's live state (session cache, state feed, session fan-out, UI clients)
+//!   and its event bus;
+//! - `agentd`: the link to the agent daemon and its JSON-RPC client;
 //! - `rpc`: the UI API (connection handling, ordering contract, handlers by namespace,
-//!   table-driven pass-through, profiles and their membership rules);
-//! - `contacts`: a session's contact directory, never crossing profiles (for the mailbox, R3);
+//!   table-driven pass-through);
+//! - `contacts`: a session's contact directory (for the mailbox, R3);
 //! - `attention` and `notify`: server-owned attention and Web Push delivery;
-//! - `terminals`: terminal streams over exec channels on the machines' SSH connections;
 //! - `schedules`: the scheduler that wakes sessions on cron or interval specs ([`Clock`] in
 //!   [`Tuning`] is its time source).
 
@@ -74,15 +62,10 @@ mod contacts;
 mod controller;
 mod errors;
 mod hub;
-mod keys;
-mod machines;
 mod notify;
-mod rotation;
-mod router;
 mod rpc;
 mod schedules;
 pub mod store;
-mod terminals;
 #[cfg(all(unix, feature = "test-support"))]
 pub mod test_support;
 
@@ -91,12 +74,8 @@ pub use auth::{
 };
 pub use config::{Backoff, ControllerConfig, Tuning};
 pub use controller::{Controller, StartError};
-pub use controlroom_client_core::MasterKey;
 pub use hub::CloseReason;
 pub use notify::{PushConfig, PushOutcome, PushSender, VapidKey, VapidKeyError, WebPushSender};
 pub use rpc::{Closed, UiClient, UiReceiver, UiSender};
 pub use schedules::{Clock, ManualClock};
 pub use store::OwnerId;
-pub use terminals::{
-    Closed as TerminalClosed, TerminalFrame, TerminalInput, TerminalOutput, TerminalStream,
-};
