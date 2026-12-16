@@ -14,7 +14,8 @@
 # controller's group `controlroom-agents` and the agent's egress user only. The guest's vsock
 # socket is for the controller's group, the API socket for `microvm` alone, and the egress
 # listener for `microvm` alone (it is in the egress user's group). polkit lets the controller's
-# user start, stop and restart the declared agents' `microvm@` units, and nothing else.
+# user start, stop and restart the declared agents' `microvm@` units, and nothing else. Of the
+# guest's service notifications, only READY=1 reaches its unit (controlroom-vmnotify, ./guest.nix).
 #
 # Needs microvm.nix's host module (`microvm.nixosModules.host`; the flake's
 # `nixosModules.agents` imports both).
@@ -173,7 +174,7 @@ let
         denyNetworks = mkOption {
           type = types.nullOr (types.listOf types.str);
           default = null;
-          description = "Networks no allowlist opens (null: loopback, private, link-local, CGNAT, ULA, multicast).";
+          description = "Networks no allowlist opens (null: the egress's defaults: loopback, private, link-local, CGNAT, ULA, multicast, reserved and the like). The host's own addresses are refused regardless.";
         };
       };
       substituters = mkOption {
@@ -275,7 +276,7 @@ let
     environment.systemPackages = agent.packages;
     controlroom.guest = {
       inherit name;
-      inherit (host) vmbridge;
+      inherit (host) vmbridge vmnotify;
       inherit (agent)
         memory
         vcpus
@@ -356,6 +357,10 @@ in
         type = types.package;
         description = "controlroom-vmbridge (in every agent VM).";
       };
+      vmnotify = mkOption {
+        type = types.package;
+        description = "controlroom-vmnotify (in every agent VM's unit: the guest's service notifications, filtered).";
+      };
       controllerUser = mkOption {
         type = types.nullOr types.str;
         default = null;
@@ -397,7 +402,8 @@ in
             }
           ]
           ++ lib.mapAttrsToList (route: r: {
-            assertion = r.secretFile == null || (r.allow != [ ] && !lib.hasPrefix builtins.storeDir r.secretFile);
+            assertion =
+              r.secretFile == null || (r.allow != [ ] && !lib.hasPrefix builtins.storeDir r.secretFile);
             message = "services.controlroom.agents.${name}: route ${route} has a secret, so it needs `allow` rules and a secretFile outside the store";
           }) (routesOf agent)
         ) cfg.agents
@@ -450,6 +456,9 @@ in
             ExecStartPre = [ "+${prepareVolumes name}" ];
             # Type=notify: runs once the guest's systemd is up.
             ExecStartPost = [ "+${openVsock name}" ];
+            # cloud-hypervisor's sockets are owner-only from the start; ExecStartPost opens the
+            # vsock socket to the controller's group.
+            UMask = "0077";
             MemoryMax = "${toString (agent.memory + 512)}M";
             TasksMax = 256 + 8 * agent.vcpus;
             LimitNOFILE = 65536;
@@ -497,6 +506,8 @@ in
               "AF_UNIX"
               "AF_INET"
               "AF_INET6"
+              # getifaddrs: this host's addresses, which no tunnel may dial.
+              "AF_NETLINK"
             ];
             RestrictNamespaces = true;
             RestrictRealtime = true;

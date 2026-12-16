@@ -5,8 +5,9 @@
 # the test boots, and `agent-beta`, whose egress runs only to show the agents are kept apart.
 # Next to them run the mocks: the fixture tool's mock model (requires the account's token), a
 # mock forge (requires the forge token), a mock HTTP API (requires its key), nix-serve with
-# `hello` (a binary cache), a "public" site on the test LAN (the internet here: alpha's denied
-# networks leave the LAN out), and a stand-in for the accounts service's credentials socket.
+# `hello` (a binary cache), a site on the host's own LAN address (which no tunnel may reach),
+# and a stand-in for the accounts service's credentials socket. The node `public` is a site on
+# the test LAN (the internet here: alpha's denied networks leave the LAN out).
 # The guest is driven through a test-only command channel on vsock (./microvm-exec.py), not
 # part of the product. The script (./microvm.py) prints `MEASURE <name> <value>` lines.
 #
@@ -35,7 +36,9 @@ let
     ${pkgs.nix}/bin/nix-store --generate-binary-cache-key cache.internal-1 $out/secret $out/public
   '';
 
-  python = name: file: pkgs.writers.writePython3Bin name { flakeIgnore = [ "E501" ]; } (builtins.readFile file);
+  python =
+    name: file:
+    pkgs.writers.writePython3Bin name { flakeIgnore = [ "E501" ]; } (builtins.readFile file);
   mocks = python "microvm-mocks" ./microvm-mocks.py;
   exec = python "microvm-exec" ./microvm-exec.py;
 
@@ -67,8 +70,17 @@ in
 pkgs.testers.runNixOSTest {
   name = "controlroom-microvm";
 
+  nodes.public = {
+    networking.firewall.allowedTCPPorts = [ 8443 ];
+    systemd.services.mock-public =
+      mockService "a public site" "${mocks}/bin/microvm-mocks public 0.0.0.0 8443"
+      // {
+        wantedBy = [ "multi-user.target" ];
+      };
+  };
+
   nodes.host =
-    { config, ... }:
+    { config, nodes, ... }:
     let
       lan = config.networking.primaryIPAddress;
     in
@@ -102,10 +114,11 @@ pkgs.testers.runNixOSTest {
       ];
 
       networking.hosts = {
-        ${lan} = [
+        ${nodes.public.networking.primaryIPAddress} = [
           "public.example.com"
           "blocked.example.com"
         ];
+        ${lan} = [ "self.example.com" ];
         "127.0.0.1" = [ "loopback.example.com" ];
       };
 
@@ -166,6 +179,7 @@ pkgs.testers.runNixOSTest {
           allow = [
             "public.example.com:8443"
             "loopback.example.com:4000"
+            "self.example.com:8443"
           ];
           # The defaults but 192.168.0.0/16: the test LAN plays the internet here.
           denyNetworks = [
@@ -175,9 +189,13 @@ pkgs.testers.runNixOSTest {
             "127.0.0.0/8"
             "169.254.0.0/16"
             "172.16.0.0/12"
+            "192.0.0.0/24"
+            "198.18.0.0/15"
             "224.0.0.0/4"
-            "::/128"
+            "240.0.0.0/4"
+            "::/96"
             "::1/128"
+            "64:ff9b:1::/48"
             "fc00::/7"
             "fe80::/10"
             "ff00::/8"
@@ -220,7 +238,7 @@ pkgs.testers.runNixOSTest {
         mock-model = mockService "mock model (requires the account's token)" "${rust.binaries}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:4000 --api-key-file /run/secrets/model-key";
         mock-forge = mockService "mock forge (requires the forge token)" "${mocks}/bin/microvm-mocks forge 127.0.0.1 3000";
         mock-http-api = mockService "mock HTTP API (requires its key)" "${mocks}/bin/microvm-mocks http-api 127.0.0.1 3100";
-        mock-public = mockService "a public site" "${mocks}/bin/microvm-mocks public ${lan} 8443";
+        mock-self = mockService "a site on the host's own LAN address" "${mocks}/bin/microvm-mocks public ${lan} 8443";
         fake-accounts = {
           description = "stand-in for the accounts service's credentials socket";
           serviceConfig = {

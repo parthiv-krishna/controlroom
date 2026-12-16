@@ -1,6 +1,6 @@
 # pyright: reportUndefinedVariable=false
 # The microVM test script (see ./microvm.nix). The NixOS test driver defines `host`,
-# `start_all` and `subtest`, and type-checks the script with them.
+# `public`, `start_all` and `subtest`, and type-checks the script with them.
 import json
 import re
 import shlex
@@ -76,6 +76,7 @@ def secret() -> str:
 
 
 start_all()
+public.wait_for_open_port(8443)
 host.wait_for_unit("multi-user.target")
 host.succeed("test -c /dev/kvm")
 
@@ -88,7 +89,7 @@ with subtest("secrets exist only on the host"):
         name: host.succeed(f"cat /run/secrets/{name}").strip()
         for name in ["model-key", "forge-token", "api-key", "beta-key"]
     }
-    host.succeed("systemctl start mock-model mock-forge mock-http-api mock-public nix-serve fake-accounts")
+    host.succeed("systemctl start mock-model mock-forge mock-http-api mock-self nix-serve fake-accounts")
     for port in [4000, 3000, 3100, 5000]:
         host.wait_for_open_port(port)
     host.wait_for_file("/run/controlroom-accounts/credentials.sock")
@@ -108,7 +109,11 @@ with subtest("the manifest lists the declared agents"):
         ("cache", "cache.internal"),
     }, alpha
     assert alpha["accounts"] == ["mock", "expired"], alpha
-    assert alpha["egress_allow"] == ["public.example.com:8443", "loopback.example.com:4000"], alpha
+    assert alpha["egress_allow"] == [
+        "public.example.com:8443",
+        "loopback.example.com:4000",
+        "self.example.com:8443",
+    ], alpha
     print(json.dumps(manifest, indent=1))
 
 with subtest("the controller's user starts the agent (polkit) and reaches its vsock"):
@@ -117,6 +122,18 @@ with subtest("the controller's user starts the agent (polkit) and reaches its vs
     host.succeed(f"systemctl is-active {EGRESS}")
     out = guest_ok("echo marker-$((6*7)); id -un; hostname")
     assert "marker-42" in out and "agent" in out and ALPHA in out, out
+
+with subtest("the guest's service notifications reach the VM unit as READY=1 only"):
+    # microvm.nix forwards vsock port 8888 to the unit's notify socket; controlroom-vmnotify
+    # sits in between.
+    assert host.succeed(f"systemctl show -p StatusText --value {UNIT}").strip() == "", UNIT
+    for message in ["STATUS=spoofed-by-the-guest", "STOPPING=1", "MAINPID=1", "WATCHDOG=trigger"]:
+        guest_ok(f"printf {message} | socat -T2 - VSOCK-CONNECT:2:8888")
+    for _ in range(5):
+        time.sleep(1)
+        assert host.succeed(f"systemctl is-active {UNIT}").strip() == "active"
+        assert "spoofed" not in host.succeed(f"systemctl show -p StatusText --value {UNIT}")
+    guest_ok("true")
 
 with subtest("the guest has no links or routes, and vsock reaches only its egress"):
     out = guest_ok("ip -o link | cut -d: -f2; echo routes: $(ip route; ip -6 route)")
@@ -139,6 +156,8 @@ with subtest("file routes inject their secret, replacing the guest's"):
     assert "demo service started" in out, out
     entries = [e for e in log_entries() if e.get("route") in ("forge", "api")]
     assert len(entries) == 3 and all(e["status"] == 200 for e in entries), entries
+    # Every log line goes to the journal too.
+    host.wait_until_succeeds(f"journalctl -u {EGRESS} -o cat | grep -F '\"route\":\"forge\"'")
 
 with subtest("account routes come from the credentials socket"):
     for args in ["", "--proxytunnel "]:
@@ -222,6 +241,12 @@ with subtest("CONNECT follows the allowlist and the denied networks, and denials
     assert "not on the allowlist" in blocked["reason"], blocked
     loopback = next(e for e in connects if e["host"] == "loopback.example.com")
     assert "denied networks" in loopback["reason"], loopback
+    # Allowlisted, outside the denied networks, but the host's own address (a site listens).
+    host.wait_until_succeeds("curl -sS http://self.example.com:8443/")
+    rc, out = guest("curl -sS --proxytunnel http://self.example.com:8443/")
+    assert rc != 0 and "403" in out, out
+    own = next(e for e in log_entries() if e["host"] == "self.example.com")
+    assert "this host's own addresses" in own["reason"], own
 
 with subtest("the guest can't reach the host's other services"):
     for target in ["127.0.0.1:4000", f"{ALPHA}:22", "localhost:5000", "192.168.1.1:4000"]:
@@ -295,6 +320,19 @@ with subtest("each agent's egress reaches only its own sockets, logs and credent
     host.fail(as_user("nobody", f"cat {LOG}"))
     host.fail(as_user("nobody", f"{connect}{VSOCK}"))
     host.fail(as_user("nobody", f"{connect}{EGRESS_SOCKET}"))
+    # The VM unit's sockets are owner-only from their creation (UMask); only the guest's vsock
+    # socket opens, to the controller's group.
+    assert host.succeed(f"systemctl show -p UMask --value {UNIT}").strip() == "0077"
+    stats = host.succeed(f"stat -c '%a %n' {RUN}/*").splitlines()
+    modes = {name: mode for mode, name in (line.split(" ", 1) for line in stats)}
+    assert modes == {
+        API: "600",
+        f"{API}.lock": "600",
+        VSOCK: "660",
+        EGRESS_SOCKET: "660",
+        f"{VSOCK}_8888": "700",
+        f"{RUN}/notify.sock": "600",
+    }, modes
     # The credentials socket names the agent by the peer's uid.
     host.succeed("echo '{\"method\":\"route\",\"account\":\"mock\"}' > /tmp/route-request.json")
     out = host.succeed(as_user(
@@ -304,6 +342,14 @@ with subtest("each agent's egress reaches only its own sockets, logs and credent
     assert "not_declared" in out, out
     assert accounts_requests()[-1]["agent"] == BETA
     host.fail(as_user("nobody", f"{connect}/run/controlroom-accounts/credentials.sock"))
+
+with subtest("virtiofsd serves the store read-only, in its sandbox"):
+    args = host.succeed("ps -C virtiofsd -o args=")
+    for flag in ["--readonly", "--sandbox=namespace", "--seccomp=kill"]:
+        assert flag in args, (flag, args)
+    rc, out = guest("sudo mount -o remount,rw /nix/.ro-store; sudo touch /nix/.ro-store/written-by-the-guest")
+    assert rc != 0, out
+    host.fail("test -e /nix/store/written-by-the-guest")
 
 with subtest("the controller manages only the declared agents' VMs"):
     for unit in ["nix-serve.service", EGRESS, "nix-daemon.service"]:

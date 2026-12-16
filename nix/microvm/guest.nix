@@ -21,6 +21,7 @@
 let
   cfg = config.controlroom.guest;
   proxy = "http://127.0.0.1:3128";
+  notifyFilter = "${dirOf cfg.vsockSocket}/notify.sock";
   json = pkgs.formats.json { };
 in
 {
@@ -32,6 +33,10 @@ in
     vmbridge = mkOption {
       type = types.package;
       description = "controlroom-vmbridge.";
+    };
+    vmnotify = mkOption {
+      type = types.package;
+      description = "controlroom-vmnotify (on the host, in the VM's unit).";
     };
     memory = mkOption {
       type = types.int;
@@ -129,13 +134,37 @@ in
         "--vsock"
         "cid=3,socket=${cfg.vsockSocket}"
       ];
+      # microvm.nix forwards what the guest sends to vsock port 8888 (its service notifications)
+      # to the unit's NOTIFY_SOCKET, which takes any message from the unit's processes.
+      # controlroom-vmnotify takes that socket's place and passes on READY=1 only (spec §11.1).
+      # This runs before microvm.nix starts its forwarder.
+      preStart = ''
+        if [ -n "''${NOTIFY_SOCKET:-}" ]; then
+          ${pkgs.coreutils}/bin/rm -f ${notifyFilter}
+          ${cfg.vmnotify}/bin/controlroom-vmnotify --listen ${notifyFilter} --forward "$NOTIFY_SOCKET" &
+          for _ in {1..200}; do
+            [ -S ${notifyFilter} ] && break
+            ${pkgs.coreutils}/bin/sleep 0.05
+          done
+          [ -S ${notifyFilter} ]
+          export NOTIFY_SOCKET=${notifyFilter}
+        fi
+      '';
       shares = [
         {
           tag = "ro-store";
           source = "/nix/store";
           mountPoint = "/nix/.ro-store";
           proto = "virtiofs";
+          # virtiofsd --readonly: the guest can't write to the host's store.
+          readOnly = true;
         }
+      ];
+      # microvm.nix runs virtiofsd as root; it confines itself to the shared directory in its
+      # own namespaces (pivot_root), under seccomp. These are its defaults, pinned.
+      virtiofsd.extraArgs = [
+        "--sandbox=namespace"
+        "--seccomp=kill"
       ];
       writableStoreOverlay = "/nix/.rw-store";
       volumes = [

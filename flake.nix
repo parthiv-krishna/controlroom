@@ -51,6 +51,7 @@
       agentHostFor = pkgs: {
         egress = (rustFor pkgs).controlroomEgress;
         vmbridge = (rustFor pkgs).controlroomVmbridge;
+        vmnotify = (rustFor pkgs).controlroomVmnotify;
       };
       e2eFor =
         pkgs:
@@ -102,6 +103,7 @@
           services.controlroom.agentHost = {
             egress = lib.mkDefault packages.controlroom-egress;
             vmbridge = lib.mkDefault packages.controlroom-vmbridge;
+            vmnotify = lib.mkDefault packages.controlroom-vmnotify;
           };
         };
 
@@ -119,6 +121,7 @@
           controlroom-agentd = rust.controlroomAgentd;
           controlroom-egress = rust.controlroomEgress;
           controlroom-vmbridge = rust.controlroomVmbridge;
+          controlroom-vmnotify = rust.controlroomVmnotify;
           # pi pinned for controlroom: launcher, @controlroom/pi, OAuth helper.
           controlroom-pi = (piFor pkgs).bundle;
           # The Playwright runner of the VM test and the VM test run ($out has its logs).

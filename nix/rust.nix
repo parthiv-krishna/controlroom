@@ -104,6 +104,18 @@ let
     }
   );
 
+  # The filter of an agent VM's service notifications (on the host, in its VM unit).
+  controlroomVmnotify = craneLib.buildPackage (
+    commonArgs
+    // {
+      pname = "controlroom-vmnotify";
+      inherit cargoArtifacts;
+      cargoExtraArgs = "--locked -p controlroom-vsock --bin controlroom-vmnotify";
+      doCheck = false;
+      meta.mainProgram = "controlroom-vmnotify";
+    }
+  );
+
   # The web server with the UI embedded (copied to web/dist, where rust-embed reads it).
   controlroomWeb = craneLib.buildPackage (
     commonArgs
@@ -135,6 +147,7 @@ in
     controlroomAgentd
     controlroomEgress
     controlroomVmbridge
+    controlroomVmnotify
     protocolTsDrift
     ;
 
