@@ -10,10 +10,11 @@
 //!   upstream origins;
 //! - [`credentials_socket`]: the messages an agent's egress exchanges with the accounts
 //!   service;
-//! - [`names`], [`paths`]: validated names and absolute paths.
+//! - [`names`], [`paths`]: validated names and absolute paths;
+//! - [`fsutil`]: private files and directories.
 
 pub mod credentials_socket;
-mod fsutil;
+pub mod fsutil;
 pub mod names;
 pub mod paths;
 pub mod pi_config;

@@ -1,4 +1,5 @@
-//! Small filesystem helpers of the agent-dir writer.
+//! Private files and directories, for everything that keeps state or credentials: the accounts
+//! service's state, the agent daemon's, pi's agent dir.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -17,15 +18,16 @@ pub struct PathIoError {
 }
 
 /// Attaches `path` to an I/O result.
-pub fn at<T>(path: &Path, r: io::Result<T>) -> Result<T, PathIoError> {
+pub(crate) fn at<T>(path: &Path, r: io::Result<T>) -> Result<T, PathIoError> {
     r.map_err(|source| PathIoError {
         path: path.to_owned(),
         source,
     })
 }
 
-/// Creates `dir` and missing parents with mode 0700.
-pub fn create_private_dir(dir: &Path) -> Result<(), PathIoError> {
+/// Creates `dir` and its missing parents with mode 0700.
+pub fn create_private_dir(dir: impl AsRef<Path>) -> Result<(), PathIoError> {
+    let dir = dir.as_ref();
     at(
         dir,
         fs::DirBuilder::new()
@@ -35,8 +37,10 @@ pub fn create_private_dir(dir: &Path) -> Result<(), PathIoError> {
     )
 }
 
-/// Writes `bytes` to `path` atomically (temporary file + rename) with `mode`.
-pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), PathIoError> {
+/// Writes `bytes` to `path` with mode 0600, replacing the file atomically (a temporary file
+/// next to it, fsynced, then renamed).
+pub fn write_private(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), PathIoError> {
+    let path = path.as_ref();
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
     let tmp = path.with_file_name(format!(".{}.tmp", name.unwrap_or_default()));
     let write = || -> io::Result<()> {
@@ -44,7 +48,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> Result<(), PathIoEr
         let mut f = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(mode)
+            .mode(0o600)
             .open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;

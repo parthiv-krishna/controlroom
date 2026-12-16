@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::fsutil::{PathIoError, at, create_private_dir, write_atomic};
+use crate::fsutil::{PathIoError, at, create_private_dir, write_private};
 use crate::paths::AbsPath;
 use crate::stand_ins::{FAR_FUTURE_MS, PLACEHOLDER};
 
@@ -162,7 +162,7 @@ impl PiFiles {
     /// Writes the files into `dir` (created 0700 if missing), replacing the generated ones and
     /// keeping everything else (pi's sessions).
     pub fn write(&self, dir: &AbsPath) -> Result<(), PiConfigError> {
-        create_private_dir(dir.as_path())?;
+        create_private_dir(dir)?;
         for (name, map) in [
             ("settings.json", &self.settings),
             ("models.json", &self.models),
@@ -170,11 +170,11 @@ impl PiFiles {
         ] {
             let mut bytes = serde_json::to_vec_pretty(map).expect("a JSON map serializes");
             bytes.push(b'\n');
-            write_atomic(dir.join(name).as_path(), &bytes, 0o600)?;
+            write_private(dir.join(name), &bytes)?;
         }
         let agents_md = dir.join("AGENTS.md");
         match &self.agents_md {
-            Some(text) => write_atomic(agents_md.as_path(), text.as_bytes(), 0o600)?,
+            Some(text) => write_private(&agents_md, text.as_bytes())?,
             None => remove(&agents_md)?,
         }
         let link = dir.join("skills");
