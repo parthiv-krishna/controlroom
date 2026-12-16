@@ -6,7 +6,7 @@
 //! its subscriptions), so stale or half-open connections never block a reconnect.
 //!
 //! Debug clients (`controlroom-agentd ctl`) don't count as the controller: any number of them may
-//! connect alongside it, read and issue commands, but never consume the mailbox.
+//! connect alongside it, read and issue commands.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -18,14 +18,13 @@ use crate::version::{Capability, ProtocolVersion};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ClientRole {
-    /// The controller: at most one per daemon, and the only client that may use `outbox.*` and
-    /// `inbox.deliver`.
+    /// The controller: at most one per daemon.
     Controller {
         /// The calling controller installation.
         controller_id: ControllerId,
     },
     /// A local debugging client such as `controlroom-agentd ctl`. It may subscribe and issue
-    /// commands, but mailbox methods answer it with `unsupported`.
+    /// commands.
     Debug,
 }
 

@@ -3,7 +3,7 @@ import type { PeerRef } from "./PeerRef";
 import type { PeerRelation } from "./PeerRelation";
 
 /**
- * One entry of a session's contact directory, maintained by the controller.
+ * One entry of a session's contact directory.
  */
 export type Peer = { 
 /**

@@ -139,7 +139,6 @@ fn generated_files_cover_the_api() {
             "Todo.ts",
         ],
     );
-    assert!(!agent.contains_key(Path::new("DaemonMethods.ts")));
     // Ids, cursors and timestamps are plain TS types, never bigint or JsonValue; doc comments
     // never close early (a `*/` inside a Rust doc, e.g. a `**/*` glob, would end the comment).
     for (path, source) in files.iter().chain(&agent) {

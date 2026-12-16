@@ -1,8 +1,8 @@
 //! The agent daemon API: controller ↔ `controlroom-agentd`, over the local unix socket
 //! `/run/controlroom-agent/agentd.sock`.
 //!
-//! The agent daemon runs every pi session on the server. Its mailbox is local (no outbox or
-//! inbox), so the agent daemon never calls the controller.
+//! The agent daemon runs every pi session on the server and delivers mailbox messages between
+//! them itself, so it never calls the controller.
 //!
 //! **Connection lifecycle:**
 //! 1. `hello` first (`hello_required` otherwise), with the single-controller rule

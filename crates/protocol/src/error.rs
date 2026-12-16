@@ -88,8 +88,6 @@ pub enum Resource {
     Agent,
     /// A subscription on this connection.
     Subscription,
-    /// An outbox item.
-    OutboxItem,
     /// A session option (`session.set_option`).
     Option,
     /// A task (UI API).

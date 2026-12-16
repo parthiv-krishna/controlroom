@@ -123,13 +123,9 @@ ulid_id! {
     LoginId
 }
 ulid_id! {
-    /// A mailbox message, shared by the sender's outbox item and the receiver's inbox delivery
-    /// so replies can refer to it.
+    /// A mailbox message, shared by the sender's and the receiver's timeline items so replies
+    /// can refer to it.
     MessageId
-}
-ulid_id! {
-    /// One item in a daemon's durable outbox (`outbox.subscribe`, `outbox.ack`).
-    OutboxId
 }
 ulid_id! {
     /// A subscription handle returned by a `*.subscribe` method and echoed in each of its
