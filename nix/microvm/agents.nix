@@ -17,8 +17,10 @@
 # user start, stop and restart the declared agents' `microvm@` units, and nothing else. Of the
 # guest's service notifications, only READY=1 reaches its unit (controlroom-vmnotify, ./guest.nix).
 #
-# Needs microvm.nix's host module (`microvm.nixosModules.host`; the flake's
-# `nixosModules.agents` imports both).
+# Part of `services.controlroom` (../module.nix); needs microvm.nix's host module
+# (`microvm.nixosModules.host`; the flake's `nixosModules.default` imports both). The
+# controller's user is `controlroom`; the accounts service serves the egress processes on
+# `agentHost.accountsSocket`. Each VM runs the agent daemon (./guest.nix).
 {
   config,
   lib,
@@ -37,6 +39,8 @@ let
   agentsGroup = "controlroom-agents";
   # The egress users: the accounts service's credentials socket.
   credentialsGroup = "controlroom-credentials";
+  # The controller's user (../module.nix).
+  controllerUser = "controlroom";
 
   egressUser = name: "cr-egress-${name}";
   egressUnit = name: "controlroom-egress-${name}";
@@ -276,7 +280,12 @@ let
     environment.systemPackages = agent.packages;
     controlroom.guest = {
       inherit name;
-      inherit (host) vmbridge vmnotify;
+      inherit (host)
+      vmbridge
+      vmnotify
+      agentd
+      piBundle
+      ;
       inherit (agent)
         memory
         vcpus
@@ -361,13 +370,17 @@ in
         type = types.package;
         description = "controlroom-vmnotify (in every agent VM's unit: the guest's service notifications, filtered).";
       };
-      controllerUser = mkOption {
-        type = types.nullOr types.str;
-        default = null;
-        description = "The user that reaches the agents' vsock sockets and logs, and starts and stops their VMs.";
+      agentd = mkOption {
+        type = types.package;
+        description = "controlroom-agentd (in every agent VM: the agent daemon).";
+      };
+      piBundle = mkOption {
+        type = types.package;
+        description = "The controlroom-pi bundle (in every agent VM: pi, @controlroom/pi, the models helper).";
       };
       accountsSocket = mkOption {
         type = types.str;
+        readOnly = true;
         default = "/run/controlroom-accounts/credentials.sock";
         description = "The accounts service's credentials socket (group controlroom-credentials).";
       };
@@ -423,9 +436,7 @@ in
       # cloud-hypervisor reaches each egress listener through its egress user's group.
       // {
         microvm.extraGroups = map egressUser names;
-      }
-      // lib.optionalAttrs (host.controllerUser != null) {
-        ${host.controllerUser}.extraGroups = [ agentsGroup ];
+        ${controllerUser}.extraGroups = [ agentsGroup ];
       };
 
     environment.etc."controlroom/agents.json".source = manifest;
@@ -521,13 +532,13 @@ in
       }) cfg.agents
     );
 
-    security.polkit.enable = lib.mkIf (host.controllerUser != null) true;
-    security.polkit.extraConfig = lib.mkIf (host.controllerUser != null) ''
+    security.polkit.enable = true;
+    security.polkit.extraConfig = ''
       // controlroom starts, stops and restarts its declared agents' VMs, and nothing else.
       polkit.addRule(function (action, subject) {
         var units = ${builtins.toJSON (map (name: "microvm@${name}.service") names)};
         if (action.id == "org.freedesktop.systemd1.manage-units"
-            && subject.user == ${builtins.toJSON host.controllerUser}
+            && subject.user == ${builtins.toJSON controllerUser}
             && units.indexOf(action.lookup("unit")) >= 0
             && ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
           return polkit.Result.YES;

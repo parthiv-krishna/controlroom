@@ -63,8 +63,8 @@ let
     }
   );
 
-  # The agent daemon for the controlroom server (services.controlroom.agent): runs every pi
-  # session; its supervisors are started from this binary's own path.
+  # The agent daemon in every agent VM: runs the agent's pi sessions; its supervisors are
+  # started from this binary's own path.
   controlroomAgentd = craneLib.buildPackage (
     commonArgs
     // {
@@ -77,6 +77,18 @@ let
         [ "$($out/bin/controlroom-agentd --version)" = "controlroom-agentd ${commonArgs.version}" ]
       '';
       meta.mainProgram = "controlroom-agentd";
+    }
+  );
+
+  # The accounts service on the host (spec §11.3): model accounts, sign-ins, credentials.
+  controlroomAccounts = craneLib.buildPackage (
+    commonArgs
+    // {
+      pname = "controlroom-accounts";
+      inherit cargoArtifacts;
+      cargoExtraArgs = "--locked -p controlroom-accounts";
+      doCheck = false;
+      meta.mainProgram = "controlroom-accounts";
     }
   );
 
@@ -145,6 +157,7 @@ in
     binaries
     controlroomWeb
     controlroomAgentd
+    controlroomAccounts
     controlroomEgress
     controlroomVmbridge
     controlroomVmnotify
@@ -163,8 +176,8 @@ in
 
   test = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
 
-  # The real pi request path of a pasted Anthropic subscription token: the agent daemon's
-  # ignored `pi_subscription_token` test, run against `piBundle` (controlroom-pi).
+  # The real pi request path of the stand-ins `models.configure` gives an agent's pi: the agent
+  # daemon's ignored `pi_subscription_token` test, run against `piBundle` (controlroom-pi).
   piSubscriptionToken =
     piBundle:
     craneLib.cargoTest (

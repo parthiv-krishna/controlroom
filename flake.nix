@@ -42,25 +42,34 @@
       webFor = pkgs: import ./nix/web.nix { inherit pkgs; };
       piFor = pkgs: import ./nix/pi.nix { inherit pkgs; };
       extensionFor = pkgs: import ./nix/extension.nix { inherit pkgs; };
-      # services.controlroom.agent's packages.
-      agentFor = pkgs: {
-        package = (rustFor pkgs).controlroomAgentd;
-        piBundle = (piFor pkgs).bundle;
-      };
-      # services.controlroom.agentHost's packages.
+      # services.controlroom.agentHost's packages (the agents' egress and VMs).
       agentHostFor = pkgs: {
         egress = (rustFor pkgs).controlroomEgress;
         vmbridge = (rustFor pkgs).controlroomVmbridge;
         vmnotify = (rustFor pkgs).controlroomVmnotify;
+        agentd = (rustFor pkgs).controlroomAgentd;
+        piBundle = (piFor pkgs).bundle;
+      };
+      # services.controlroom.accounts's packages.
+      accountsFor = pkgs: {
+        package = (rustFor pkgs).controlroomAccounts;
+        piBundle = (piFor pkgs).bundle;
+      };
+      # The microVM tests' inputs.
+      microvmFor = pkgs: {
+        inherit nixpkgs;
+        microvmHost = microvm.nixosModules.host;
+        agentHost = agentHostFor pkgs;
       };
       e2eFor =
         pkgs:
         import ./nix/tests/e2e.nix {
           inherit pkgs;
+          inherit (microvmFor pkgs) microvmHost agentHost;
           module = ./nix/module.nix;
           rust = rustFor pkgs;
           web = webFor pkgs;
-          agent = agentFor pkgs;
+          accounts = accountsFor pkgs;
         };
       rustFor =
         pkgs:
@@ -70,27 +79,9 @@
         };
     in
     {
-      # services.controlroom (with services.controlroom.agent), the packages defaulting to this
-      # flake's own.
+      # services.controlroom: the web server with the controller, the accounts service and the
+      # agents (microvm.nix's host module), the packages defaulting to this flake's own.
       nixosModules.default =
-        { lib, pkgs, ... }:
-        let
-          packages = self.packages.${pkgs.stdenv.hostPlatform.system};
-        in
-        {
-          imports = [ ./nix/module.nix ];
-          services.controlroom = {
-            package = lib.mkDefault packages.controlroom-web;
-            agent = {
-              package = lib.mkDefault packages.controlroom-agentd;
-              piBundle = lib.mkDefault packages.controlroom-pi;
-            };
-          };
-        };
-
-      # services.controlroom.agents and services.controlroom.agentHost (agents as microVMs,
-      # nix/microvm/agents.nix), with microvm.nix's host module and this flake's packages.
-      nixosModules.agents =
         { lib, pkgs, ... }:
         let
           packages = self.packages.${pkgs.stdenv.hostPlatform.system};
@@ -98,12 +89,21 @@
         {
           imports = [
             microvm.nixosModules.host
-            ./nix/microvm/agents.nix
+            ./nix/module.nix
           ];
-          services.controlroom.agentHost = {
-            egress = lib.mkDefault packages.controlroom-egress;
-            vmbridge = lib.mkDefault packages.controlroom-vmbridge;
-            vmnotify = lib.mkDefault packages.controlroom-vmnotify;
+          services.controlroom = {
+            package = lib.mkDefault packages.controlroom-web;
+            accounts = {
+              package = lib.mkDefault packages.controlroom-accounts;
+              piBundle = lib.mkDefault packages.controlroom-pi;
+            };
+            agentHost = {
+              egress = lib.mkDefault packages.controlroom-egress;
+              vmbridge = lib.mkDefault packages.controlroom-vmbridge;
+              vmnotify = lib.mkDefault packages.controlroom-vmnotify;
+              agentd = lib.mkDefault packages.controlroom-agentd;
+              piBundle = lib.mkDefault packages.controlroom-pi;
+            };
           };
         };
 
@@ -118,11 +118,12 @@
           inherit (rust) binaries;
           web-dist = web.dist;
           controlroom-web = rust.controlroomWeb;
+          controlroom-accounts = rust.controlroomAccounts;
           controlroom-agentd = rust.controlroomAgentd;
           controlroom-egress = rust.controlroomEgress;
           controlroom-vmbridge = rust.controlroomVmbridge;
           controlroom-vmnotify = rust.controlroomVmnotify;
-          # pi pinned for controlroom: launcher, @controlroom/pi, OAuth helper.
+          # pi pinned for controlroom: launcher, @controlroom/pi, OAuth and models helpers.
           controlroom-pi = (piFor pkgs).bundle;
           # The Playwright runner of the VM test and the VM test run ($out has its logs).
           vm-e2e-runner = web.e2eVm;
@@ -130,15 +131,6 @@
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           vm-e2e-run = (e2eFor pkgs).run;
           vm-e2e-driver = (e2eFor pkgs).test.driver;
-          # One agent microVM with its egress, mock upstreams and a stand-in credentials socket
-          # (nested KVM; minutes). Not a check: `nix build -L .#microvm-test`.
-          microvm-test = import ./nix/tests/microvm.nix {
-            inherit pkgs nixpkgs;
-            agentsModule = ./nix/microvm/agents.nix;
-            microvmHost = microvm.nixosModules.host;
-            agentHost = agentHostFor pkgs;
-            rust = rustFor pkgs;
-          };
         }
       );
 
@@ -160,7 +152,7 @@
           web-check = web.check;
           # @controlroom/pi's unit tests.
           extension-pi = (extensionFor pkgs).check;
-          # pi sends a pasted Anthropic subscription token's stand-in as a subscription's.
+          # pi takes the code path of each stand-in models.configure gives it.
           agentd-pi-subscription-token = rust.piSubscriptionToken (piFor pkgs).bundle;
           # No trace of removed concepts or use-case terms (nix/concept-ban.toml).
           concept-ban = import ./nix/concept-ban.nix {
@@ -171,19 +163,32 @@
           module-eval = import ./nix/tests/module-eval.nix {
             inherit pkgs;
             module = ./nix/module.nix;
+            microvmHost = microvm.nixosModules.host;
           };
         }
         // (piFor pkgs).checks
-        # The browser end-to-end test in NixOS VMs (needs KVM): x86_64 only.
+        # The NixOS VM tests (need KVM; the microVM ones nested KVM): x86_64 only.
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # The browser end-to-end test: web server, agent daemon and the mock model on one VM.
+          # The browser end-to-end test: web, controller, accounts, one agent microVM with its
+          # egress and agent daemon, the mock model and a mock push service.
           vm-e2e = (e2eFor pkgs).check;
+          # The agents' isolation: one agent microVM with its egress, mock upstreams and a
+          # stand-in credentials socket (links, routes, rules, CONNECT policy, separation).
+          microvm-test = import ./nix/tests/microvm.nix (
+            microvmFor pkgs
+            // {
+              inherit pkgs;
+              agentsModule = ./nix/microvm/agents.nix;
+              rust = rustFor pkgs;
+            }
+          );
           # services.controlroom in a VM: secrets, OIDC rendering, systemd hardening, exposure.
           vm-module = import ./nix/tests/module.nix {
             inherit pkgs;
             module = ./nix/module.nix;
+            microvmHost = microvm.nixosModules.host;
             package = rust.controlroomWeb;
-            agent = agentFor pkgs;
+            accounts = accountsFor pkgs;
           };
         }
       );

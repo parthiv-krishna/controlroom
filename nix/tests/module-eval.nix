@@ -3,7 +3,12 @@
 # evaluation, no VM: the runtime side is ./module.nix.
 #
 #   nix build .#checks.x86_64-linux.module-eval
-{ pkgs, module }:
+{
+  pkgs,
+  module,
+  # microvm.nix's host module (services.controlroom declares agents on it).
+  microvmHost,
+}:
 let
   inherit (pkgs) lib;
 
@@ -12,6 +17,7 @@ let
     import "${pkgs.path}/nixos/lib/eval-config.nix" {
       system = null;
       modules = [
+        microvmHost
         module
         {
           nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
@@ -21,7 +27,7 @@ let
             enable = true;
             # Never built: only the module's own logic is evaluated.
             package = pkgs.emptyDirectory;
-            agent = {
+            accounts = {
               package = pkgs.emptyDirectory;
               piBundle = pkgs.emptyDirectory;
             };
@@ -104,7 +110,8 @@ let
     oidcRendered = {
       settings = {
         listen = "127.0.0.1:8080";
-        agentd_socket = "/run/controlroom-agent/agentd.sock";
+        agents_manifest = "/etc/controlroom/agents.json";
+        accounts_socket = "/run/controlroom-accounts/models.sock";
         public_url = "https://controlroom.example.com";
         auth = {
           mode = "oidc";
@@ -131,7 +138,8 @@ let
     devTokenRendered = {
       settings = {
         listen = "127.0.0.1:9000";
-        agentd_socket = "/run/controlroom-agent/agentd.sock";
+        agents_manifest = "/etc/controlroom/agents.json";
+        accounts_socket = "/run/controlroom-accounts/models.sock";
         auth.mode = "dev-token";
         session_ttl_days = 7;
       };

@@ -103,23 +103,23 @@ with subtest("the process runs sandboxed"):
     assert re.search(r"(?m)^CapBnd:\s+0+$", proc), "an empty bounding set"
     assert re.search(r"(?m)^NoNewPrivs:\s+1$", proc), "no new privileges"
     assert re.search(r"(?m)^Seccomp:\s+2$", proc), "a seccomp filter"
-    # A dynamic user, named after the unit.
+    # Its own static user (polkit and the agents' sockets name it), in the accounts service's
+    # group for its models socket.
     user = server.succeed(f"stat -c %U /proc/{pid}").strip()
     assert user == "controlroom", user
-    # The state directory is private (systemd may idmap it, so its owner on the host varies).
-    state = server.succeed("stat -c %a /var/lib/private /var/lib/private/controlroom").split()
-    assert state == ["700", "700"], state
-    server.succeed("test -s /var/lib/private/controlroom/controlroom.sqlite")
+    assert "controlroom-accounts" in server.succeed("id -nG controlroom").split()
+    assert server.succeed("stat -c '%a %U' /var/lib/controlroom").split() == ["700", "controlroom"]
+    server.succeed("test -s /var/lib/controlroom/controlroom.sqlite")
     # MemoryDenyWriteExecute and the rest are in force, and the server runs with them.
     for setting in ("MemoryDenyWriteExecute=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
         server.succeed(f"systemctl show controlroom | grep -qx {setting}")
 
 with subtest("the state survives a restart"):
-    before = server.succeed("stat -c %i /var/lib/private/controlroom/controlroom.sqlite")
+    before = server.succeed("stat -c %i /var/lib/controlroom/controlroom.sqlite")
     server.succeed("systemctl restart controlroom")
     server.wait_for_open_port(8080)
     assert status(curl("/auth/session")) == 401
-    assert server.succeed("stat -c %i /var/lib/private/controlroom/controlroom.sqlite") == before
+    assert server.succeed("stat -c %i /var/lib/controlroom/controlroom.sqlite") == before
 
 with subtest("systemd-analyze security"):
     report = server.succeed("systemd-analyze security --no-pager controlroom.service")
@@ -127,34 +127,31 @@ with subtest("systemd-analyze security"):
     exposure = float(find(r"Overall exposure level for controlroom\.service: (\d+\.\d+)", report))
     assert exposure <= MAX_EXPOSURE, f"exposure {exposure} > {MAX_EXPOSURE}"
 
-with subtest("the agent daemon runs as its own user and serves the web server"):
-    server.wait_for_unit("controlroom-agent.service")
-    socket = "/run/controlroom-agent/agentd.sock"
-    server.wait_until_succeeds(f"test -S {socket}")
-    owner = server.succeed(f"stat -c '%U %G %a' {socket} /run/controlroom-agent").split("\n")
-    assert owner[0] == "controlroom-agent controlroom-agent 660", owner
-    assert owner[1] == "controlroom-agent controlroom-agent 750", owner
-    # The web server (a dynamic user in the group) connects; nobody else may.
-    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'connected to the agent daemon'")
-    server.fail(f"su -s /bin/sh nobody -c 'test -w {socket}'")
-    pid = server.succeed("systemctl show -p MainPID --value controlroom-agent").strip()
-    assert server.succeed(f"stat -c %U /proc/{pid}").strip() == "controlroom-agent"
+with subtest("the accounts service runs as its own user, its sockets for their users only"):
+    server.wait_for_unit("controlroom-accounts.service")
+    models = "/run/controlroom-accounts/models.sock"
+    credentials = "/run/controlroom-accounts/credentials.sock"
+    server.wait_until_succeeds(f"test -S {models} -a -S {credentials}")
+    modes = server.succeed(f"stat -c '%U %G %a' {models} {credentials} /var/lib/controlroom-accounts").split("\n")
+    assert modes[0] == "controlroom-accounts controlroom-accounts 660", modes
+    assert modes[1] == "controlroom-accounts controlroom-credentials 660", modes
+    assert modes[2] == "controlroom-accounts controlroom-accounts 700", modes
+    # The web server (in the service's group) may connect; nobody else, and not to the
+    # credentials socket, which is the egress users'.
+    server.succeed(f"su -s /bin/sh controlroom -c 'test -w {models}'")
+    server.fail(f"su -s /bin/sh controlroom -c 'test -w {credentials}'")
+    server.fail(f"su -s /bin/sh nobody -c 'test -w {models}'")
+    pid = server.succeed("systemctl show -p MainPID --value controlroom-accounts").strip()
+    assert server.succeed(f"stat -c %U /proc/{pid}").strip() == "controlroom-accounts"
     proc = server.succeed(f"cat /proc/{pid}/status")
     assert re.search(r"(?m)^CapEff:\s+0+$", proc), "no capabilities"
     assert re.search(r"(?m)^NoNewPrivs:\s+1$", proc), "no new privileges"
-    for setting in ("KillMode=process", "MemoryDenyWriteExecute=no", "ProtectSystem=strict", "ProtectHome=yes"):
-        server.succeed(f"systemctl show controlroom-agent | grep -qx {setting}")
-    # The daemon's CLI and the bundle are on the agent user's login PATH; its doctor (as an
-    # admin would run it, without flags) finds the daemon's directories through
-    # /etc/controlroom-agent/agentd.toml.
-    print(server.succeed("su -l controlroom-agent -c 'command -v controlroom-agentd controlroom-pi controlroom-pi-models'"))
-    doctor = server.succeed("su -l controlroom-agent -c 'controlroom-agentd doctor'")
-    report = json.loads(doctor)
-    assert [a["status"] for a in report["agents"]] == ["ok"], doctor
-    assert report["agents_config"] == "/etc/controlroom-agent/agents.toml", doctor
-    print(server.succeed("systemd-analyze security --no-pager controlroom-agent.service | tail -n 1"))
-    server.succeed("test -d /var/lib/controlroom-agent")
-    # A restart of the agent daemon: the web server reconnects.
-    server.succeed("systemctl restart controlroom-agent")
-    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'agent daemon connection lost'")
-    server.wait_until_succeeds("test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -ge 2")
+    for setting in ("ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes"):
+        server.succeed(f"systemctl show controlroom-accounts | grep -qx {setting}")
+    # Its CLI and the bundle are on its user's PATH, for a sign-in from a terminal.
+    print(server.succeed("su -s /bin/sh -l controlroom-accounts -c 'command -v controlroom-accounts controlroom-pi controlroom-pi-models'"))
+    print(server.succeed("systemd-analyze security --no-pager controlroom-accounts.service | tail -n 1"))
+    # No agent is declared: the manifest says so, and so does the web server.
+    manifest = json.loads(server.succeed("cat /etc/controlroom/agents.json"))
+    assert manifest == {"version": 1, "agents": []}, manifest
+    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'no agent declared'")

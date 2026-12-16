@@ -1,5 +1,5 @@
-"""Test-only command channel into an agent VM (./microvm.nix), on the guest agent daemon's
-vsock port until that daemon exists.
+"""Test-only command channel into an agent VM (./microvm.nix, ./e2e.nix), on a vsock port next to
+the agent daemon's.
 
 Usage:
   microvm-exec serve PORT              in the guest: run each request's command as this user

@@ -36,7 +36,7 @@ def as_controller(command: str) -> str:
 def guest(command: str, timeout: int = 900) -> tuple[int, str]:
     """Runs `command` in a login shell as `agent` in the guest; returns (status, output)."""
     return host.execute(
-        as_controller(f"microvm-exec run {VSOCK} 1024 {shlex.quote(command)}"),
+        as_controller(f"microvm-exec run {VSOCK} 1025 {shlex.quote(command)}"),
         timeout=timeout,
     )
 
@@ -67,7 +67,7 @@ def start_vm(label: str) -> None:
     # Type=notify: returns once the guest's systemd reports it booted.
     host.succeed(as_controller(f"systemctl start {UNIT}"), timeout=600)
     measure(f"{label}_unit_ready_s", round(time.monotonic() - started, 2))
-    host.wait_until_succeeds(as_controller(f"microvm-exec run {VSOCK} 1024 true"), timeout=600)
+    host.wait_until_succeeds(as_controller(f"microvm-exec run {VSOCK} 1025 true"), timeout=600)
     measure(f"{label}_guest_ready_s", round(time.monotonic() - started, 2))
 
 
@@ -371,7 +371,7 @@ with subtest("home and state survive a restart; the store overlay is scratch"):
     guest_ok("echo v1 > ~/work/state.txt && sudo sh -c 'echo s1 > /var/lib/controlroom/state.txt' && sync")
     started = time.monotonic()
     host.succeed(as_controller(f"systemctl restart {UNIT}"), timeout=600)
-    host.wait_until_succeeds(as_controller(f"microvm-exec run {VSOCK} 1024 true"), timeout=600)
+    host.wait_until_succeeds(as_controller(f"microvm-exec run {VSOCK} 1025 true"), timeout=600)
     measure("warm_reboot_guest_ready_s", round(time.monotonic() - started, 2))
     assert guest_ok("cat ~/work/state.txt").strip() == "v1"
     assert guest_ok("sudo cat /var/lib/controlroom/state.txt").strip() == "s1"

@@ -59,11 +59,6 @@ match = "'?@oxc-project/types"
 reason = "a third-party package's name"
 
 [[allow]]
-path = "crates/agentd/src/environment.rs"
-match = '"AWS_PROFILE"'
-reason = "a provider SDK's environment variable"
-
-[[allow]]
 path = "crates/web/src/config/*.rs"
 match = '`profile`|"profile"'
 reason = "the standard OIDC `profile` scope"

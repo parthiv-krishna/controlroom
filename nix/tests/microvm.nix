@@ -9,12 +9,13 @@
 # and a stand-in for the accounts service's credentials socket. The node `public` is a site on
 # the test LAN (the internet here: alpha's denied networks leave the LAN out).
 # The guest is driven through a test-only command channel on vsock (./microvm-exec.py), not
-# part of the product. The script (./microvm.py) prints `MEASURE <name> <value>` lines.
+# part of the product; its agent daemon runs but has no controller here (./e2e.nix has one).
+# The script (./microvm.py) prints `MEASURE <name> <value>` lines.
 #
-# Not part of `nix flake check` (minutes, nested KVM):
+# A `nix flake check` check (nested KVM, minutes): the agents' isolation is gated.
 #
-#   nix build -L .#microvm-test
-#   nix build .#microvm-test.driver -o driver && driver/bin/nixos-test-driver   # iterate
+#   nix build -L .#checks.x86_64-linux.microvm-test
+#   nix build .#checks.x86_64-linux.microvm-test.driver -o driver && driver/bin/nixos-test-driver
 {
   pkgs,
   # The flake's nixpkgs input (the guest's `nixpkgs`, whose `hello` the cache serves).
@@ -50,10 +51,10 @@ let
     };
   };
 
-  # Test-only: the command channel into the guest, on the guest agent daemon's port.
+  # Test-only: the command channel into the guest, next to the agent daemon's port.
   execModule = {
     systemd.services.microvm-test-exec = {
-      description = "test-only command channel (vsock port 1024)";
+      description = "test-only command channel (vsock port 1025)";
       wantedBy = [ "multi-user.target" ];
       path = [ pkgs.bash ];
       environment.HOME = "/home/agent";
@@ -61,7 +62,7 @@ let
         User = "agent";
         Group = "users";
         WorkingDirectory = "/home/agent";
-        ExecStart = "${exec}/bin/microvm-exec serve 1024";
+        ExecStart = "${exec}/bin/microvm-exec serve 1025";
         Restart = "always";
       };
     };
@@ -137,9 +138,7 @@ pkgs.testers.runNixOSTest {
         pkgs.socat
       ];
 
-      services.controlroom.agentHost = agentHost // {
-        controllerUser = "controlroom";
-      };
+      services.controlroom.agentHost = agentHost;
 
       services.controlroom.agents.agent-alpha = {
         memory = 2048;

@@ -1,6 +1,15 @@
-# The NixOS module `services.controlroom` (spec §14): controlroom-web as a hardened systemd
-# service, next to the agent daemon that runs the pi sessions (`services.controlroom.agent`,
-# ./agent-module.nix). The flake exports it as `nixosModules.default`, with the packages
+# The NixOS module `services.controlroom` (spec §14): the controlroom host.
+#
+# - `controlroom`: controlroom-web with the controller, a hardened unit as the static user
+#   `controlroom` (it joins the agents' group, `controlroom-agents`, to reach their vsock sockets,
+#   and the accounts service's group to reach its models socket). It holds no provider secret.
+# - `controlroom-accounts` (`services.controlroom.accounts`): the accounts service, as its own
+#   user: the model accounts and their sign-ins, its models socket for the controller and its
+#   credentials socket for the egress processes.
+# - the agents (`services.controlroom.agents.<name>`, ./microvm/agents.nix): each a microVM with
+#   its egress unit; the manifest /etc/controlroom/agents.json is how the controller finds them.
+#
+# The flake exports it as `nixosModules.default`, with microvm.nix's host module and the packages
 # defaulting to the flake's own.
 #
 # Secrets never enter the Nix store: they are absolute paths to files (e.g. sops-nix or agenix
@@ -37,9 +46,14 @@ let
   isLoopback = lib.hasPrefix "127." cfg.listenAddress || cfg.listenAddress == "::1";
 
   configFile = settingsFormat.generate "controlroom-web.toml" cfg.settings;
+
+  # The accounts service's models socket (for the controller); its credentials socket (for the
+  # egress processes) is `agentHost.accountsSocket`.
+  modelsSocket = "/run/controlroom-accounts/models.sock";
+  accountsState = "/var/lib/controlroom-accounts";
 in
 {
-  imports = [ ./agent-module.nix ];
+  imports = [ ./microvm/agents.nix ];
 
   options.services.controlroom = {
     enable = lib.mkEnableOption "controlroom, the web server supervising pi coding agents";
@@ -149,6 +163,20 @@ in
       };
     };
 
+    accounts = {
+      package = mkOption {
+        type = types.package;
+        description = "The controlroom-accounts package.";
+      };
+      piBundle = mkOption {
+        type = types.package;
+        description = ''
+          The controlroom-pi bundle the accounts service signs in and refreshes sign-ins with
+          (pi's own flows), and lists pi's providers and models with.
+        '';
+      };
+    };
+
     settings = mkOption {
       type = types.submodule { freeformType = settingsFormat.type; };
       default = { };
@@ -195,8 +223,9 @@ in
         inherit listen;
         # Relative secret paths name credentials (LoadCredential below).
         auth.mode = cfg.auth.mode;
+        agents_manifest = "/etc/controlroom/agents.json";
+        accounts_socket = modelsSocket;
       }
-      (lib.mkIf cfg.agent.enable { agentd_socket = cfg.agent.socket; })
       (lib.mkIf (cfg.publicUrl != null) { public_url = cfg.publicUrl; })
       (lib.mkIf (cfg.auth.mode == "oidc") {
         auth.oidc = {
@@ -220,15 +249,103 @@ in
       })
     ];
 
+    # Also without agents (./microvm/agents.nix writes it with them), so the controller tells
+    # none from a broken install.
+    environment.etc."controlroom/agents.json".source = cfg.agentHost.manifest;
+
+    users.users = {
+      # The controller: the agents' vsock sockets (controlroom-agents, joined in
+      # ./microvm/agents.nix) and the accounts service's models socket.
+      controlroom = {
+        isSystemUser = true;
+        group = "controlroom";
+        extraGroups = [ "controlroom-accounts" ];
+      };
+      # Run its CLI as this user: `sudo -u controlroom-accounts controlroom-accounts login <p>`.
+      controlroom-accounts = {
+        isSystemUser = true;
+        group = "controlroom-accounts";
+        # To give the credentials socket to the egress users' group.
+        extraGroups = [ "controlroom-credentials" ];
+        home = accountsState;
+        packages = [
+          cfg.accounts.package
+          cfg.accounts.piBundle
+        ];
+      };
+    };
+    users.groups = {
+      controlroom = { };
+      controlroom-accounts = { };
+      controlroom-credentials = { };
+    };
+
+    systemd.services.controlroom-accounts = {
+      description = "controlroom accounts service (model accounts and their credentials)";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      # pi's own sign-in, refresh and model list (the bundle's helpers, on PATH).
+      path = [ cfg.accounts.piBundle ];
+      serviceConfig = {
+        ExecStart = lib.concatStringsSep " " [
+          (lib.getExe cfg.accounts.package)
+          "serve"
+          "--models-socket ${modelsSocket}"
+          "--credentials-socket ${cfg.agentHost.accountsSocket}"
+          "--credentials-socket-group controlroom-credentials"
+          "--manifest /etc/controlroom/agents.json"
+        ];
+        User = "controlroom-accounts";
+        Group = "controlroom-accounts";
+        Restart = "on-failure";
+        RestartSec = "5s";
+        StateDirectory = "controlroom-accounts";
+        StateDirectoryMode = "0700";
+        # Its sockets carry their own modes and groups.
+        RuntimeDirectory = "controlroom-accounts";
+        RuntimeDirectoryMode = "0755";
+        UMask = "0077";
+        OOMScoreAdjust = -500;
+
+        # Hardening that leaves Node (pi's sign-in and refresh) working: no
+        # MemoryDenyWriteExecute.
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectClock = true;
+        ProtectControlGroups = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectKernelTunables = true;
+        ProtectProc = "invisible";
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" ];
+      };
+    };
+
     systemd.services.controlroom = {
       description = "controlroom web server";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
+      # The accounts service's socket exists before the controller connects (it retries anyway).
       after = [
         "network-online.target"
-      ]
-      # The agent daemon's socket exists before the controller connects (it retries anyway).
-      ++ lib.optional cfg.agent.enable "controlroom-agent.service";
+        "controlroom-accounts.service"
+      ];
       # Keep restarting (e.g. while a credential is still missing) instead of giving up.
       startLimitIntervalSec = 0;
 
@@ -237,17 +354,17 @@ in
         Restart = "on-failure";
         RestartSec = "5s";
 
-        DynamicUser = true;
-        # /var/lib/private/controlroom, exposed as /var/lib/controlroom ($STATE_DIRECTORY).
+        User = "controlroom";
+        Group = "controlroom";
+        # /var/lib/controlroom ($STATE_DIRECTORY).
         StateDirectory = "controlroom";
         StateDirectoryMode = "0700";
         UMask = "0077";
+        OOMScoreAdjust = -500;
         LoadCredential = lib.mapAttrsToList (name: file: "${name}:${toString file}") loadedCredentials;
-        # The agent daemon's socket (group controlroom-agent, mode 0660).
-        SupplementaryGroups = lib.optional cfg.agent.enable "controlroom-agent";
 
-        # Hardening. The server only serves HTTP, talks to the agent daemon's socket and HTTPS to
-        # the identity provider and push services; it starts no processes.
+        # Hardening. The server serves HTTP, talks to the agents' and the accounts service's
+        # sockets and HTTPS to the identity provider and push services; it starts no processes.
         CapabilityBoundingSet = "";
         AmbientCapabilities = "";
         NoNewPrivileges = true;
@@ -255,7 +372,6 @@ in
         ProtectHome = true;
         PrivateTmp = true;
         PrivateDevices = true;
-        PrivateUsers = true;
         PrivateIPC = true;
         DevicePolicy = "closed";
         ProtectClock = true;

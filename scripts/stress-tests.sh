@@ -75,8 +75,8 @@ cargo_args() {
 	web) echo "-p controlroom-web --lib --test integration" ;;
 	# Every other test.
 	other)
-		echo "-p controlroom-credentials -p controlroom-drivers -p controlroom-e2e -p controlroom-fake-agent -p controlroom-fixture-tool -p controlroom-protocol -p controlroom-transcript"
-		echo "-p controlroom-agentd --lib --bins --test credential --test ctl_render"
+		echo "-p controlroom-accounts -p controlroom-credentials -p controlroom-drivers -p controlroom-e2e -p controlroom-fake-agent -p controlroom-fixture-tool -p controlroom-protocol -p controlroom-transcript"
+		echo "-p controlroom-agentd --lib --bins --test ctl_render"
 		;;
 	*) return 1 ;;
 	esac

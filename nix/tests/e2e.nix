@@ -1,46 +1,45 @@
-# The browser end-to-end test (spec §14) in a NixOS VM: `server` runs everything of controlroom
-# through the NixOS module (../module.nix): controlroom-web (dev-token mode on loopback) and
-# controlroom-agentd (services.controlroom.agent) with the controlroom-pi bundle, so every pi runs
-# here with its builtin tools, against the fixture tool's mock model. **Temporary:** pi runs
-# unconfined as the agent user until agents run in VMs, and the mock model takes the sessions'
-# stand-in keys until the credential proxy injects real ones. A mock push service stands in for
-# Web Push. Headless Chromium drives the UI (web/e2e-vm).
+# The browser end-to-end test (spec §14) in a NixOS VM with nested KVM: `server` is a
+# controlroom host through the NixOS module (../module.nix): controlroom-web with the controller
+# (dev-token mode on loopback), the accounts service, and one agent, `agent-alpha`, a microVM with
+# its egress proxy and the agent daemon inside, running pi (the controlroom-pi bundle) with its
+# builtin tools as `agent`. The agent declares the accounts `mock` (a gateway the models scenario
+# adds to the fixture tool's mock model, which requires its key) and `openai-codex` (an expired
+# sign-in the credential scenario adds). A mock push service stands in for Web Push. Headless
+# Chromium drives the UI (web/e2e-vm).
 #
 # The test script (./e2e.py) runs one Playwright spec per scenario and does what a user or an
-# operator would do in between: restart the agent daemon, release a waiting command.
+# operator would do in between: restart the agent daemon (in the VM) and the controller, release a
+# waiting command, put a sign-in into the accounts service. It reads the guest through a
+# test-only command channel on vsock (./microvm-exec.py), not part of the product.
 #
 # `run` always succeeds: its $out holds `status`, `seconds` (how long it took) and, on failure,
-# the Playwright traces and the server, agent daemon and mock-model logs. `check` fails unless
-# the run passed, pointing at them. A failed run is cached like any build: delete it to run it
-# again (`--rebuild` runs it but keeps the first output, since logs differ).
+# the Playwright traces and the host's, accounts', egress's and agent daemon's logs. `check` fails
+# unless the run passed, pointing at them. A failed run is cached like any build: delete it to
+# run it again (`--rebuild` runs it but keeps the first output, since logs differ).
 #
 #   nix build .#checks.x86_64-linux.vm-e2e     # the gate
 #   nix store delete $(nix path-info .#vm-e2e-run) && nix build -L .#vm-e2e-run   # run again
 #   nix build .#vm-e2e-run -o result           # result/ holds the logs
 #   nix build .#vm-e2e-driver -o driver && mkdir out \
 #     && TMPDIR=$(mktemp -d) driver/bin/nixos-test-driver -o out   # outside the sandbox
-#     (faster to iterate; `--test-script` runs an edited copy of the script on the same VM)
 {
   pkgs,
   module,
   rust,
   web,
-  # services.controlroom.agent's packages: {package, piBundle}.
-  agent,
+  # services.controlroom.accounts's packages: {package, piBundle}.
+  accounts,
+  # services.controlroom.agentHost's packages.
+  agentHost,
+  # microvm.nix's host module.
+  microvmHost,
 }:
 let
-  # The server's throwaway secrets.
+  # The host's throwaway secrets.
   secrets = "/var/lib/controlroom-e2e";
 
-  # The mock model, on the server's loopback (where pi runs).
+  # The mock model, on the host's loopback (where the agent's egress reaches it).
   mockPort = 4000;
-  mockOrigin = "http://127.0.0.1:${toString mockPort}";
-
-  # The agent command: controlroom-pi, offline.
-  piOffline = pkgs.writeShellScriptBin "pi-offline" ''
-    export PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 PI_TELEMETRY=0
-    exec controlroom-pi -- "$@"
-  '';
 
   pushAddress = "11.0.0.1";
   pushTls = pkgs.runCommand "push-mock-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -80,19 +79,54 @@ let
         print(f"TLS handshake for {server_name}: {outcome}", flush=True)
   '';
 
+  exec = pkgs.writers.writePython3Bin "microvm-exec" { flakeIgnore = [ "E501" ]; } (
+    builtins.readFile ./microvm-exec.py
+  );
+
+  # Test-only, in the agent's VM: the command channel (as `agent`, who has sudo) and the agent
+  # daemon's debug log.
+  guestModule = {
+    systemd.services.microvm-test-exec = {
+      description = "test-only command channel (vsock port 1025)";
+      wantedBy = [ "multi-user.target" ];
+      path = [ pkgs.bash ];
+      environment.HOME = "/home/agent";
+      serviceConfig = {
+        User = "agent";
+        Group = "users";
+        WorkingDirectory = "/home/agent";
+        ExecStart = "${exec}/bin/microvm-exec serve 1025";
+        Restart = "always";
+      };
+    };
+    systemd.services.controlroom-agentd.environment.CONTROLROOM_AGENTD_LOG = "info,controlroom_runtime=debug,controlroom_agentd=debug";
+  };
+
   secretsUnit = [ "controlroom-e2e-secrets.service" ];
 
   test = pkgs.testers.runNixOSTest {
     name = "controlroom-e2e";
 
     nodes.server = {
-      imports = [ module ];
+      imports = [
+        microvmHost
+        module
+      ];
       virtualisation = {
-        memorySize = 4096;
+        memorySize = 8192;
         cores = 4;
+        diskSize = 8192;
+        # Nested KVM for the agent's cloud-hypervisor.
+        qemu.options = [ "-cpu max" ];
       };
+      # The guest's PTP clock (ptp_kvm) needs a TSC clocksource on its KVM host.
+      boot.kernelParams = [
+        "clocksource=tsc"
+        "tsc=reliable"
+      ];
       environment.systemPackages = [
         web.e2eVm
+        exec
         pkgs.curl
         pkgs.jq
       ];
@@ -104,42 +138,26 @@ let
           vapidPrivateKeyFile = "${secrets}/vapid-key";
           subject = "mailto:alice@example.com";
         };
-
-        agent = {
-          inherit (agent) package piBundle;
-          extraPackages = [ piOffline ];
-          agents.agents.pi.command = "pi-offline";
+        accounts = {
+          inherit (accounts) package piBundle;
+        };
+        agentHost = agentHost;
+        agents.agent-alpha = {
+          autostart = true;
+          memory = 3072;
+          vcpus = 2;
+          homeSize = 2048;
+          stateSize = 512;
+          storeOverlaySize = 1024;
+          models.accounts = [
+            "mock"
+            "openai-codex"
+          ];
+          modules = [ guestModule ];
           pi = {
-            models.providers.mock = {
-              baseUrl = "${mockOrigin}/v1";
-              api = "openai-completions";
-              # Resolved by `controlroom-agentd credential`; a session's agent dir holds a
-              # stand-in. Until the VM lane, pi runs unconfined as the agent daemon's user and
-              # can read its credentials.
-              apiKey = "!cat $CREDENTIALS_DIRECTORY/mock";
-              models = [
-                {
-                  id = "mock-model";
-                  name = "Mock";
-                  input = [ "text" ];
-                  contextWindow = 128000;
-                  maxTokens = 4096;
-                  cost = {
-                    input = 0;
-                    output = 0;
-                    cacheRead = 0;
-                    cacheWrite = 0;
-                  };
-                }
-              ];
-            };
-            settings = {
-              defaultProvider = "mock";
-              defaultModel = "mock-model";
-              quietStartup = true;
-            };
+            settings.quietStartup = true;
+            agentsMd = "Work in your session's directory.";
           };
-          credentials.mock = "${secrets}/model-key";
         };
       };
       systemd.services.controlroom = {
@@ -147,11 +165,7 @@ let
         after = secretsUnit;
         environment.RUST_LOG = "info,controlroom_controller=debug";
       };
-      systemd.services.controlroom-agent = {
-        requires = secretsUnit;
-        after = secretsUnit;
-        environment.CONTROLROOM_AGENTD_LOG = "info,controlroom_runtime=debug";
-      };
+      systemd.services.controlroom-accounts.environment.CONTROLROOM_ACCOUNTS_LOG = "info,controlroom_accounts=debug";
       # Root-only secrets, made once per VM as a deployer would.
       systemd.services.controlroom-e2e-secrets = {
         path = [ pkgs.openssl ];
@@ -168,13 +182,13 @@ let
         '';
       };
 
-      # The mock model; it takes any key (see above).
+      # The mock model; only requests carrying its key get an answer (the agent's egress injects
+      # it).
       systemd.services.mock-model = {
         wantedBy = [ "multi-user.target" ];
-        serviceConfig = {
-          ExecStart = "${rust.binaries}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:${toString mockPort}";
-          DynamicUser = true;
-        };
+        requires = secretsUnit;
+        after = secretsUnit;
+        serviceConfig.ExecStart = "${rust.binaries}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:${toString mockPort} --api-key-file ${secrets}/model-key";
       };
 
       # The mock push service: push.example.com resolves to an address the server's SSRF guard
@@ -194,6 +208,7 @@ let
       RUNNER = "${web.e2eVm}/bin/controlroom-e2e-vm"
     ''
     + builtins.readFile ./e2e.py;
+    meta.timeout = 3600;
   };
 
   run = test.overrideTestDerivation (_: {

@@ -8,8 +8,10 @@
 #   the guest's Nix database lives on the tmpfs root, so ./agents.nix removes the overlay's image
 #   at every start. The guest's nix-daemon substitutes only from the agent's caches, through its
 #   routes, and its registry pins `nixpkgs`.
-# - Volumes: /home (the agent's home and work) and /var/lib/controlroom (the guest agent daemon's
+# - Volumes: /home (the agent's home and work) and /var/lib/controlroom (the agent daemon's
 #   state, kept apart from what the agent fills). The root is a tmpfs.
+# - The agent daemon (`controlroom-agentd`) serves the controller on vsock port 1024, as the user
+#   `controlroom`, and runs pi as `agent` (spec §11.1, R14).
 # - The user `agent` has passwordless sudo: full control of its VM.
 # - The clock follows the host's through ptp_kvm and chrony, without a network.
 {
@@ -37,6 +39,14 @@ in
     vmnotify = mkOption {
       type = types.package;
       description = "controlroom-vmnotify (on the host, in the VM's unit).";
+    };
+    agentd = mkOption {
+      type = types.package;
+      description = "controlroom-agentd.";
+    };
+    piBundle = mkOption {
+      type = types.package;
+      description = "The controlroom-pi bundle.";
     };
     memory = mkOption {
       type = types.int;
@@ -229,6 +239,8 @@ in
     environment.systemPackages = [
       pkgs.git
       pkgs.curl
+      cfg.piBundle
+      cfg.agentd
     ];
     environment.variables = {
       http_proxy = proxy;
@@ -246,7 +258,13 @@ in
             email = ${cfg.git.email}
         '';
       };
-      # The agent's pi configuration, for the guest agent daemon to put into pi's agent dir.
+      # The agent daemon's directories, for its CLI as `controlroom` (`ctl`, `doctor`).
+      "controlroom-agentd/agentd.toml".text = ''
+        state_dir = "/var/lib/controlroom"
+        config_dir = "/etc/controlroom-agentd"
+        socket = "/run/controlroom/agentd.sock"
+      '';
+      # The agent's pi configuration, for the agent daemon to put into pi's agent dir.
       "controlroom/pi/settings.json".source = json.generate "settings.json" cfg.pi.settings;
       "controlroom/pi/AGENTS.md" = lib.mkIf (cfg.pi.agentsMd != null) { text = cfg.pi.agentsMd; };
     }
@@ -276,6 +294,55 @@ in
     systemd.services.nix-daemon.environment = {
       http_proxy = proxy;
       https_proxy = proxy;
+    };
+
+    # The agent daemon (spec §6, §11.1). It runs as `controlroom` with ambient CAP_SETUID and
+    # CAP_SETGID, only to start pi as `agent` through setpriv, which drops every capability.
+    # No NoNewPrivileges (nor the options implying it): pi keeps the agent's sudo. Detached
+    # supervisors outlive restarts (KillMode=process): the next daemon reconnects to them.
+    systemd.services.controlroom-agentd = {
+      description = "controlroom agent daemon";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "local-fs.target" ];
+      path = [
+        cfg.piBundle
+        pkgs.bashInteractive
+        pkgs.util-linux
+      ];
+      environment = {
+        # The models helper (Node) runs as the daemon's user.
+        HOME = "/var/lib/controlroom";
+        # pi fetches nothing of its own (catalog, updates, telemetry): its only traffic is the
+        # model requests on the agent's routes.
+        PI_OFFLINE = "1";
+        PI_SKIP_VERSION_CHECK = "1";
+        PI_TELEMETRY = "0";
+      };
+      serviceConfig = {
+        ExecStart = lib.concatStringsSep " " [
+          "${cfg.agentd}/bin/controlroom-agentd serve"
+          "--vsock-port 1024"
+          "--agent-user agent"
+          "--setpriv ${pkgs.util-linux}/bin/setpriv"
+          "--models-helper ${cfg.piBundle}/bin/controlroom-pi-models"
+        ];
+        User = "controlroom";
+        Group = "controlroom";
+        AmbientCapabilities = [
+          "CAP_SETUID"
+          "CAP_SETGID"
+        ];
+        StateDirectory = "controlroom";
+        StateDirectoryMode = "0700";
+        ConfigurationDirectory = "controlroom-agentd";
+        # The agent sockets and history exports: reachable by `agent`.
+        RuntimeDirectory = "controlroom";
+        RuntimeDirectoryMode = "0755";
+        RuntimeDirectoryPreserve = true;
+        KillMode = "process";
+        Restart = "always";
+        RestartSec = "1s";
+      };
     };
 
     # The guest end of the egress proxy.

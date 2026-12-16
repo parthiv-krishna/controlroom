@@ -7,8 +7,8 @@
 # writes `<gates>/<step>.reached` (a JSON payload) and waits for `<step>.release`. This script
 # serves the steps in order, doing what a user or an operator would do, and scripts the mock
 # model before each scenario. The agent's long commands wait for gate files in their session's
-# directory, which this script creates. Nothing waits on a fixed delay except the one negative
-# check (a push must not go out while a tab is in use).
+# directory (in the agent's VM), which this script creates. Nothing waits on a fixed delay
+# except the one negative check (a push must not go out while a tab is in use).
 
 import json
 import shlex
@@ -22,7 +22,10 @@ BASE_URL = "http://127.0.0.1:8080"
 SPEC_TIMEOUT = timedelta(minutes=15)
 MOCK = "http://127.0.0.1:4000/control"
 SECRETS = "/var/lib/controlroom-e2e"
-STATE = "/var/lib/controlroom-agent"
+AGENT = "agent-alpha"
+VSOCK = f"/run/controlroom-agents/{AGENT}/vsock.sock"
+EGRESS_LOG = f"/var/log/controlroom-egress/{AGENT}/egress.jsonl"
+ACCOUNTS = "/var/lib/controlroom-accounts"
 
 # ------------------------------------------------------------------------------- helpers
 
@@ -72,6 +75,21 @@ class Spec:
         print(f"spec {self.name}: exit {status} after {time.monotonic() - self.started:.1f} s")
         if status != "0":
             raise Exception(f"spec {self.name} failed (exit {status})")
+
+
+def in_guest(command: str) -> str:
+    """The host command that runs `command` in a login shell as `agent` in the agent's VM."""
+    return f"microvm-exec run {VSOCK} 1025 {shlex.quote(command)}"
+
+
+def guest(command: str) -> tuple[int, str]:
+    return server.execute(in_guest(command))
+
+
+def guest_ok(command: str) -> str:
+    rc, out = guest(command)
+    assert rc == 0, f"guest command failed ({rc}): {command}\n{out}"
+    return out
 
 
 def mock(*replies: dict[str, Any]) -> None:
@@ -133,19 +151,29 @@ def push_handshakes() -> int:
     return int(server.succeed("journalctl -u push-mock | grep -c 'TLS handshake for push.example.com' || true"))
 
 
+def connections() -> int:
+    """How often the controller connected to the agent daemon."""
+    return int(server.succeed("journalctl -u controlroom | grep -c 'connected to the agent daemon' || true"))
+
+
+def egress_lines(route: str) -> list[dict[str, Any]]:
+    """The egress log's lines of `route`."""
+    lines = server.succeed(f"jq -c --arg r {shlex.quote(route)} 'select(.route == $r)' {EGRESS_LOG}")
+    return [json.loads(line) for line in lines.splitlines() if line.strip()]
+
+
 def collect_logs() -> None:
-    """Copies the Playwright results, the server's and agent daemon's journals and state and the
+    """Copies the Playwright results, the host's journals, the agent daemon's journal and the
     mock model's requests to $out."""
     server.execute(f"mkdir -p {E2E}")
-    for unit in ("controlroom", "controlroom-agent", "mock-model", "push-mock"):
+    for unit in ("controlroom", "controlroom-accounts", f"controlroom-egress-{AGENT}", f"microvm@{AGENT}", "mock-model", "push-mock"):
         server.execute(f"journalctl -u {unit} --no-pager > {E2E}/{unit}.log")
+    server.execute(in_guest("sudo journalctl -u controlroom-agentd --no-pager") + f" > {E2E}/controlroom-agentd.log")
+    server.execute(f"cp {EGRESS_LOG} {E2E}/egress.jsonl")
     server.execute(f"curl -sf {MOCK}/requests > {E2E}/mock-requests.json")
-    server.execute(
-        f"tar -C /var/lib -czf {E2E}/controlroom-agent-state.tgz --exclude=agent/auth.json controlroom-agent"
-    )
     server.copy_from_machine(E2E, "server")
-    print(server.execute(f"tail -n 150 {E2E}/controlroom.log")[1])
-    print(server.execute(f"tail -n 150 {E2E}/controlroom-agent.log")[1])
+    for log in ("controlroom", "controlroom-accounts", "controlroom-agentd"):
+        print(server.execute(f"tail -n 120 {E2E}/{log}.log")[1])
 
 
 # ----------------------------------------------------------------------------- scenarios
@@ -153,20 +181,55 @@ def collect_logs() -> None:
 
 def boot() -> None:
     start_all()
-    server.wait_for_unit("controlroom-agent.service")
-    server.wait_for_unit("controlroom.service")
-    server.wait_for_unit("mock-model.service")
-    server.wait_for_unit("push-mock.service")
+    for unit in ("controlroom-accounts", "controlroom", "mock-model", "push-mock"):
+        server.wait_for_unit(f"{unit}.service")
     server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
     server.wait_until_succeeds(f"curl -sf {MOCK}/state")
-    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'connected to the agent daemon'")
-    # The model key is the agent daemon's credential, never pi's or the web server's.
-    server.fail(f"grep -rq sk-e2e- {STATE}/agent")
+    # The agent starts with the host (autostart); the controller reaches its daemon over vsock.
+    server.wait_for_unit(f"microvm@{AGENT}.service", timeout=600)
+    server.wait_until_succeeds(in_guest("true"), timeout=600)
+    server.wait_until_succeeds("journalctl -u controlroom | grep -q 'connected to the agent daemon'", timeout=300)
+
+
+def models() -> None:
+    """A gateway with its key added in Settings › Models reaches the agent; the session's model
+    call goes through the egress, which injects the key the agent never sees."""
+    mock(say("Answered through the egress."))
+    key = server.succeed(f"cat {SECRETS}/model-key").strip()
+    Spec("models", E2E_MODEL_KEY_FILE=f"{SECRETS}/model-key").finish()
+    mock_done()
+    assert "Which key?" in conversation()[-1]
+    # The model call went through the account's route with the key injected (the mock answers
+    # nothing else), and the test of the key took the same route's rules.
+    lines = egress_lines("account:mock")
+    assert any(e["path"] == "/v1/chat/completions" and e["status"] == 200 for e in lines), lines
+    # pi's agent dir holds the account at its route, with a stand-in.
+    models_json = json.loads(guest_ok("cat ~/.pi/agent/models.json"))
+    assert models_json["providers"]["mock"]["baseUrl"] == "http://mock.models.internal/v1", models_json
+    auth = json.loads(guest_ok("cat ~/.pi/agent/auth.json"))
+    assert auth["mock"] == {"type": "api_key", "key": "controlroom-placeholder"}, auth
+    # The key is nowhere in the agent's VM, its processes, the egress log or the controller.
+    out = guest_ok(f"sudo grep -rlsF -D skip -- {key} /etc /home /var/lib/controlroom /run /tmp /root || true")
+    assert out.strip() == "", out
+    out = guest_ok("sudo sh -c 'cat /proc/*/environ' 2>/dev/null | tr '\\0' ' '")
+    assert key not in out, "the key is in a guest process's environment"
+    server.fail(f"grep -F {key} {EGRESS_LOG}")
+    out = server.succeed(f"grep -rlsF -- {key} /var/lib/controlroom /var/lib/microvms /var/log/controlroom-egress || true")
+    assert out.strip() == "", out
+    # The key is stored by the accounts service only, 0600.
+    stat = server.succeed(f"stat -c '%a %U' {ACCOUNTS}/models/keys.json").strip()
+    assert stat == "600 controlroom-accounts", stat
+    server.fail(f"grep -qF {shlex.quote(key)} {ACCOUNTS}/models/providers.json")
+    # Every change is logged with the device that made it, never with the key.
+    server.succeed("journalctl -u controlroom-accounts | grep 'models: gateway saved' | grep -q Laptop")
+    server.succeed("journalctl -u controlroom | grep 'Settings › Models change' | grep -q Laptop")
+    server.fail(f"journalctl -u controlroom -u controlroom-accounts | grep -qF {shlex.quote(key)}")
 
 
 def sessions() -> None:
-    """A session's command runs in its directory with pi's builtin bash; the agent daemon
-    restarts while it runs, and the command runs once."""
+    """A session's command runs in its directory in the agent's VM with pi's builtin bash, as
+    `agent` without capabilities; the agent daemon and then the controller restart while it runs,
+    and the command runs once."""
     mock(
         bash(
             "call_build",
@@ -177,15 +240,27 @@ def sessions() -> None:
     )
     spec = Spec("sessions")
     spec.step("restart")
-    server.wait_until_succeeds(f"test -s {STATE}/sessions/*/work/ran.txt")
-    work = server.succeed(f"dirname {STATE}/sessions/*/work/ran.txt").strip()
-    server.succeed("systemctl restart controlroom-agent")
-    server.wait_for_unit("controlroom-agent.service")
-    server.succeed(f"mkdir -p {work}/.gates && touch {work}/.gates/go")
+    server.wait_until_succeeds(in_guest("test -s ~/work/build-*/ran.txt"))
+    work = guest_ok("cd ~/work/build-* && pwd").strip()
+    assert work.startswith("/home/agent/work/build-"), work
+    # pi runs as `agent` with no capabilities; the daemon as `controlroom` with only what
+    # starting pi needs.
+    caps = guest_ok("for p in $(pgrep -u agent -f 'pi.*--mode rpc'); do grep -E '^Cap(Eff|Prm|Amb)' /proc/$p/status; done")
+    assert caps.strip() and all(line.split()[1] == "0000000000000000" for line in caps.splitlines()), caps
+    daemon = guest_ok("grep -E '^CapAmb' /proc/$(pgrep -u controlroom -f 'controlroom-agentd serve')/status")
+    assert daemon.split()[1] == "00000000000000c0", daemon
+    before = connections()
+    guest_ok("sudo systemctl restart controlroom-agentd")
+    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    before = connections()
+    server.succeed("systemctl restart controlroom")
+    server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
+    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    guest_ok(f"mkdir -p {work}/.gates && touch {work}/.gates/go")
     spec.release("restart")
     spec.finish()
     mock_done()
-    assert int(server.succeed(f"wc -l < {work}/ran.txt").strip()) == 1, "the command ran once"
+    assert int(guest_ok(f"wc -l < {work}/ran.txt").strip()) == 1, "the command ran once"
     result = tool_result("call_build")
     assert "built" in result and work in result, result
     # pi kept its builtin tools next to controlroom's.
@@ -246,31 +321,45 @@ def schedules() -> None:
     assert "Check inbox/ and report" in conversation()[-1]
 
 
-def models() -> None:
-    """A gateway added in Settings › Models (its key typed in the UI, no Nix credential) runs a
-    new session; the server's Nix-declared `mock` stays the default of every other scenario."""
-    mock(say("Answered through the UI key."))
-    Spec("models", E2E_MODEL_KEY_FILE=f"{SECRETS}/model-key").finish()
-    mock_done()
-    assert "Which key?" in conversation()[-1]
-    # The key is stored by the agent daemon only, 0600, and never in a session's files.
-    key = server.succeed(f"cat {SECRETS}/model-key").strip()
-    stat = server.succeed(f"stat -c '%a %U' {STATE}/models/keys.json").strip()
-    assert stat == "600 controlroom-agent", stat
-    server.fail(f"grep -rqF {shlex.quote(key)} {STATE}/sessions {STATE}/models/providers.json")
-    # Every change is logged with the device that made it, never with the key.
-    server.succeed("journalctl -u controlroom-agent | grep 'models: gateway saved' | grep -q Laptop")
-    server.succeed("journalctl -u controlroom | grep 'Settings › Models change' | grep -q Laptop")
-    server.fail(f"journalctl -u controlroom -u controlroom-agent | grep -qF {shlex.quote(key)}")
+def credential() -> None:
+    """An expired ChatGPT sign-in, which can't be refreshed here, put into the accounts service as
+    `controlroom-accounts login` would; the controller's next push gives the agent's pi the
+    provider (a restart of the controller pushes at once). A session on it gets the egress's
+    marked 503 and shows the credential problem; its agent isn't restarted."""
+    claims = {"https://api.openai.com/auth": {"chatgpt_account_id": "acct-e2e"}, "exp": 1}
+    payload = server.succeed(f"echo -n {shlex.quote(json.dumps(claims))} | basenc --base64url -w0 | tr -d =").strip()
+    expires = (int(time.time()) - 3600) * 1000
+    sign_in = {"openai-codex": {"type": "oauth", "access": f"eyJhbGciOiJub25lIn0.{payload}.", "refresh": "rt-e2e-made-up", "expires": expires}}
+    server.succeed(
+        f"echo {shlex.quote(json.dumps(sign_in))} > {ACCOUNTS}/agent/auth.json",
+        f"chown controlroom-accounts:controlroom-accounts {ACCOUNTS}/agent/auth.json",
+        f"chmod 600 {ACCOUNTS}/agent/auth.json",
+    )
+    before = connections()
+    server.succeed("systemctl restart controlroom")
+    server.wait_until_succeeds(f"test $(journalctl -u controlroom | grep -c 'connected to the agent daemon') -gt {before}")
+    server.wait_until_succeeds(in_guest("grep -q openai-codex.models.internal ~/.pi/agent/models.json"))
+    Spec("credential").finish()
+    # The egress asked for the token and answered the marked 503, each time.
+    lines = egress_lines("account:openai-codex")
+    assert lines and all(e["status"] == 503 for e in lines), lines
+    assert all(e.get("reason", "").startswith("credential problem: ") for e in lines), lines
+    # One launch of the session's agent: no heal restart.
+    transcript = guest_ok("sudo sh -c \"grep -lF 'Hello?' /var/lib/controlroom/sessions/*/transcript.jsonl\"").strip()
+    assert len(transcript.splitlines()) == 1, transcript
+    metas = guest_ok(f"sudo grep -c '\"dir\":\"meta\"' {transcript}").strip()
+    assert metas == "1", f"the agent was relaunched: {metas} launches"
+    server.succeed("journalctl -u controlroom-accounts | grep -q 'token refresh failed'")
 
 
 try:
     boot()
+    models()
     sessions()
     push_subscribe()
     notices()
     schedules()
-    models()
+    credential()
 except Exception:
     collect_logs()
     raise
