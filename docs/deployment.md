@@ -95,7 +95,7 @@ file, imported from the host's configuration:
 { pkgs, ... }:
 {
   services.controlroom.agents.agent-beta = {
-    memory = 2048; # not started with the host: start it in Settings › General
+    memory = 2048; # not started with the host: start it from its group in the session list
     models.accounts = [ "anthropic-work" ];
     packages = [ pkgs.ripgrep ];
     forge = {
@@ -114,13 +114,16 @@ file, imported from the host's configuration:
 { imports = [ ./agents/agent-alpha.nix ./agents/agent-beta.nix ]; }
 ```
 
-With two or more agents, *New session* picks the agent and a session's header names its agent;
-with one, the UI looks as it does without agents. **Settings › General** lists the agents with
-their state (*Running*, *Starting*, *Stopped*, *Failed* with its reason), *Start*, *Stop* and
-*Restart*; a call to a stopped agent says so and offers *Start*. Nothing starts a stopped agent
-but the user. Every lifecycle action is logged in the controller's journal with the device that
-made it. A session belongs to its agent for good: calls about it, its schedules and its pushes go
-through that agent, and sessions of two agents can never contact each other.
+With two or more agents, the session list is grouped by agent: each group's header shows the
+agent's state (*Starting*, *Stopped*, *Failed* with its reason) and offers *Start*, *Stop* and
+*Restart*; *New session* picks the agent and a session's header names its agent. With one, the
+UI looks as it does without agents. Each agent has a page (**Settings › Agents**, or its group's
+header): its declaration (memory, vCPUs, model accounts, routes, allowed hosts), its session
+settings and its egress log, with the refusals a toggle away. A call to a stopped agent says so
+and offers *Start*. Nothing starts a stopped agent but the user. Every lifecycle action is logged
+in the controller's journal with the device that made it. A session belongs to its agent for
+good: calls about it, its schedules and its pushes go through that agent, and sessions of two
+agents can never contact each other.
 
 Inside the VM the agent daemon runs as `controlroom` (state on its own volume,
 `/var/lib/controlroom`) and starts pi as `agent`, with pi's builtin tools and no capability.
@@ -264,10 +267,10 @@ journalctl -u controlroom -u controlroom-accounts -e
 
 - The server is upgraded with the system. Running agents outlive restarts of the web server and
   the accounts service; a host switch never restarts an agent's VM. When an agent's declaration
-  changed, Settings › General shows *Update waiting*, and the controller restarts the agent on
-  its new configuration as soon as none of its sessions is busy and nothing is queued (at once
-  when the running guest's agent daemon can't talk to the new controller). *Restart* applies it
-  at once. A restart keeps the agent's home, its agent daemon's state and pi's sessions; a run
+  changed, its page (and its group's menu) shows *Update waiting*, and the controller restarts
+  the agent on its new configuration as soon as none of its sessions is busy and nothing is
+  queued (at once when the running guest's agent daemon can't talk to the new controller).
+  *Restart* applies it at once. A restart keeps the agent's home, its agent daemon's state and pi's sessions; a run
   cut off by a restart is sent again once.
 - To roll the server back: `nixos-rebuild switch --rollback` (or boot the previous generation).
 - The stores are at schema version 1 and have no migrations yet: a version with a different
