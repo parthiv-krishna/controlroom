@@ -10,9 +10,10 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
 
 use anyhow::{Context, bail};
+use controlroom_credentials::fsutil::create_private_dir;
 use rustix::fs::{FlockOperation, flock};
 
-use crate::dirs::{Dirs, create_private_dir};
+use crate::dirs::Dirs;
 
 /// A claimed instance: holds the lock for as long as it lives.
 pub struct Instance {

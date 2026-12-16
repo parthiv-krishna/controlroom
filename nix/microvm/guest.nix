@@ -310,7 +310,7 @@ in
         pkgs.util-linux
       ];
       environment = {
-        # The models helper (Node) runs as the daemon's user.
+        # The models helper (Node) runs as the daemon's user, without its capabilities.
         HOME = "/var/lib/controlroom";
         # pi fetches nothing of its own (catalog, updates, telemetry): its only traffic is the
         # model requests on the agent's routes.

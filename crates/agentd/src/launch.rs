@@ -14,13 +14,16 @@
 //! @controlroom/pi needs to reach its session (`CONTROLROOM_SESSION_ID`,
 //! `CONTROLROOM_AGENT_SOCKET`, and a fresh `CONTROLROOM_AGENT_TOKEN` that the agent socket's
 //! listener checks against `<session>/agent.token`). A replaced agent's model and thinking level
-//! go on pi's command line.
+//! go on pi's command line. Otherwise pi starts from the defaults in the shared `settings.json`:
+//! in RPC mode pi keeps a session's model and thinking changes (`set_model`,
+//! `set_thinking_level`) in that session, never in `settings.json`.
 //!
 //! Signals: the supervisor runs in its own session and ignores SIGHUP, and the agent is the
 //! leader of its own process group, so no HUP ever reaches pi (which exits on HUP).
 
 use std::collections::BTreeMap;
 
+use controlroom_credentials::fsutil::{PathIoError, create_private_dir, write_private};
 use controlroom_credentials::{AbsPath, SessionId};
 use controlroom_protocol::session::DriverKind;
 use controlroom_runtime::ports::AgentLaunch;
@@ -29,7 +32,7 @@ use controlroom_transcript::ProcessKind;
 
 use crate::agent_user::AgentUser;
 use crate::config::agents::AgentEntry;
-use crate::dirs::{Dirs, create_private_dir, write_private_file};
+use crate::dirs::Dirs;
 use crate::shell::shell_quote;
 use crate::token::AgentToken;
 
@@ -54,14 +57,8 @@ pub enum LaunchError {
     #[error("agent token: {0}")]
     Token(String),
     /// Writing the env file or creating a directory failed.
-    #[error("writing {path}: {source}")]
-    Io {
-        /// The file.
-        path: String,
-        /// The error.
-        #[source]
-        source: std::io::Error,
-    },
+    #[error("writing {0}")]
+    Io(#[from] PathIoError),
 }
 
 /// Prepares the session's launch files and returns what its supervisor runs (`agent_name` is
@@ -91,10 +88,7 @@ pub fn prepare(
     let env_file = launcher.dirs.session(session.as_str()).join("launch.env");
     write_env_file(&env_file, &env)?;
     let run = launcher.dirs.run();
-    create_private_dir(&run).map_err(|source| LaunchError::Io {
-        path: run.to_string(),
-        source,
-    })?;
+    create_private_dir(&run)?;
     let mut args = launch.args.clone();
     let defaults = &launch.model_defaults;
     if let (Some(provider), Some(model)) = (&defaults.provider, &defaults.model) {
@@ -158,12 +152,8 @@ fn driver_label(driver: DriverKind) -> &'static str {
 fn agent_env(dirs: &Dirs, session: &SessionId) -> Result<Vec<(String, String)>, LaunchError> {
     let token = AgentToken::generate().map_err(|e| LaunchError::Token(e.to_string()))?;
     let path = dirs.agent_token(session.as_str());
-    let io = |source| LaunchError::Io {
-        path: path.to_string(),
-        source,
-    };
-    create_private_dir(&dirs.session(session.as_str())).map_err(io)?;
-    write_private_file(&path, token.as_str().as_bytes()).map_err(io)?;
+    create_private_dir(dirs.session(session.as_str()))?;
+    write_private(&path, token.as_str().as_bytes())?;
     Ok(vec![
         (
             "CONTROLROOM_SESSION_ID".to_owned(),
@@ -192,10 +182,7 @@ fn write_env_file(path: &AbsPath, vars: &[(String, String)]) -> Result<(), Launc
         .iter()
         .map(|(key, value)| format!("{key}={value}\n"))
         .collect();
-    write_private_file(path, text.as_bytes()).map_err(|source| LaunchError::Io {
-        path: path.to_string(),
-        source,
-    })
+    Ok(write_private(path, text.as_bytes())?)
 }
 
 #[cfg(test)]

@@ -91,3 +91,48 @@ fn the_configuration_becomes_pis_agent_dir_and_recycles_only_on_change() {
     client.wait_turn(&id, mark);
     assert_eq!(launches(&env, &id), 3);
 }
+
+/// The same configuration still repairs pi's agent dir, without replacing any agent: when its
+/// files are gone, and at the first push after the daemon starts (the agent's home is its own
+/// volume, which may have been reset).
+#[test]
+fn the_same_configuration_restores_a_lost_agent_dir_without_replacing_agents() {
+    let mut env = Env::with(texts(&["one", "two", "three"]));
+    let client = env.client();
+    client.call("models.configure", configuration("controlroom-placeholder"));
+    client.watch_sessions();
+    let id = client.create();
+    client.wait_idle(&id);
+    let agent = env.path().join(".pi/agent");
+    let models = agent.join("models.json");
+    let settings = agent.join("settings.json");
+    let written = std::fs::read(&models).unwrap();
+    let reply = |client: &crate::harness::Client| {
+        let mark = client.turn_mark(&id);
+        client.prompt(&id, "go");
+        client.wait_turn(&id, mark);
+    };
+    reply(&client);
+    assert_eq!(launches(&env, &id), 1);
+
+    // Its files are gone: the next push writes them again.
+    std::fs::remove_file(&models).unwrap();
+    client.call("models.configure", configuration("controlroom-placeholder"));
+    assert_eq!(std::fs::read(&models).unwrap(), written);
+    reply(&client);
+    assert_eq!(launches(&env, &id), 1, "no agent was replaced");
+
+    // The first push after a restart writes them again, even when they seem to be there.
+    let pis = std::fs::read(&settings).unwrap();
+    std::fs::write(&settings, "{}").unwrap();
+    drop(client);
+    env.kill_daemon();
+    env.start();
+    let client = env.client();
+    client.watch_sessions();
+    client.wait_idle(&id);
+    client.call("models.configure", configuration("controlroom-placeholder"));
+    assert_eq!(std::fs::read(&settings).unwrap(), pis);
+    reply(&client);
+    assert_eq!(launches(&env, &id), 1, "no agent was replaced");
+}

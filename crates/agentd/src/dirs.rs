@@ -349,37 +349,6 @@ fn first(dirs: &str) -> &str {
     dirs.split(':').next().unwrap_or(dirs)
 }
 
-/// Writes `bytes` to `path` with mode 0600, replacing the file atomically (a temporary file
-/// next to it, fsynced, then renamed).
-pub fn write_private_file(path: &AbsPath, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let name = path
-        .as_path()
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy();
-    let tmp = path.as_path().with_file_name(format!(".{name}.tmp"));
-    let _ = std::fs::remove_file(&tmp);
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path.as_path())
-}
-
-/// Creates `dir` and its missing parents with mode 0700.
-pub fn create_private_dir(dir: &AbsPath) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir.as_path())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

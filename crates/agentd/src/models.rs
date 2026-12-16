@@ -7,9 +7,12 @@
 //!   it written: into the agent's `~/.pi/agent`, as the agent's user (`controlroom-agentd
 //!   pi-config`, see [`crate::pi_dir`]), and into a copy in the daemon's state for the catalog;
 //!   then the runtime replaces the agents launched before at their next run. Pushing the same
-//!   configuration again (every reconnect) does nothing.
-//! - **catalog:** the bundle's models helper (`controlroom-pi-models list`) on the copy: the
-//!   models of the configured providers, as pi lists them; with each account's usage.
+//!   configuration again (every reconnect) does nothing, except that the first push since the
+//!   daemon started, or one finding `models.json` gone, writes the agent dir again (the agent's
+//!   home is its own volume, which may have been reset) without replacing any agent.
+//! - **catalog:** the bundle's models helper (`controlroom-pi-models list`) on the copy, run
+//!   without the daemon's capabilities: the models of the configured providers, as pi lists
+//!   them; with each account's usage.
 //! - **accounts:** the configured providers' names and kinds, for the runtime's credential
 //!   problems ([`Accounts`]).
 
@@ -20,6 +23,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use controlroom_credentials::AbsPath;
+use controlroom_credentials::fsutil::write_private;
 use controlroom_credentials::pi_config::{PiBase, PiFiles, pi_files};
 use controlroom_protocol::accounts::{AccountUsage, ModelChoice};
 use controlroom_protocol::agentd::{ModelsCatalog, ModelsConfigureParams};
@@ -31,7 +35,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::agent_user::AgentUser;
-use crate::dirs::{Dirs, write_private_file};
+use crate::dirs::Dirs;
 
 /// How long the models helper and the agent-dir writer may take.
 const HELPER_TIMEOUT: Duration = Duration::from_secs(60);
@@ -106,6 +110,8 @@ pub struct Models {
 #[derive(Default)]
 struct State {
     written: Option<Written>,
+    /// Whether pi's agent dir was written since the daemon started.
+    agent_dir_written: bool,
     catalog: Option<Result<Vec<ModelChoice>, String>>,
 }
 
@@ -124,6 +130,7 @@ impl Models {
             accounts,
             state: tokio::sync::Mutex::new(State {
                 written,
+                agent_dir_written: false,
                 catalog: None,
             }),
         }
@@ -136,10 +143,17 @@ impl Models {
         let hash = files.hash();
         let mut state = self.state.lock().await;
         self.accounts.set(&configured);
-        if state.written.as_ref().is_some_and(|w| w.hash == hash) {
+        let unchanged = state.written.as_ref().is_some_and(|w| w.hash == hash);
+        if unchanged && state.agent_dir_written && self.agent_dir_present() {
             return Ok(());
         }
         self.write_agent_dir(&files).await.map_err(internal)?;
+        state.agent_dir_written = true;
+        if unchanged {
+            // The same files again: agents launched before have them already.
+            tracing::info!("pi's agent dir written again");
+            return Ok(());
+        }
         let catalog = self.config.dirs.catalog();
         let copy = files.clone();
         tokio::task::spawn_blocking(move || copy.write(&catalog))
@@ -148,7 +162,7 @@ impl Models {
             .map_err(internal)?;
         let written = Written { hash, configured };
         let bytes = serde_json::to_vec_pretty(&written).map_err(internal)?;
-        write_private_file(&self.config.dirs.pi_config(), &bytes).map_err(internal)?;
+        write_private(self.config.dirs.pi_config(), &bytes).map_err(internal)?;
         tracing::info!(
             providers = written.configured.providers.len(),
             "pi's agent dir changed; agents launched before are replaced at their next run"
@@ -180,6 +194,13 @@ impl Models {
             error,
             usage: usage(&self.runtime, UnixMillis::now()),
         }
+    }
+
+    /// Whether pi's agent dir still has its files. One the daemon can't look into (the agent's
+    /// home is private) counts as present.
+    fn agent_dir_present(&self) -> bool {
+        let models = self.config.agent.pi_agent_dir().join("models.json");
+        !matches!(models.as_path().try_exists(), Ok(false))
     }
 
     /// Writes `files` into pi's agent dir, as the agent's user.
@@ -229,11 +250,18 @@ impl Models {
             models: Vec<ModelChoice>,
         }
         let dir = self.config.dirs.catalog();
-        let mut command = Command::new(&self.config.models_helper);
+        let argv = self.config.agent.own_command(
+            &self.config.setpriv,
+            vec![
+                self.config.models_helper.clone(),
+                "list".to_owned(),
+                "--agent-dir".to_owned(),
+                dir.to_string(),
+            ],
+        );
+        let mut command = Command::new(&argv[0]);
         command
-            .arg("list")
-            .arg("--agent-dir")
-            .arg(dir.as_str())
+            .args(&argv[1..])
             .env("PI_CODING_AGENT_DIR", dir.as_str())
             .env("PI_OFFLINE", "1")
             .env("PI_TELEMETRY", "0")

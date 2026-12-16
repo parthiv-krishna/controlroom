@@ -2,7 +2,8 @@
 //! ambient `CAP_SETUID` and `CAP_SETGID`, and pi as `agent`: everything that runs as `agent` is
 //! started through `setpriv`, which switches to its uid, gid and groups and drops every
 //! capability, so pi keeps none (and still has its passwordless sudo: the daemon's unit sets no
-//! `NoNewPrivileges`). Without `--agent-user` (development and tests) pi runs as the daemon's
+//! `NoNewPrivileges`). What the daemon runs as itself (the models helper) drops them through
+//! `setpriv` too. Without `--agent-user` (development and tests) pi runs as the daemon's
 //! own user.
 
 use std::path::Path;
@@ -96,6 +97,23 @@ impl AgentUser {
         wrapped
     }
 
+    /// `argv` as the daemon's own user, without the capabilities it holds to switch to this
+    /// user: through `setpriv` when it is another user than the daemon's (otherwise the daemon
+    /// holds none).
+    pub fn own_command(&self, setpriv: &str, argv: Vec<String>) -> Vec<String> {
+        if self.switch.is_none() {
+            return argv;
+        }
+        let mut wrapped = vec![
+            setpriv.to_owned(),
+            "--inh-caps=-all".to_owned(),
+            "--ambient-caps=-all".to_owned(),
+            "--".to_owned(),
+        ];
+        wrapped.extend(argv);
+        wrapped
+    }
+
     /// pi's agent dir: `~/.pi/agent`.
     pub fn pi_agent_dir(&self) -> AbsPath {
         self.home.join(".pi/agent")
@@ -146,6 +164,17 @@ mod tests {
                 "bash",
                 "-lc",
                 "exec pi"
+            ]
+        );
+        assert_eq!(
+            agent.own_command("setpriv", vec!["pi-models".into(), "list".into()]),
+            [
+                "setpriv",
+                "--inh-caps=-all",
+                "--ambient-caps=-all",
+                "--",
+                "pi-models",
+                "list"
             ]
         );
         assert!(matches!(
