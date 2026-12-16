@@ -1,20 +1,21 @@
 # controlroom protocol 1.0
 
-The contract between the browser, the controller (`controlroom-web`), the agent daemon (`controlroom-agentd`) and the agent's extension (`@controlroom/pi`).
+The contract between the browser, the controller (`controlroom-web`), the accounts service (`controlroom-accounts`), the agent daemon (`controlroom-agentd`) and the agent's extension (`@controlroom/pi`).
 Source of truth: `crates/protocol` (Rust). TypeScript is generated (read-only for its users) into `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API).
 Spec: `docs/architecture.html` §3, §5, §7, §8, §8.1, §9, §11, §12, §13.
 
-**Model.** One server: the agent daemon runs every pi session, each in its own directory, with pi's builtin tools. **Temporary:** pi runs unconfined until agents run in VMs (architecture §11).
+**Model.** One server; each agent is a microVM whose agent daemon runs its pi sessions as the VM's user `agent`, each in its working directory, with pi's builtin tools. The accounts service on the host holds the model accounts; an agent's pi holds stand-ins only (architecture §11). The controller uses one agent (the manifest's first by name).
 
-Three APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON object per line, no batches):
+Four APIs, all JSON-RPC 2.0 with newline-delimited framing (one compact JSON object per line, no batches):
 
 | API | Between | Transport | Rust module | Version constant |
 | --- | --- | --- | --- | --- |
-| Agent daemon API | controller ↔ `controlroom-agentd` | local unix socket `/run/controlroom-agent/agentd.sock` | `agentd` | `AGENTD_PROTOCOL_VERSION` = 1.0 |
+| Agent daemon API | controller ↔ `controlroom-agentd` | vsock port 1024 through the agent's hybrid vsock socket (`CONNECT 1024` → `OK 1024`); `ctl` in the VM: `/run/controlroom/agentd.sock` | `agentd` | `AGENTD_PROTOCOL_VERSION` = 1.0 |
+| Models API | controller ↔ `controlroom-accounts` | unix socket `/run/controlroom-accounts/models.sock` (no `hello`) | `accounts` | (ships with the controller) |
 | UI API | browser ↔ controller | one WebSocket per tab | `ui` | `UI_PROTOCOL_VERSION` = 1.0 |
-| Agent API | `@controlroom/pi` ↔ agent daemon | the session's unix socket `run/<id>.agent.sock` | `agent` | `AGENT_PROTOCOL_VERSION` = 1.0 |
+| Agent API | `@controlroom/pi` ↔ agent daemon | the session's unix socket `/run/controlroom/agent/<id>.sock` | `agent` | `AGENT_PROTOCOL_VERSION` = 1.0 |
 
-Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `agent`, `ui`, `typescript`.
+Rust areas (crate root modules): `ids`, `jsonrpc`, `error`, `version`, `session` (model), `timeline`, `agentd`, `accounts`, `agent`, `ui`, `manifest` (the agent manifest, architecture §14.2), `typescript`.
 
 ## 1. Conventions
 
@@ -60,7 +61,7 @@ Sessions are global; each runs in its own directory.
 
 - `state`: `starting · idle · working · awaiting_permission · awaiting_input · failed · dormant · interrupted · closed`.
 - `model_unreachable` (`ModelUnreachable {error, at}`): the agent's model requests didn't reach the provider (a run failed at the connection level after pi's retries, such as pi's "Connection error.") and the agent daemon's automatic restart can't help: the agent was fresh (younger than 5 minutes), or one was restarted for it less than 30 minutes before (architecture §6.6). The UI shows "Can't reach the model provider" on the attention line, the error in its tooltip. Persisted; cleared by a run that completes and by `session.restart`; absent when there is none.
-- `credential_problem` (`CredentialProblem {provider, label, sign_in, reason, at}`): the agent daemon's token broker couldn't produce the credential of `provider` (an account id): a sign-in whose refresh fails or whose token expired, a key that can't be read. The UI shows "<label> sign-in needs attention" (or "key") with a link to Settings › Models, the reason in its tooltip. Cleared once the broker serves that provider to the session again. Kept in memory only; absent when there is none.
+- `credential_problem` (`CredentialProblem {provider, label, sign_in, reason, at}`): the last run failed because the egress couldn't produce the credential of `provider` (an account id): its marked 503 (`controlroom egress: no credential for <provider>: <reason>`) after pi's retries, e.g. a sign-in whose refresh fails or the accounts service unreachable. No automatic restart. The UI shows "<label> sign-in needs attention" (or "key") with a link to Settings › Models, the reason in its tooltip. Persisted; cleared by a run that completes; absent when there is none.
 - `last_outcome` (`RunOutcome`): `completed · cancelled · failed · max_tokens · refusal · unknown`.
 - `attention` (server-owned): `approval` (blocking request) › `question` (lighter tier) › `problem` (failed, interrupted, auto-continue paused) › `notice` (an open agent notice) › `unread`. `rollup` counts the same over descendants.
 - `queue` (`QueueStatus`): `len, paused, auto_send, send_now_pending`. The items are in the detail.
@@ -127,11 +128,11 @@ Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnect
 | `sessions.subscribe {since_rev}` | every summary + settings; incremental from a persisted rev log (the changes after `since_rev` follow as events), else `snapshot {sessions[], settings}`; then `sessions.events {changes[{rev, kind: session_upserted\|session_removed\|settings_changed}]}` |
 | `session.subscribe {id, since_seq, raw_since?, timeline?}` | backlog = upsert of each item changed after `since_seq`, then live ops; result carries `head_seq` and `detail`. `timeline: false`: detail only |
 | `unsubscribe {subscription_id}` | end any subscription |
-| `session.create {name?, parent_id?, prompt?}` | create a session in its own directory and start pi. `prompt {content, origin?}` is queued in the same transaction under the same `op_id` (result `prompt: queued{queue_id}`) |
+| `session.create {name?, parent_id?, workdir?, prompt?}` | create a session and start pi in its working directory: `workdir` absolute or under `~/` (the agent's home), else `~/work/<name>-<id8>` (a child: its parent's); created by the launch, fixed for the session (`invalid_params` for a relative path or `..`). `prompt {content, origin?}` is queued in the same transaction under the same `op_id` (result `prompt: queued{queue_id}`) |
 | `session.prompt {id, content, origin?, if_busy?}` | send, steer or queue → `sent · steered · queued{queue_id} · skipped` |
 | `session.cancel` · `close` · `reopen` · `delete` | lifecycle |
 | `session.resume {id}` · `session.start_fresh {id, include_history}` | reattach / new agent session (→ `history_path?`) |
-| `session.restart {id}` | relaunch the agent with a fresh launch (agent dir, credential routes, defaults, `agents.toml`) and resume its conversation: a live agent stops first (a running run stops), a stopped one starts. `busy` while the agent is starting or restarting, `invalid_state` when closed, `not_resumable` when its session can't be resumed |
+| `session.restart {id}` | relaunch the agent with a fresh launch (the current pi agent dir, `agents.toml`) and resume its conversation: a live agent stops first (a running run stops), a stopped one starts. `busy` while the agent is starting or restarting, `invalid_state` when closed, `not_resumable` when its session can't be resumed |
 | `session.update {name?, auto_send?, auto_continue?, auto_continue_budget?}` | session settings |
 | `session.mark_read {seq}` · `session.mark_unread` | shared read cursor → `{read_seq, unread}` |
 | `session.set_option {option_id, value}` | model, thinking level, … |
@@ -140,13 +141,23 @@ Lifecycle: `hello` first (else `hello_required`), then subscriptions. Disconnect
 | `notice.dismiss {id, item_id, by?}` | unpin an open agent notice (`summary.notices[]`), recorded with the device; the agent isn't told; dismissing again is a no-op |
 | `todo.add {texts[], index?, by?}` · `todo.update` · `todo.remove` · `todo.reorder` | shared todo list |
 | `agents.list` · `doctor.report` · `settings.get` · `settings.set` | the server's agents and checks (`DoctorReport {daemon_version, user?, agents_config?, agents_config_error?, agents[], checked_at}`); settings (`idle_timeout_h`, retention) |
-| `models.list` · `set_key {provider, key, by?}` · `set_gateway {provider, gateway{base_url, models[], auth_header}, key?, by?}` · `remove` · `sign_out` · `test` · `set_defaults {defaults{provider?, model?, thinking?}, by?}` → `ModelsState` | Settings › Models: providers managed here next to the server's config (read-only, wins on a clash; `ModelProvider {id, label, source: none·ui·server, takes_key, can_sign_in, key{last4, added_at, added_by}?, signed_in{account?, refreshed_at?, problem?}?, gateway?, test{ok, message, at}?, clash?, account?, account_of?, can_add_account, usage{day, week, total}?}`), pi's models, the defaults of new sessions. A key is never returned. A sign-in's `refreshed_at` is when the agent daemon last saw a fresh token (its refresh, or a sign-in) and `problem` why its refresh fails, while it does. `test` gets the credential from the token broker with the validity a session asks for. Changes apply to new sessions and restarts |
-| `models.add_account {provider, name, by?}` · `rename_account {provider, name, by?}` → `ModelsState`; `models.accounts` → `ModelsAccounts {accounts[{provider, of, name}]}` | named accounts of a preset or gateway: each added account is a provider of its own for pi (`anthropic-work`, kept on rename) with its own key or sign-in; every `provider` param takes an account's id; `models.remove` on an added account deletes it with its credential. `models.accounts` (cheap, no pi run) lists the accounts of providers with several, for labeling models and the statusline |
-| `models.login_start {provider, by?}` · `login_input {login_id, input, by?}` · `login_wait {login_id, after}` · `login_cancel` → `LoginState {login_id, provider, seq, step}` | a subscription sign-in with pi's own flow on the server: `step` is `progress · choose{options[]} · open_url{url} · device_code{user_code, verification_uri} · input · done{account?} · failed{message} · cancelled · timed_out`; `input` answers a choice, or is the redirect URL the browser ended on; `login_wait` returns once `seq > after` (≤ 20 s). One sign-in at a time, 10 minutes at most |
+| `models.configure {providers[ConfiguredProvider], defaults}` → `ack` | the agent's model accounts as its pi sees them (no secrets): `ConfiguredProvider {id, label, sign_in, api?, base_url, models[], headers, stand_in}` (`base_url` at the account's route host `http://<id>.models.internal…`; `stand_in` what pi's `auth.json` holds). The agent daemon writes pi's agent dir from it and its Nix file's pi config, only when that changes; an agent launched before is replaced before its next run. Sent by the controller on every connect (before `sessions.subscribe`), after each Settings › Models change, and every minute. Idempotent, no `op_id` |
+| `models.catalog` → `ModelsCatalog {models[ModelChoice], error?, usage{<account>: {day, week, total}}}` | the models the agent's pi offers with its configuration (pi's own list), and each account's usage from the agent's sessions |
 
 Notifications: `sessions.events`, `session.events {head_seq, ops[], raw[], detail?}`.
 
 **Errors** (`ErrorData`, by `kind`, plus `code`/`message`): `parse_error · invalid_request · method_not_found · invalid_params · internal_error · incompatible_version · hello_required · op_id_conflict · timeout · invalid_response · unsupported · not_found{resource, id} · unknown_session · deleted · already_resolved · busy · invalid_state{state} · not_resumable · agent_unavailable · controller_conflict{controller_id, connected_since} · unauthenticated · unknown`.
+
+### 5.1 Models API (`accounts`)
+
+Controller ↔ accounts service, line-JSON JSON-RPC 2.0 without `hello` (they ship together); at most 16 requests in flight per connection. The UI's `models.*` pass through to it unchanged; the controller fills `models` and `models_error` of every `ModelsState` from the agent's `models.catalog`, and `usage` of each provider (`models_error` is "Can't reach the agent" without one), and pushes `models.configuration` to the agent after every change.
+
+| Method | Purpose |
+| --- | --- |
+| `models.list` · `set_key {provider, key, by?}` · `set_gateway {provider, gateway{base_url, models[], auth_header}, key?, by?}` · `remove` · `sign_out` · `test` · `set_defaults {defaults{provider?, model?, thinking?}, by?}` → `ModelsState` | Settings › Models (`ModelProvider {id, label, source: none·ui, takes_key, can_sign_in, key{last4, added_at, added_by}?, signed_in{account?, refreshed_at?, problem?}?, gateway?, test{ok, message, at}?, account?, account_of?, can_add_account, usage{day, week, total}?}`), the models, the defaults of new sessions. A key is never returned. A sign-in's `refreshed_at` is when the token broker last saw a fresh token and `problem` why its refresh fails, while it does. `test` sends one request through the provider's route with the token the egress would get |
+| `models.add_account {provider, name, by?}` · `rename_account {provider, name, by?}` → `ModelsState`; `models.accounts` → `ModelsAccounts {accounts[{provider, of, name}]}` | named accounts of a preset or gateway: each added account is a provider of its own for pi (`anthropic-work`, kept on rename) with its own key or sign-in; every `provider` param takes an account's id; `models.remove` on an added account deletes it with its credential. `models.accounts` (cheap) lists the accounts of providers with several, for labeling models and the statusline |
+| `models.login_start {provider, by?}` · `login_input {login_id, input, by?}` · `login_wait {login_id, after}` · `login_cancel` → `LoginState {login_id, provider, seq, step}` | a subscription sign-in with pi's own flow on the server: `step` is `progress · choose{options[]} · open_url{url} · device_code{user_code, verification_uri} · input · done{account?} · failed{message} · cancelled · timed_out`; `input` answers a choice, or is the redirect URL the browser ended on; `login_wait` returns once `seq > after` (≤ 20 s). One sign-in at a time, 10 minutes at most |
+| `models.configuration {accounts[]}` → `ModelsConfigureParams` | the controller's own: what an agent's pi gets for the accounts it declares (those that hold a credential), with the defaults; sent to the agent as `models.configure` |
 
 ## 6. UI API (`ui`)
 
@@ -158,7 +169,7 @@ Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.
 | `state.subscribe {since: {epoch, rev}?}` | aggregated feed (below) |
 | `session.subscribe {id, since_seq, raw_since?, timeline?}` · `unsubscribe` | as in the agent daemon API |
 | `session.create {name?, parent_id?, prompt?, task_ids?}` | the agent daemon's create (the controller fills the prompt `origin`), then links the tasks (moving `backlog`/`todo` tasks to `doing`); idempotent under one `op_id` |
-| *pass-through* | `session.*` (incl. `restart`), `queue.*`, `request.respond`, `notice.dismiss`, `todo.*`, `agents.list`, `settings.get`, `settings.set`, `models.*`: the agent daemon's params unchanged (the controller fills `by` with the connection's device and logs `models.*` changes with it, never their params, and agent restarts). The agent daemon unreachable → `timeout` |
+| *pass-through* | `session.*` (incl. `restart`), `queue.*`, `request.respond`, `notice.dismiss`, `todo.*`, `agents.list`, `settings.get`, `settings.set` to the agent daemon, `models.*` to the accounts service (§5.1): params unchanged (the controller fills `by` with the connection's device and logs `models.*` changes with it, never their params, and agent restarts). The agent daemon unreachable (or no agent) → `timeout` |
 | `doctor.report` | the agent daemon's checks |
 | `tasks.create` · `update` · `move` · `delete` · `link {task_id, session_id}` · `unlink` · `checklist_add` · `checklist_update` · `checklist_remove` | tasks (`links: [session_id]`, checklist) |
 | `contact_grants.revoke {contact_grant_id}` | contact grants |
@@ -167,7 +178,7 @@ Lifecycle: `hello {device_id}`, `devices.register`, `state.subscribe`, `session.
 | `schedules.create {session_id, …}` · `update` · `delete` · `run_now` | schedules (architecture §8.1, capability `schedules`): `Schedule {session_id, spec: cron{expr}·interval{every_s ≥ 60}, timezone, message, enabled, if_busy, missed, next_run, pending_run, recent_runs[]}`; fired as `session.prompt` with `origin: schedule` and `op_id = <schedule id>:<due ms>` |
 | `client.focus {device_id, session_id?, visible}` · `client.activity {}` | push deduplication (a visible client showing the session skips its device) and presence: a visible client with user input (the throttled `client.activity` heartbeat, ~20 s) within `idle_s` makes the owner active, which holds every push |
 
-**State feed.** `StateSnapshot {sessions[SessionSummary], tasks[], contact_grants[], schedules[], devices[]}`; `state.events {changes[{rev, kind}]}` with `session_upserted{session} · session_removed{session_id} · task_* · contact_grant_* · schedule_* · device_*` (`_upserted` / `_removed`).
+**State feed.** `StateSnapshot {sessions[SessionSummary], tasks[], contact_grants[], schedules[], devices[], agent}`; `state.events {changes[{rev, kind}]}` with `session_upserted{session} · session_removed{session_id} · task_* · contact_grant_* · schedule_* · device_* · agent_changed{agent}` (`_upserted` / `_removed`). `AgentLink {name?, reachable}`: the manifest's agent (`null` without one) and whether its agent daemon is connected.
 `ContactGrant {id, from: session_id, to: session_id, scope: once|pair, granted_at, by?}`.
 Notifications: `state.events`, `session.events`.
 
@@ -177,7 +188,7 @@ UI-only errors: `unauthenticated`.
 
 ## 7. Agent API (`agent`)
 
-The extension inside a session's pi talks to the agent daemon over that session's own unix socket, `<state>/run/<id>.agent.sock`; a socket serves only its own session.
+The extension inside a session's pi talks to the agent daemon over that session's own unix socket, `/run/controlroom/agent/<id>.sock` in the VM; a socket serves only its own session.
 The launch env file sets `CONTROLROOM_SESSION_ID`, `CONTROLROOM_AGENT_SOCKET` and `CONTROLROOM_AGENT_TOKEN` (a fresh token per launch). Without them the extension registers nothing.
 
 Lifecycle: `hello {protocol_version, token, client_name}` first (`hello_required` otherwise; a wrong token is `unauthenticated`, a major mismatch `incompatible_version`); then the daemon sends `state`, and again on every change.

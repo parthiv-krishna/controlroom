@@ -8,9 +8,9 @@ controlroom is a self-hosted web app for supervising pi coding-agent sessions, r
 - **pi only.** ACP is out of the design: no AcpDriver, no pi-acp, no ACP fixtures or fake-agent ACP mode.
   The `Driver` trait stays (PiDriver plus FakeDriver for tests).
 - **Agents are microVMs.** Each agent is declared in its own Nix file and runs as a microVM (no NIC, vsock only) whose
-  only way out is its egress proxy, which injects credentials on declared routes (spec §3, §11). pi runs inside with its
-  builtin tools. **Temporary:** until the guest agent daemon lands, the host agent daemon still runs pi unconfined, in
-  the session's own directory on the server.
+  only way out is its egress proxy, which injects credentials on declared routes (spec §3, §11). The agent daemon runs
+  inside, and pi as the VM's user `agent` with its builtin tools. Model accounts live in the accounts service on the
+  host; an agent only ever holds stand-ins.
 - **The UI reimplements the functionality of the design mockup** (`controlroom-artifacts/design/mockup-src`), not its code.
   The mockup and its fake backend contain shortcuts; write clean, idiomatic code.
 - **No use-case terminology.** How someone deploys controlroom is a usage detail, not a design input. Code, tests,
@@ -28,16 +28,18 @@ crates/transcript    record format, writer, reader/tail, seq index
 crates/supervisor    detached per-process pipe and its socket protocol
 crates/drivers       Driver trait, PiDriver, FakeDriver
 crates/runtime       session runtime library (no sockets; IO via traits)
-crates/credentials   per-session agent dir, credential manifest and helpers, credential routes and their
-                     path rules, the credentials socket's messages
-crates/agentd        bin controlroom-agentd (pi sessions on the server)
+crates/credentials   shared by host and guest: stand-ins, pi's agent dir, the preset table, credential routes and
+                     their path rules, the credentials socket's messages
+crates/accounts      bin controlroom-accounts (the accounts service: model accounts, sign-ins, token broker,
+                     probes; its models socket and credentials socket)
+crates/agentd        bin controlroom-agentd (the agent daemon in an agent's VM: pi sessions as `agent`)
 crates/egress        bin controlroom-egress (one agent's egress proxy)
 crates/vsock         vsock ports, the hybrid vsock handshake; bin controlroom-vmbridge (the guest's egress bridge)
-crates/controller    client store, hub, UI API, attention, scheduler, agent daemon client
+crates/controller    client store, hub, UI API, attention, scheduler, agent daemon and accounts clients
 crates/web           bin controlroom-web (axum shell)
 crates/fake-agent    scriptable fake pi-RPC agent
 crates/fixture-tool  records and sanitizes pi-RPC transcripts
-crates/e2e           end-to-end tests: the controller with the real agent daemon (test-only)
+crates/e2e           end-to-end tests: the controller with the real agent daemon and accounts service (test-only)
 web/                 Svelte 5 SPA
 fixtures/            sanitized recordings (committed)
 nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host module and guest), tests/
@@ -47,7 +49,8 @@ nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host mod
 
 - Full gate: `nix flake check -L` (check the real exit status; never pipe through `tail` without `set -o pipefail`).
   Nix only sees git-tracked files: `git add` new files first.
-- Agent microVMs: `nix build -L .#microvm-test` (nested KVM, a few minutes; not in the gate yet).
+- Agent microVMs (in the gate, nested KVM, minutes each): `nix build -L .#checks.x86_64-linux.microvm-test` (isolation)
+  and `nix build -L .#checks.x86_64-linux.vm-e2e` (the product end to end).
 - Dev shell: `nix develop` (Rust toolchain, cargo-nextest, Node 22, pnpm). Inside: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt`.
 - UI: `cd web && pnpm install && pnpm check && pnpm test && pnpm build`.
   After changing `web/pnpm-lock.yaml`, set the `pnpmDeps` hash in `nix/web.nix` to `""`, build `.#web-dist`, and copy the reported hash back.
