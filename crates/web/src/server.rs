@@ -275,11 +275,9 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/auth/callback", get(oidc::callback))
         .route("/auth/dev-token", get(dev_token::exchange))
         .route("/api/ws", get(ws::upgrade))
-        // Reserved (spec §19, §23): file transfer, served with `nosniff` and
-        // `Content-Security-Policy: sandbox` from a separate content origin, and other byte
-        // streams.
+        // Reserved (spec §19): file transfer, served with `nosniff` and
+        // `Content-Security-Policy: sandbox` from a separate content origin.
         .route("/api/files/{*rest}", any(static_files::reserved))
-        .route("/api/stream/{*rest}", any(static_files::reserved))
         .fallback(static_files::serve)
         .layer(from_fn_with_state(state.clone(), hardening::csrf_guard))
         .layer(from_fn_with_state(state.clone(), hardening::host_allowlist))

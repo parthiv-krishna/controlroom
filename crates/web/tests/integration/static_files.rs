@@ -76,9 +76,14 @@ async fn files_fallback_and_headers() {
         assert_eq!(s.get(path).send().await.unwrap().status(), 404, "{path}");
     }
 
-    // Reserved for later file and byte streams.
-    for path in ["/api/files/m/home/alice/x", "/api/stream/term/1"] {
-        assert_eq!(s.get(path).send().await.unwrap().status(), 501, "{path}");
-    }
+    // Reserved for file transfer.
+    assert_eq!(
+        s.get("/api/files/home/alice/x")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        501
+    );
     s.server.shutdown().await.unwrap();
 }

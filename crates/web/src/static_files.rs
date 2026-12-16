@@ -133,8 +133,7 @@ pub(crate) async fn serve(
     file_response("index.html", index, head)
 }
 
-/// `/api/files/…` and `/api/stream/…`, reserved for file transfer and other
-/// byte streams.
+/// `/api/files/…`, reserved for file transfer.
 pub(crate) async fn reserved() -> Response {
     (StatusCode::NOT_IMPLEMENTED, "reserved\n").into_response()
 }
