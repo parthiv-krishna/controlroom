@@ -2,7 +2,8 @@
 //! agent, streams routed only through the terminal's own agent (never another's, whatever its
 //! guest lists), typing, resizes, a reattach with replay after the link drops, the end of a
 //! terminal (closed, exited, or its agent stopped), bounded buffers toward a browser that falls
-//! behind, and a logout closing a stream.
+//! behind, a guest that stops reading (it holds back the input only, and a logout still ends
+//! the stream), the stream cap under concurrent opens, and a logout closing a stream.
 #![cfg(unix)]
 
 mod support;
@@ -325,4 +326,108 @@ async fn a_logout_closes_its_terminal_streams() {
         .is_some()
     {}
     assert_eq!(output.close_reason(), Some(CloseReason::Unauthenticated));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_guest_that_stops_reading_holds_back_only_the_input() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None);
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_running(&mut laptop, ALPHA).await;
+    let fake = alpha.terminals();
+    let id = terminal_id(&laptop.ok("terminal.open", json!({"agent": ALPHA})).await);
+    fake.stop_reading();
+
+    let principal = controller.resolve(&Identity::DevToken).unwrap();
+    let login = controller.create_login(&principal, None).unwrap();
+    let auth = controller.authenticate(&login.token).unwrap();
+    let stream = controller
+        .open_terminal(&auth, AgentId::new(ALPHA), id)
+        .await
+        .unwrap();
+    let (input, mut output) = stream.split();
+    wait_until("attached", || fake.attached(id) == 1).await;
+
+    // A large paste the agent never takes: typing waits once the queues toward it are full.
+    let paste = vec![b'x'; 1 << 20];
+    let mut typing = Box::pin(input.send(paste.clone()));
+    let mut pastes = 0;
+    while tokio::time::timeout(Duration::from_millis(200), &mut typing)
+        .await
+        .is_ok()
+    {
+        pastes += 1;
+        assert!(pastes < 256, "the controller took {pastes} MiB of input");
+        typing = Box::pin(input.send(paste.clone()));
+    }
+
+    // The output still flows meanwhile.
+    fake.print(id, b"still here");
+    let mut seen = Vec::new();
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !String::from_utf8_lossy(&seen).contains("still here") {
+        match tokio::time::timeout_at(deadline, output.recv())
+            .await
+            .expect("the output while the input waits")
+        {
+            Some(TerminalFrame::Output(bytes)) => seen.extend(bytes),
+            Some(TerminalFrame::Event(_)) => {}
+            None => panic!("the stream ended"),
+        }
+    }
+
+    // A logout ends the waiting input and the stream, and frees its slot.
+    controller.logout(&auth).unwrap();
+    // Ok or Err: the agent may have taken it just before the logout.
+    let _ = tokio::time::timeout(TIMEOUT, typing)
+        .await
+        .expect("the waiting input ends");
+    assert!(input.send(b"late".to_vec()).await.is_err());
+    while tokio::time::timeout_at(deadline, output.recv())
+        .await
+        .expect("closed in time")
+        .is_some()
+    {}
+    assert_eq!(output.close_reason(), Some(CloseReason::Unauthenticated));
+    wait_until("the stream to be forgotten", || {
+        controller.terminal_streams(&principal.owner) == 0
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_opens_hold_at_most_the_stream_cap() {
+    /// The hub's cap on terminal streams.
+    const MAX_STREAMS: usize = 32;
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &[&alpha], None);
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_running(&mut laptop, ALPHA).await;
+    // A terminal the controller doesn't know yet: every open asks the agent for its list first.
+    let id = TerminalId::generate();
+    alpha.terminals().add(Terminal {
+        id,
+        name: "work".into(),
+        cwd: RemotePath::new("~"),
+        created_at: UnixMillis(1),
+    });
+
+    let principal = controller.resolve(&Identity::DevToken).unwrap();
+    let opens = (0..MAX_STREAMS + 8)
+        .map(|_| controller.open_trusted_terminal(principal.clone(), AgentId::new(ALPHA), id));
+    let streams = futures::future::join_all(opens).await;
+    let busy = streams
+        .iter()
+        .filter(|s| matches!(s, Err(e) if e.data == Some(ErrorData::Busy)))
+        .count();
+    assert_eq!(busy, 8);
+    assert_eq!(streams.iter().filter(|s| s.is_ok()).count(), MAX_STREAMS);
+    assert_eq!(controller.terminal_streams(&principal.owner), MAX_STREAMS);
+    drop(streams);
+    wait_until("the streams to be forgotten", || {
+        controller.terminal_streams(&principal.owner) == 0
+    })
+    .await;
 }

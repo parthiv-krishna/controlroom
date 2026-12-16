@@ -4,8 +4,9 @@
 //! **The owner index:** a terminal is the agent's whose own daemon reported it, over its own
 //! link, never what a guest says. A terminal is attached only through its owner; an id another
 //! agent already owns is refused and logged with both agents. An agent's terminals are
-//! forgotten when its VM stops (they died with it), when it lists terminals without them, and
-//! when it is no longer declared.
+//! forgotten when it lists terminals without them, when it is no longer declared, and once its
+//! VM is seen stopped or failed (they died with it). That last one is lazy: it happens when a
+//! stream is next routed to the agent or its terminals are next listed.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -89,11 +90,16 @@ impl Hub {
         }
     }
 
-    /// Registers a terminal stream, so revocation and shutdown close it.
-    pub(crate) fn add_terminal_stream(&self, entry: TerminalEntry) -> ClientId {
+    /// Registers a terminal stream, so revocation and shutdown close it; `None` while the hub
+    /// holds `max` streams already.
+    pub(crate) fn add_terminal_stream(&self, entry: TerminalEntry, max: usize) -> Option<ClientId> {
+        let mut st = self.lock();
+        if st.terminal_streams.len() >= max {
+            return None;
+        }
         let id = ClientId(self.next_client.fetch_add(1, Ordering::Relaxed));
-        self.lock().terminal_streams.insert(id, entry);
-        id
+        st.terminal_streams.insert(id, entry);
+        Some(id)
     }
 
     /// Forgets a terminal stream.
@@ -102,6 +108,7 @@ impl Hub {
     }
 
     /// How many terminal streams are attached.
+    #[cfg(feature = "test-support")]
     pub(crate) fn terminal_streams(&self) -> usize {
         self.lock().terminal_streams.len()
     }

@@ -4,10 +4,11 @@
 //! resizes, and ends when the test says so or it is closed. The test may also list a terminal
 //! of any id ([`FakeTerminals::add`]) and print into one ([`FakeTerminals::print`]); how many
 //! bytes reached the controller's socket is counted ([`FakeTerminals::written`]), and how many
-//! frames wait to be written ([`FakeTerminals::queued`]).
+//! frames wait to be written ([`FakeTerminals::queued`]). Its streams can stop reading
+//! ([`FakeTerminals::stop_reading`]), as a hung guest would.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use controlroom_protocol::agentd::{
@@ -58,6 +59,7 @@ pub struct FakeTerminals {
     terminals: Arc<Mutex<BTreeMap<TerminalId, FakeTerminal>>>,
     written: Arc<AtomicUsize>,
     queued: Arc<AtomicUsize>,
+    deaf: Arc<AtomicBool>,
 }
 
 impl FakeTerminals {
@@ -123,6 +125,11 @@ impl FakeTerminals {
     /// How many terminal streams are attached to terminal `id`.
     pub fn attached(&self, id: TerminalId) -> usize {
         self.lock().get(&id).map_or(0, |t| t.streams.len())
+    }
+
+    /// Streams attached from now on never read what the controller sends.
+    pub fn stop_reading(&self) {
+        self.deaf.store(true, Ordering::SeqCst);
     }
 
     /// Bytes written to the controller on terminal streams so far.
@@ -216,6 +223,7 @@ impl FakeTerminals {
         }
         let mut decoder = Decoder::default();
         let mut buf = vec![0; 16 * 1024];
+        let deaf = self.deaf.load(Ordering::SeqCst);
         loop {
             tokio::select! {
                 frame = rx.recv() => {
@@ -233,7 +241,7 @@ impl FakeTerminals {
                         return;
                     }
                 }
-                read = reader.read(&mut buf) => {
+                read = reader.read(&mut buf), if !deaf => {
                     let n = match read {
                         Ok(0) | Err(_) => return,
                         Ok(n) => n,

@@ -5,7 +5,10 @@
 //! The agent's connection is read only while the browser's queue has room (at most one read's
 //! frames wait here), so a slow browser backpressures its own stream and nothing else; the
 //! agent daemon's frames are cut to [`OUTPUT_CHUNK`] for the browser, so the queue holds at
-//! most [`super::OUTPUT_QUEUE`] such frames.
+//! most [`super::OUTPUT_QUEUE`] such frames. The browser's input goes to the agent alongside,
+//! from its own bounded queue ([`super::INPUT_QUEUE`]): a write the agent doesn't take holds
+//! back that input only, never the output or a close, and loses the link after
+//! [`WRITE_TIMEOUT`].
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -36,6 +39,8 @@ use crate::hub::CloseReason;
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest answer to `hello` or `terminal.attach`.
 const MAX_ANSWER: u64 = 64 * 1024;
+/// How long one write to the agent may wait: a guest that stops reading loses the link.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Bytes read from the agent's connection at once.
 const READ_BUF: usize = 16 * 1024;
 
@@ -86,7 +91,9 @@ pub(super) async fn attach(
     }
 }
 
-/// Says `hello`, attaches, then pumps frames both ways on `stream`.
+/// Says `hello`, attaches, then pumps frames both ways on `stream`: the agent's output to the
+/// browser, and alongside ([`type_input`]) the browser's input to the agent, so output and a
+/// close are still handled while a write to the agent waits.
 pub(super) async fn pump<S>(
     stream: S,
     terminal: TerminalId,
@@ -104,29 +111,24 @@ where
         Ok(Err(outcome)) => return outcome,
         Err(_) => return lost("attaching timed out"),
     }
+    let Io {
+        input,
+        output,
+        close,
+        size,
+    } = io;
+    let typing = type_input(writer, input, size);
+    tokio::pin!(typing);
     let attached = TerminalFrame::Event(TerminalEvent::Attached { reset: true });
     let mut pending = VecDeque::from([attached]);
-    if let Some((cols, rows)) = *io.size
-        && send(&mut writer, &ToAgentd::Resize { cols, rows })
-            .await
-            .is_err()
-    {
-        return Outcome::Lost {
-            attached: true,
-            why: "writing to the agent".to_owned(),
-        };
-    }
-    let broken = |why: String| Outcome::Lost {
-        attached: true,
-        why,
-    };
     let mut decoder = Decoder::default();
     let mut buf = vec![0; READ_BUF];
     loop {
         tokio::select! {
             biased;
-            () = closed(io.close) => return Outcome::Closed,
-            permit = io.output.reserve(), if !pending.is_empty() => match permit {
+            () = closed(close) => return Outcome::Closed,
+            outcome = &mut typing => return outcome,
+            permit = output.reserve(), if !pending.is_empty() => match permit {
                 Ok(permit) => permit.send(pending.pop_front().expect("pending isn't empty")),
                 Err(_) => return Outcome::Closed,
             },
@@ -146,7 +148,7 @@ where
                             TerminalEvent::Attached { reset: true },
                         )),
                         Ok(Some(FromAgentd::Exit(exit))) => {
-                            return finish(pending, io, exit.describe()).await;
+                            return finish(pending, output, close, exit.describe()).await;
                         }
                         Ok(Some(FromAgentd::Unknown(_))) => {}
                         Ok(None) => break,
@@ -154,35 +156,63 @@ where
                     }
                 }
             }
-            input = io.input.recv() => {
-                let frames = match input {
-                    None => return Outcome::Closed,
-                    Some(Input::Resize { cols, rows }) => {
-                        *io.size = Some((cols, rows));
-                        vec![ToAgentd::Resize { cols, rows }]
-                    }
-                    Some(Input::Bytes(bytes)) => bytes
-                        .chunks(MAX_PAYLOAD)
-                        .map(|chunk| ToAgentd::Input(chunk.to_vec()))
-                        .collect(),
-                };
-                for frame in &frames {
-                    if let Err(e) = send(&mut writer, frame).await {
-                        return broken(format!("writing to the agent: {e}"));
-                    }
-                }
-            }
         }
     }
 }
 
+/// The link broke after it attached.
+fn broken(why: String) -> Outcome {
+    Outcome::Lost {
+        attached: true,
+        why,
+    }
+}
+
+/// Writes the browser's input to the agent, starting with the browser's size, until the
+/// browser leaves ([`Outcome::Closed`]), or a write fails or waits longer than
+/// [`WRITE_TIMEOUT`] (the link is lost).
+async fn type_input<W: AsyncWrite + Unpin>(
+    mut writer: W,
+    input: &mut mpsc::Receiver<Input>,
+    size: &mut Option<(u16, u16)>,
+) -> Outcome {
+    if let Some((cols, rows)) = *size
+        && let Err(why) = send(&mut writer, &ToAgentd::Resize { cols, rows }).await
+    {
+        return broken(why);
+    }
+    while let Some(input) = input.recv().await {
+        let frames = match input {
+            Input::Resize { cols, rows } => {
+                *size = Some((cols, rows));
+                vec![ToAgentd::Resize { cols, rows }]
+            }
+            Input::Bytes(bytes) => bytes
+                .chunks(MAX_PAYLOAD)
+                .map(|chunk| ToAgentd::Input(chunk.to_vec()))
+                .collect(),
+        };
+        for frame in &frames {
+            if let Err(why) = send(&mut writer, frame).await {
+                return broken(why);
+            }
+        }
+    }
+    Outcome::Closed
+}
+
 /// Delivers what is left for the browser, then ends with `why`.
-async fn finish(pending: VecDeque<TerminalFrame>, io: Io<'_>, why: String) -> Outcome {
+async fn finish(
+    pending: VecDeque<TerminalFrame>,
+    output: &mpsc::Sender<TerminalFrame>,
+    close: &mut watch::Receiver<Option<CloseReason>>,
+    why: String,
+) -> Outcome {
     for frame in pending {
         tokio::select! {
             biased;
-            () = closed(io.close) => return Outcome::Closed,
-            sent = io.output.send(frame) => if sent.is_err() {
+            () = closed(close) => return Outcome::Closed,
+            sent = output.send(frame) => if sent.is_err() {
                 return Outcome::Closed;
             },
         }
@@ -259,7 +289,83 @@ where
     }
 }
 
-async fn send<W: AsyncWrite + Unpin>(writer: &mut W, frame: &ToAgentd) -> std::io::Result<()> {
-    writer.write_all(&frame.encode()).await?;
-    writer.flush().await
+/// Writes `frame` to the agent within [`WRITE_TIMEOUT`]; why not, otherwise.
+async fn send<W: AsyncWrite + Unpin>(writer: &mut W, frame: &ToAgentd) -> Result<(), String> {
+    let write = async {
+        writer.write_all(&frame.encode()).await?;
+        writer.flush().await
+    };
+    match tokio::time::timeout(WRITE_TIMEOUT, write).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(format!("writing to the agent: {e}")),
+        Err(_) => Err("writing to the agent timed out".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::DuplexStream;
+
+    use super::*;
+
+    /// Answers `hello` and `terminal.attach` as the agent daemon.
+    async fn answer_handshake(agent: &mut BufReader<DuplexStream>) {
+        for _ in 0..2 {
+            let mut line = String::new();
+            agent.read_line(&mut line).await.unwrap();
+            let Ok(Message::Request(request)) = Message::parse(&line) else {
+                panic!("not a request: {line}");
+            };
+            let answer = RpcResponse::success(request.id, serde_json::json!({}));
+            let answer = encode_line(&answer).unwrap();
+            agent.get_mut().write_all(answer.as_bytes()).await.unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_write_the_agent_never_takes_holds_back_only_the_input_then_loses_the_link() {
+        let (controller_end, agent_end) = tokio::io::duplex(4096);
+        let mut agent = BufReader::new(agent_end);
+        let (input_tx, mut input) = mpsc::channel(4);
+        let (output, mut browser) = mpsc::channel(4);
+        let (_close_tx, mut close) = watch::channel(None);
+        let mut size = None;
+        let io = Io {
+            input: &mut input,
+            output: &output,
+            close: &mut close,
+            size: &mut size,
+        };
+        let pump = pump(controller_end, TerminalId::generate(), "test", io);
+        let agent_side = async {
+            answer_handshake(&mut agent).await;
+            // More than the connection holds, and the agent reads none of it.
+            input_tx
+                .send(Input::Bytes(vec![b'x'; 64 * 1024]))
+                .await
+                .unwrap();
+            let printed = FromAgentd::Output(b"still here".to_vec()).encode();
+            agent.get_mut().write_all(&printed).await.unwrap();
+            let attached = TerminalFrame::Event(TerminalEvent::Attached { reset: true });
+            assert_eq!(browser.recv().await, Some(attached));
+            assert_eq!(
+                browser.recv().await,
+                Some(TerminalFrame::Output(b"still here".to_vec()))
+            );
+            std::future::pending::<()>().await
+        };
+        let started = tokio::time::Instant::now();
+        let outcome = tokio::select! {
+            outcome = pump => outcome,
+            () = agent_side => unreachable!(),
+        };
+        assert_eq!(
+            outcome,
+            Outcome::Lost {
+                attached: true,
+                why: "writing to the agent timed out".to_owned(),
+            }
+        );
+        assert!(started.elapsed() >= WRITE_TIMEOUT);
+    }
 }

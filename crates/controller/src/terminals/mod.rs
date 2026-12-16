@@ -98,7 +98,7 @@ impl TerminalStream {
 
 impl TerminalInput {
     /// Types `bytes` into the terminal (dropped while the agent can't be reached). Waits while
-    /// earlier input is still being sent.
+    /// earlier input is still being sent, until the stream is closed.
     pub async fn send(&self, bytes: Vec<u8>) -> Result<(), TerminalClosed> {
         self.push(Input::Bytes(bytes)).await
     }
@@ -109,10 +109,15 @@ impl TerminalInput {
     }
 
     async fn push(&self, input: Input) -> Result<(), TerminalClosed> {
-        if self.close.borrow().is_some() {
+        let mut close = self.close.clone();
+        if close.borrow().is_some() {
             return Err(TerminalClosed);
         }
-        self.tx.send(input).await.map_err(|_| TerminalClosed)
+        tokio::select! {
+            biased;
+            () = closed(&mut close) => Err(TerminalClosed),
+            sent = self.tx.send(input) => sent.map_err(|_| TerminalClosed),
+        }
     }
 }
 
@@ -154,12 +159,6 @@ pub(crate) async fn open(
     agent: AgentId,
     id: TerminalId,
 ) -> Result<TerminalStream, RpcError> {
-    if hub.terminal_streams() >= MAX_STREAMS {
-        return Err(RpcError::new(
-            ErrorData::Busy,
-            format!("at most {MAX_STREAMS} terminal streams at once"),
-        ));
-    }
     if hub.terminal_owner(id).is_none() {
         refresh_owners(&hub, &agent).await;
     }
@@ -174,13 +173,19 @@ pub(crate) async fn open(
     let (in_tx, in_rx) = mpsc::channel(INPUT_QUEUE);
     let (out_tx, out_rx) = mpsc::channel(OUTPUT_QUEUE);
     let (close_tx, close_rx) = watch::channel(None);
-    let stream_id = hub.add_terminal_stream(TerminalEntry {
+    let entry = TerminalEntry {
         close: close_tx.clone(),
         credentials: Credentials {
             device: opener.device.clone(),
             auth_token_hash: opener.token_hash.clone(),
         },
-    });
+    };
+    let Some(stream_id) = hub.add_terminal_stream(entry, MAX_STREAMS) else {
+        return Err(RpcError::new(
+            ErrorData::Busy,
+            format!("at most {MAX_STREAMS} terminal streams at once"),
+        ));
+    };
     tokio::spawn(stream::run(stream::Stream {
         hub,
         id: stream_id,

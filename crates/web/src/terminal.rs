@@ -10,13 +10,14 @@
 //! - Close codes: 1000 after `ended`, [`ws::CLOSE_UNAUTHENTICATED`] when the login is gone,
 //!   1001 at shutdown, 1008 for an invalid frame.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use controlroom_controller::{TerminalFrame, TerminalOutput, TerminalStream};
+use controlroom_controller::{TerminalFrame, TerminalInput, TerminalOutput, TerminalStream};
 use controlroom_protocol::ErrorData;
 use controlroom_protocol::ids::{AgentId, TerminalId};
 use controlroom_protocol::terminal::TerminalCommand;
@@ -78,23 +79,12 @@ async fn bridge(socket: WebSocket, stream: TerminalStream) {
             message = source.next() => message,
             _ = &mut writer => return,
         };
-        let sent = match message {
-            Some(Ok(Message::Binary(bytes))) => input.send(bytes.to_vec()).await,
-            Some(Ok(Message::Text(text))) => match serde_json::from_str(text.as_str()) {
-                Ok(TerminalCommand::Resize { cols, rows }) => input.resize(cols, rows).await,
-                Ok(TerminalCommand::Unknown) => Ok(()),
-                Err(_) => break Some(close_frame(close_code::POLICY, "invalid command")),
-            },
-            Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(()),
-            Some(Ok(Message::Close(_))) | None => break Some(close_frame(close_code::NORMAL, "")),
-            Some(Err(e)) => {
-                tracing::debug!(error = %e, "terminal WebSocket read failed");
-                break Some(close_frame(close_code::POLICY, "invalid frame"));
-            }
+        let forwarded = tokio::select! {
+            forwarded = forward(&input, message) => forwarded,
+            _ = &mut writer => return,
         };
-        if sent.is_err() {
-            // The stream ended or was closed; the writer sends the close frame.
-            break None;
+        if let ControlFlow::Break(close) = forwarded {
+            break close;
         }
     };
     match close {
@@ -109,6 +99,39 @@ async fn bridge(socket: WebSocket, stream: TerminalStream) {
         .is_err()
     {
         writer.abort();
+    }
+}
+
+/// Feeds one message from the browser to the stream. Breaks with the close frame to send, or
+/// `None` once the stream ended or was closed (the writer sends the close frame then).
+async fn forward(
+    input: &TerminalInput,
+    message: Option<Result<Message, axum::Error>>,
+) -> ControlFlow<Option<CloseFrame>> {
+    let sent = match message {
+        Some(Ok(Message::Binary(bytes))) => input.send(bytes.to_vec()).await,
+        Some(Ok(Message::Text(text))) => match serde_json::from_str(text.as_str()) {
+            Ok(TerminalCommand::Resize { cols, rows }) => input.resize(cols, rows).await,
+            Ok(TerminalCommand::Unknown) => Ok(()),
+            Err(_) => {
+                return ControlFlow::Break(Some(close_frame(
+                    close_code::POLICY,
+                    "invalid command",
+                )));
+            }
+        },
+        Some(Ok(Message::Ping(_) | Message::Pong(_))) => Ok(()),
+        Some(Ok(Message::Close(_))) | None => {
+            return ControlFlow::Break(Some(close_frame(close_code::NORMAL, "")));
+        }
+        Some(Err(e)) => {
+            tracing::debug!(error = %e, "terminal WebSocket read failed");
+            return ControlFlow::Break(Some(close_frame(close_code::POLICY, "invalid frame")));
+        }
+    };
+    match sent {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(_) => ControlFlow::Break(None),
     }
 }
 

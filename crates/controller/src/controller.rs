@@ -263,6 +263,12 @@ impl Controller {
         terminals::open(hub, opener, agent, id).await
     }
 
+    /// How many terminal streams the owner's hub holds.
+    #[cfg(feature = "test-support")]
+    pub fn terminal_streams(&self, owner: &OwnerId) -> usize {
+        self.hub(owner).map_or(0, |hub| hub.terminal_streams())
+    }
+
     /// Attaches a browser's `PushSubscription.toJSON()` to a registered device (the same as
     /// `notifications.subscribe`).
     pub fn subscribe_push(
