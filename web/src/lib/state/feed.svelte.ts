@@ -3,7 +3,7 @@
 // replaces exactly one entry, so only the components reading that entry (or iterating the map)
 // update. The UI derives nothing: every object is shown as the server sent it.
 import { SvelteMap } from 'svelte/reactivity';
-import type { ContactGrant, Device, Schedule, SessionSummary, StateChange, StateCursor, StateSnapshot, Task } from '../protocol';
+import type { AgentLink, ContactGrant, Device, Schedule, SessionSummary, StateChange, StateCursor, StateSnapshot, Task } from '../protocol';
 
 export type ApplyResult = 'applied' | 'gap';
 
@@ -14,6 +14,8 @@ export class StateFeed {
   readonly contactGrants = new SvelteMap<string, ContactGrant>();
   readonly schedules = new SvelteMap<string, Schedule>();
   readonly devices = new SvelteMap<string, Device>();
+  /** The agent sessions run on, and whether the server reaches it. */
+  agent = $state<AgentLink>({ name: null, reachable: false });
   /** Set by the first snapshot. */
   loaded = $state(false);
   /** The last applied position (not reactive: only the sync engine reads it). */
@@ -32,6 +34,7 @@ export class StateFeed {
     fill(this.contactGrants, snapshot.contact_grants, (g) => g.id);
     fill(this.schedules, snapshot.schedules, (s) => s.id);
     fill(this.devices, snapshot.devices, (d) => d.device_id);
+    this.agent = snapshot.agent;
     this.cursor = cursor;
     this.loaded = true;
   }
@@ -68,6 +71,7 @@ export class StateFeed {
       case 'schedule_removed': this.schedules.delete(c.schedule_id); break;
       case 'device_upserted': this.devices.set(c.device.device_id, c.device); break;
       case 'device_removed': this.devices.delete(c.device_id); break;
+      case 'agent_changed': this.agent = c.agent; break;
       default: // a newer server's change kind: nothing to show
     }
   }

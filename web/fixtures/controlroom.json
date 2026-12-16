@@ -2311,7 +2311,11 @@
      "label": "Laptop (Firefox on Linux)"
     }
    }
-  ]
+  ],
+  "agent": {
+   "name": "agent-alpha",
+   "reachable": true
+  }
  },
  "details": {
   "01JAS000000000000000000002": {
@@ -3298,7 +3302,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3317,7 +3320,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3342,7 +3344,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3371,7 +3372,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3400,7 +3400,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3453,7 +3452,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -3512,27 +3510,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -3585,11 +3565,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.set_key": {
@@ -3605,7 +3580,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3624,7 +3598,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3649,7 +3622,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3678,7 +3650,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3707,7 +3678,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3760,7 +3730,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -3819,27 +3788,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -3892,11 +3843,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.set_gateway": {
@@ -3912,7 +3858,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3931,7 +3876,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3956,7 +3900,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -3985,7 +3928,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4014,7 +3956,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4067,7 +4008,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -4126,27 +4066,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -4199,11 +4121,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.remove": {
@@ -4219,7 +4136,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4238,7 +4154,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4263,7 +4178,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4292,7 +4206,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4321,7 +4234,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4374,7 +4286,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -4433,27 +4344,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -4506,11 +4399,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.sign_out": {
@@ -4526,7 +4414,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4545,7 +4432,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4570,7 +4456,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4599,7 +4484,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4628,7 +4512,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4681,7 +4564,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -4740,27 +4622,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -4813,11 +4677,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.test": {
@@ -4833,7 +4692,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4852,7 +4710,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4877,7 +4734,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4906,7 +4762,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4935,7 +4790,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -4988,7 +4842,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -5047,27 +4900,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -5120,11 +4955,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.set_defaults": {
@@ -5140,7 +4970,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5159,7 +4988,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5184,7 +5012,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5213,7 +5040,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5242,7 +5068,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5295,7 +5120,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -5354,27 +5178,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -5427,11 +5233,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.login_start": {
@@ -5493,7 +5294,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5512,7 +5312,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5537,7 +5336,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5566,7 +5364,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5595,7 +5392,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5648,7 +5444,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -5707,27 +5502,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -5780,11 +5557,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.rename_account": {
@@ -5800,7 +5572,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5819,7 +5590,6 @@
      },
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5844,7 +5614,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5873,7 +5642,6 @@
       "message": "HTTP 403 Forbidden",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5902,7 +5670,6 @@
       "message": "HTTP 200 OK",
       "at": 1767596000000
      },
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
@@ -5955,7 +5722,6 @@
      "signed_in": null,
      "gateway": null,
      "test": null,
-     "clash": null,
      "account": "work",
      "account_of": "openrouter",
      "can_add_account": false,
@@ -6014,27 +5780,9 @@
       "auth_header": "bearer"
      },
      "test": null,
-     "clash": null,
      "account": "default",
      "account_of": null,
      "can_add_account": true,
-     "usage": null
-    },
-    {
-     "id": "litellm",
-     "label": "litellm",
-     "source": "server",
-     "takes_key": false,
-     "token_prefix": null,
-     "can_sign_in": false,
-     "key": null,
-     "signed_in": null,
-     "gateway": null,
-     "test": null,
-     "clash": null,
-     "account": null,
-     "account_of": null,
-     "can_add_account": false,
      "usage": null
     }
    ],
@@ -6087,11 +5835,6 @@
     "provider": "anthropic",
     "model": "mock-sonnet",
     "thinking": "high"
-   },
-   "server_defaults": {
-    "provider": "litellm",
-    "model": "mock-large",
-    "thinking": null
    }
   },
   "models.accounts": {

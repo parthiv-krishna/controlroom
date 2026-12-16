@@ -1,6 +1,6 @@
 <script lang="ts">
   // Search, the two-pane Filter menu (State, Task), Group by, active filter chips, and
-  // "+ Session".
+  // "+ Session"; a line while the agent sessions run on is missing or can't be reached.
   import { useApp } from '../app/app.svelte';
   import { FACETS, STATES, filterCount, type FacetKey } from '../model/filters';
   import { GROUPS } from '../model/grouping';
@@ -12,6 +12,7 @@
   let bar: HTMLElement | undefined = $state();
   const n = $derived(filterCount(view.filters));
   const groupLabel = $derived(GROUPS.find(([g]) => g === app.prefs.group)?.[1] ?? 'Task');
+  const feed = app.client.feed;
 
   interface Opt {
     value: string;
@@ -92,6 +93,11 @@
     </div>
   {/if}
 </div>
+{#if feed.loaded && !feed.agent.name}
+  <div class="agent small warn-t" role="status" data-agent-link title="Declare an agent in the server's configuration">No agent</div>
+{:else if feed.loaded && !feed.agent.reachable}
+  <div class="agent small warn-t" role="status" data-agent-link title="Its sessions keep running; commands wait until it is back">Can't reach the agent</div>
+{/if}
 {#if n}<div class="chips">
   {#each FACETS as [k] (k)}
     {#each view.filters[k] as v (v)}
@@ -122,6 +128,7 @@
   .opts label > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gmenu { right: 0; padding: 5px; min-width: 160px; display: flex; flex-direction: column; }
   .chk { width: 14px; }
+  .agent { margin-top: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 8px; }
   .new { display: grid; place-items: center; width: 28px; height: 28px; flex: none; background: var(--fg); color: var(--bg); border: 1px solid var(--fg); border-radius: 8px; padding: 0; font: inherit; font-size: 16px; font-weight: 500; cursor: pointer; }
   .new:hover { opacity: 0.88; }

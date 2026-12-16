@@ -1,6 +1,7 @@
 <script lang="ts">
   // New session: name, tasks (pre-filled when started from a task, incl. "+ New task …"), first
-  // message. The session gets a working directory on the server.
+  // message, and optionally its working directory in the agent's VM (by default
+  // ~/work/<name>-<id8>, created if missing). Creating needs the agent to be reached.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { NewSessionPreset } from '../app/view.svelte';
   import { describeError } from '../api/errors';
@@ -15,6 +16,8 @@
   const close = () => (app.view.modal = null);
 
   let name = $state('');
+  let workdir = $state('');
+  const agent = $derived(feed.agent);
   // svelte-ignore state_referenced_locally
   let prompt = $state(preset.prompt ?? '');
   // svelte-ignore state_referenced_locally
@@ -35,13 +38,14 @@
   }
 
   async function create() {
-    if (busy) return;
+    if (busy || !agent.reachable) return;
     error = null;
     busy = true;
     try {
       const r = await app.client.request('session.create', {
         op_id: newOpId(),
         name: name.trim() || null,
+        workdir: workdir.trim() || null,
         // The first message goes in the same call (the server overwrites its origin), and existing
         // tasks are linked (and moved to In progress) by the server.
         prompt: prompt.trim() ? { content: textContent(prompt.trim()), origin: { kind: 'user', device: app.client.deviceRef } } : null,
@@ -70,10 +74,13 @@
   <label class="field"><span>Name</span><input placeholder="Optional" bind:value={name} data-autofocus /></label>
   <div class="field"><span>Tasks</span><TagInput label="Tasks" bind:values={tasks} suggest={suggestTasks} chip={taskChip} placeholder="Add to a task…" empty="Type to find a task" /></div>
   <label class="field"><span>Prompt</span><textarea rows="3" placeholder="Optional" bind:value={prompt}></textarea></label>
+  <label class="field"><span>Directory</span><input aria-label="Working directory" placeholder="~/work/…" title="Absolute or under ~/; created if missing" autocomplete="off" spellcheck="false" bind:value={workdir} /></label>
+  {#if !agent.name}<div class="small warn-t" role="status">No agent</div>
+  {:else if !agent.reachable}<div class="small warn-t" role="status">Can't reach the agent</div>{/if}
   {#if error}<div class="small bad-t" role="alert">{error}</div>{/if}
   <div class="acts">
     <button class="btn" onclick={close}><span class="kbd">Esc</span> Cancel</button>
-    <button class="btn primary" disabled={busy || !app.client.online} onclick={create}><span class="kbd">↵</span> Create</button>
+    <button class="btn primary" disabled={busy || !app.client.online || !agent.reachable} onclick={create}><span class="kbd">↵</span> Create</button>
   </div>
 </Modal>
 

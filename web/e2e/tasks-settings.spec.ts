@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { calls, start } from './helpers';
+import { calls, emitState, start } from './helpers';
 
 test('tasks board: drag a card to another column', async ({ page }) => {
   await start(page);
@@ -45,6 +45,23 @@ test('new session dialog: name, tasks and the first message in one create call',
   // The first message travels in the create call (the server links tasks and sends it once).
   expect((create.params as { prompt: { content: unknown } }).prompt.content).toEqual([{ kind: 'text', text: 'reproduce the bug' }]);
   expect(await calls(page, 'session.prompt')).toEqual([]);
+});
+
+test('new session dialog: a typed directory, and no create while the agent is away', async ({ page }) => {
+  await start(page);
+  const line = page.locator('[data-agent-link]');
+  await expect(line).toHaveCount(0);
+  await emitState(page, [{ kind: 'agent_changed', agent: { name: 'agent-alpha', reachable: false } }]);
+  await expect(line).toHaveText("Can't reach the agent");
+  await page.getByRole('button', { name: 'New session', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  await expect(dialog.getByRole('button', { name: '↵ Create' })).toBeDisabled();
+  await emitState(page, [{ kind: 'agent_changed', agent: { name: 'agent-alpha', reachable: true } }]);
+  await expect(line).toHaveCount(0);
+  await dialog.getByLabel('Working directory').fill('~/src/app');
+  await dialog.getByRole('button', { name: '↵ Create' }).click();
+  const [create] = await calls(page, 'session.create');
+  expect(create.params).toMatchObject({ workdir: '~/src/app' });
 });
 
 test('new session from a task: the task is pre-filled', async ({ page }) => {

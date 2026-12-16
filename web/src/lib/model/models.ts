@@ -10,14 +10,13 @@ export const isToken = (key: StoredKey | null): boolean => key?.kind === 'subscr
 
 /**
  * The status chip: refresh failed (a sign-in whose token can't be refreshed), ok, test failed,
- * signed in, from server config, key/token set …4f2a, not signed in or no key.
+ * signed in, key/token set …4f2a, not signed in or no key.
  */
 export function providerStatus(p: ModelProvider): { text: string; tone: Tone } {
   if (p.signed_in?.problem) return { text: 'refresh failed', tone: 'bad' };
   if (p.test && !p.test.ok) return { text: 'test failed', tone: 'bad' };
   if (p.test?.ok) return { text: 'ok', tone: 'ok' };
   if (p.signed_in) return { text: 'signed in', tone: 'ok' };
-  if (p.source === 'server') return { text: 'from server config', tone: 'muted' };
   if (p.key) return { text: `${isToken(p.key) ? 'token' : 'key'} set …${p.key.last4}`, tone: 'ok' };
   if (p.can_sign_in && !p.takes_key) return { text: 'not signed in', tone: 'muted' };
   return { text: p.can_sign_in ? 'not set up' : 'no key', tone: 'muted' };
@@ -26,7 +25,7 @@ export function providerStatus(p: ModelProvider): { text: string; tone: Tone } {
 /** Why a sign-in's token can't be refreshed, as the action it needs; null while it refreshes. */
 export const signInProblem = (p: ModelProvider): string | null => (p.signed_in?.problem ? `Sign-in needs attention: ${p.signed_in.problem}` : null);
 
-/** When the agent daemon last saw a fresh token of a sign-in, e.g. "Token refreshed 5m ago". */
+/** When the accounts service last saw a fresh token of a sign-in, e.g. "Token refreshed 5m ago". */
 export function refreshedLine(p: ModelProvider, now = Date.now()): string | null {
   const at = p.signed_in?.refreshed_at;
   return at == null ? null : `Token refreshed ${ago(at, now)}`;

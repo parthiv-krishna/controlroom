@@ -45,6 +45,14 @@ describe('StateFeed', () => {
     expect(feed.cursor?.rev).toBe(3);
   });
 
+  it('follows the agent link', () => {
+    const feed = new StateFeed();
+    feed.reset(fixture.snapshot, { epoch: 'E', rev: 1 });
+    expect(feed.agent).toEqual({ name: 'agent-alpha', reachable: true });
+    feed.apply([{ rev: 2, kind: 'agent_changed', agent: { name: 'agent-alpha', reachable: false } }]);
+    expect(feed.agent.reachable).toBe(false);
+  });
+
   it('needs a cursor before applying events', () => {
     expect(new StateFeed().apply([])).toBe('gap');
   });

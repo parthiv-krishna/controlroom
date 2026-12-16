@@ -13,7 +13,6 @@ const base: ModelProvider = {
   signed_in: null,
   gateway: null,
   test: null,
-  clash: null,
   account: null,
   account_of: null,
   can_add_account: false,
@@ -30,7 +29,6 @@ describe('providerStatus', () => {
     expect(providerStatus({ ...base, source: 'ui', key })).toEqual({ text: 'key set …4f2a', tone: 'ok' });
     const token = { ...key, kind: 'subscription_token', last4: 'abcd' } as const;
     expect(providerStatus({ ...base, source: 'ui', key: token })).toEqual({ text: 'token set …abcd', tone: 'ok' });
-    expect(providerStatus({ ...base, source: 'server' }).text).toBe('from server config');
     expect(providerStatus({ ...base, signed_in: { account: null } }).text).toBe('signed in');
     expect(providerStatus({ ...base, key, test: { ok: false, message: 'HTTP 401', at: NOW } })).toEqual({ text: 'test failed', tone: 'bad' });
     expect(providerStatus({ ...base, key, test: { ok: true, message: 'HTTP 200 OK', at: NOW } }).text).toBe('ok');

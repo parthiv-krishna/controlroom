@@ -1,10 +1,10 @@
 <script lang="ts">
-  // Settings › Models: model providers on the server. Presets take an API key or a subscription
-  // sign-in, custom OpenAI-compatible gateways take a base URL, models and a key, and the server's
-  // own config shows read-only (it wins on a clash). Keys are sent once and never shown again.
-  // Defaults pick the model and thinking level of new sessions. A preset or gateway can have
-  // several named accounts (e.g. personal and work), each with its own key or sign-in and usage,
-  // listed under it. Changes apply to new sessions and restarts. A sign-in shows when its token was
+  // Settings › Models: the model accounts (kept by the accounts service). Presets take an API key
+  // or a subscription sign-in, custom OpenAI-compatible gateways take a base URL, models and a key.
+  // Keys are sent once and never shown again. Defaults pick the model and thinking level of new
+  // sessions; the models are the agent's own pi's. A preset or gateway can have several named
+  // accounts (e.g. personal and work), each with its own key or sign-in and usage, listed under
+  // it. Changes reach the agent at once, and its agents at their next run. A sign-in shows when its token was
   // last refreshed, and why its refresh fails while it does (sessions then fail too).
   import { useApp } from '../app/app.svelte';
   import { hasAccounts, providerName, usageLine } from '../model/accounts';
@@ -135,12 +135,6 @@
     const defaults = { ...models.defaults, ...change };
     await run('defaults', () => app.client.call('models.set_defaults', { defaults }));
   }
-  /** What an unset default falls back to: the server's config. */
-  const fallback = $derived.by(() => {
-    if (!models) return { provider: null, thinking: null };
-    const base = models.server_defaults;
-    return { provider: base.provider ? `${base.provider}${base.model ? `/${base.model}` : ''}` : null, thinking: base.thinking };
-  });
   const providerOptions = $derived(models ? defaultProviders(models.models, models.providers).map((o) => ({ ...o, label: nameFor(o.value, o.label) })) : []);
   const nameFor = (id: string, label: string) => {
     const p = all.find((q) => q.id === id);
@@ -157,7 +151,6 @@
 
 {#snippet row(p: ModelProvider)}
   {@const status = providerStatus(p)}
-  {@const readOnly = p.source === 'server'}
   {@const stored = isToken(p.key) ? 'subscription token' : 'API key'}
   {@const accepts = p.token_prefix ? 'API key or subscription token' : 'API key'}
   {@const name = nameOf(p)}
@@ -178,14 +171,14 @@
           <button class="btn xs" disabled={!online || !!p.key} title={p.key ? `Remove the ${isToken(p.key) ? 'token' : 'key'} first` : undefined} aria-label="Sign in to {name}" onclick={() => { closeForms(); signingIn = p; }}>Sign in</button>
         {/if}
         {#if p.signed_in}<button class="btn xs ghost" disabled={!online || busy === p.id} aria-label="Sign out of {name}" onclick={() => signOut(p)}>Sign out</button>{/if}
-        {#if p.key || p.signed_in || readOnly}
+        {#if p.key || p.signed_in}
           <button class="btn xs ghost" disabled={!online || busy === p.id} aria-label="Test {name}" onclick={() => test(p)}>{#if busy === p.id}<span class="spin"></span>{/if}Test</button>
         {/if}
         {#if p.can_add_account}<button class="btn xs ghost" disabled={!online} aria-label="Add an account to {p.label}" onclick={() => editAccount(p, false)}>+ Account</button>{/if}
         {#if multi}<button class="btn xs ghost" disabled={!online} aria-label="Rename account {p.account} of {p.label}" onclick={() => editAccount(p, true)}>Rename</button>{/if}
         {#if p.account_of}
           <button class="btn xs ghost bad-t" disabled={!online || busy === p.id} aria-label="Remove account {p.account} of {p.label}" onclick={() => remove(p)}>Remove</button>
-        {:else if (p.key || p.gateway) && !readOnly}
+        {:else if p.key || p.gateway}
           <button class="btn xs ghost bad-t" disabled={!online || busy === p.id} aria-label={p.gateway ? `Remove gateway ${p.label}` : `Remove ${stored} for ${name}`} onclick={() => remove(p)}>Remove</button>
         {/if}
       </div>
@@ -193,8 +186,7 @@
     {#if providerDetail(p)}<div class="small muted detail">{providerDetail(p)}</div>{/if}
     {#if signInProblem(p)}<div class="small bad-t detail" role="status" data-sign-in-problem>{signInProblem(p)}</div>{/if}
     {#if refreshedLine(p)}<div class="small muted detail" data-refreshed title={new Date(p.signed_in?.refreshed_at ?? 0).toLocaleString()}>{refreshedLine(p)}</div>{/if}
-    {#if usage}<div class="small muted detail" data-usage title="Tokens and cost of this server's sessions">{usage}</div>{/if}
-    {#if p.clash}<div class="small warn-t">{p.clash}</div>{/if}
+    {#if usage}<div class="small muted detail" data-usage title="Tokens and cost of the agent's sessions">{usage}</div>{/if}
     {#if keyFor === p.id}
       <div class="form row">
         <!-- svelte-ignore a11y_autofocus -->
@@ -216,7 +208,7 @@
 {/snippet}
 
 {#if models}
-  <div class="small muted">For new sessions and restarts. Keys stay on the server. Add accounts to keep personal and work use apart.</div>
+  <div class="small muted">Keys stay on the server; agents only see stand-ins. Add accounts to keep personal and work use apart.</div>
   <div class="sec-h">Providers</div>
   {#each providers as p (p.id)}{@render row(p)}{/each}
 
@@ -242,7 +234,7 @@
   <div class="defaults" data-defaults>
     <div class="field"><span>Provider</span>
       <Dropdown small label="Default provider" value={models.defaults.provider ?? ''} disabled={!online}
-        options={[{ value: '', label: fallback.provider ? `Server (${fallback.provider})` : 'pi default' }, ...providerOptions]}
+        options={[{ value: '', label: 'Agent default' }, ...providerOptions]}
         onchange={(v) => setDefaults({ provider: v || null, model: null })} />
     </div>
     <div class="field"><span>Model</span>
@@ -252,7 +244,7 @@
     </div>
     <div class="field"><span>Thinking</span>
       <Dropdown small label="Default thinking level" value={models.defaults.thinking ?? ''} disabled={!online}
-        options={[{ value: '', label: fallback.thinking ? `Server (${fallback.thinking})` : 'pi default' }, ...THINKING_LEVELS.map((l) => ({ value: l, label: l }))]}
+        options={[{ value: '', label: 'Agent default' }, ...THINKING_LEVELS.map((l) => ({ value: l, label: l }))]}
         onchange={(v) => setDefaults({ thinking: v || null })} />
     </div>
   </div>

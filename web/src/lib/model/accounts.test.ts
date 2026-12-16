@@ -13,7 +13,6 @@ const row = (id: string, account: string | null, account_of: string | null = nul
   signed_in: null,
   gateway: null,
   test: null,
-  clash: null,
   account,
   account_of,
   can_add_account: !account_of,

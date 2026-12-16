@@ -27,8 +27,6 @@ test('models: statuses, add, replace and remove a key, test', async ({ page }) =
   await expect(row('openai-codex')).toContainText('alice@example.com');
   await expect(status('google')).toHaveText('test failed');
   await expect(row('google')).toContainText('HTTP 403 Forbidden');
-  await expect(status('litellm')).toHaveText('from server config');
-  await expect(row('litellm').getByRole('button', { name: /Remove|key/ })).toHaveCount(0);
 
   // Add: the key goes out once, and the form closes.
   await row('anthropic').getByRole('button', { name: 'Add API key or subscription token for Anthropic' }).click();
@@ -103,7 +101,7 @@ test('models: a custom gateway and the server-wide defaults', async ({ page }) =
   await edit.getByRole('button', { name: 'Save gateway' }).click();
   await expect.poll(async () => (await calls(page, 'models.set_gateway'))[1]?.params).toMatchObject({ provider: 'gw', key: null, gateway: { models: ['mock-model', 'mock-model-2'] } });
 
-  // Defaults: the model list follows the provider; the server's default is named.
+  // Defaults: the model list follows the provider; unset, the agent's own default applies.
   const defaults = settings.locator('[data-defaults]');
   await expect(defaults.getByLabel('Default provider')).toContainText('Anthropic');
   await defaults.getByLabel('Default model').click();
@@ -111,7 +109,7 @@ test('models: a custom gateway and the server-wide defaults', async ({ page }) =
   await defaults.getByLabel('Default thinking level').click();
   await page.getByRole('option', { name: 'low', exact: true }).click();
   await defaults.getByLabel('Default provider').click();
-  await expect(page.getByRole('option', { name: 'Server (litellm/mock-large)' })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Agent default' })).toBeVisible();
   await page.getByRole('option', { name: 'gw' }).click();
   await expect.poll(async () => (await calls(page, 'models.set_defaults')).map((c) => c.params)).toEqual([
     { defaults: { provider: 'anthropic', model: 'mock-haiku', thinking: 'high' } },
