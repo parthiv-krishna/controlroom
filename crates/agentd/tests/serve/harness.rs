@@ -37,9 +37,13 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 const LOGIN_SHELL: &str = "#!/bin/sh\ncase \"$1\" in\n-lc) exec /bin/sh -c \"$2\" ;;\n-l) export PS1='$ '; exec /bin/sh -i ;;\n*) echo \"bad shell args: $*\" >&2; exit 99 ;;\nesac\n";
 
 /// A stand-in for the bundle's models helper: one model per provider with a credential in the
-/// agent dir's `auth.json`.
+/// agent dir's `auth.json`. Each run is counted in `models-helper.runs` next to it; while
+/// `models-helper.fail` is there, it fails.
 const MODELS_HELPER: &str = r#"#!/bin/sh
 [ "$1 $2" = "list --agent-dir" ] || exit 2
+here=$(dirname "$0")
+echo run >> "$here/models-helper.runs"
+[ -e "$here/models-helper.fail" ] && { echo "the models helper failed" >&2; exit 1; }
 printf '{"models": ['
 sep=""
 for p in $(grep -o '^  "[a-z0-9-]*"' "$3/auth.json" | cut -d'"' -f2); do

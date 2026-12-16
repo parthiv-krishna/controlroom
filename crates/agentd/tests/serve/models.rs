@@ -1,12 +1,13 @@
 //! `models.configure` and `models.catalog`: the controller's configuration becomes pi's agent
 //! dir (the agent's own pi settings and AGENTS.md, providers at their routes with stand-ins),
 //! agents launched before a change are replaced at their next run, and pushing the same
-//! configuration again (every reconnect) changes nothing.
+//! configuration again (every reconnect) changes nothing. The catalog is listed ahead, as soon as
+//! the configuration is written, and only a successful listing is kept.
 
 use controlroom_transcript::Body;
 use serde_json::{Value, json};
 
-use crate::harness::{Env, texts};
+use crate::harness::{Env, texts, wait_until};
 
 fn configuration(stand_in: &str) -> Value {
     json!({
@@ -135,4 +136,42 @@ fn the_same_configuration_restores_a_lost_agent_dir_without_replacing_agents() {
     assert_eq!(std::fs::read(&settings).unwrap(), pis);
     reply(&client);
     assert_eq!(launches(&env, &id), 1, "no agent was replaced");
+}
+
+/// How many times the models helper ran.
+fn helper_runs(env: &Env) -> usize {
+    std::fs::read_to_string(env.path().join("models-helper.runs"))
+        .map_or(0, |runs| runs.lines().count())
+}
+
+/// The catalog is listed as soon as the configuration is written, before anyone asks, and
+/// kept; a failed listing isn't kept.
+#[test]
+fn the_catalog_is_listed_ahead_and_only_a_listing_is_kept() {
+    let env = Env::with(texts(&[]));
+    let client = env.client();
+    client.call("models.configure", configuration("controlroom-placeholder"));
+    wait_until("the catalog listed ahead", || helper_runs(&env) == 1);
+    let catalog = client.call("models.catalog", json!({}));
+    assert_eq!(catalog["models"][0]["id"], "mock-model", "{catalog}");
+    assert_eq!(helper_runs(&env), 1, "the listing was kept");
+
+    // A change while the helper fails: the failure is reported, and asked again next time.
+    let fail = env.path().join("models-helper.fail");
+    std::fs::write(&fail, "").unwrap();
+    client.call(
+        "models.configure",
+        configuration("sk-ant-oat01-controlroom-placeholder"),
+    );
+    wait_until("the failed listing ahead", || helper_runs(&env) == 2);
+    let catalog = client.call("models.catalog", json!({}));
+    assert_eq!(catalog["models"], json!([]));
+    assert_eq!(catalog["error"], "the models helper failed");
+    std::fs::remove_file(&fail).unwrap();
+    let catalog = client.call("models.catalog", json!({}));
+    assert_eq!(catalog["models"][0]["id"], "mock-model", "{catalog}");
+    assert_eq!(catalog["error"], Value::Null);
+    let runs = helper_runs(&env);
+    client.call("models.catalog", json!({}));
+    assert_eq!(helper_runs(&env), runs, "the listing was kept");
 }

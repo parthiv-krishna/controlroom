@@ -12,7 +12,9 @@
 //!   home is its own volume, which may have been reset) without replacing any agent.
 //! - **catalog:** the bundle's models helper (`controlroom-pi-models list`) on the copy, run
 //!   without the daemon's capabilities: the models of the configured providers, as pi lists
-//!   them; with each account's usage.
+//!   them; with each account's usage. It is listed in the background as soon as the agent dir
+//!   is written, and kept until the next change; a failed listing isn't kept, so the next
+//!   `models.catalog` lists again.
 //! - **accounts:** the configured providers' names and kinds, for the runtime's credential
 //!   problems ([`Accounts`]).
 
@@ -100,11 +102,11 @@ pub struct ModelsConfig {
 
 /// `models.configure` and `models.catalog`.
 pub struct Models {
-    config: ModelsConfig,
+    config: Arc<ModelsConfig>,
     runtime: Runtime,
     accounts: Accounts,
-    /// The last write, and the catalog of it once asked.
-    state: tokio::sync::Mutex<State>,
+    /// The last write, and the catalog of it once listed.
+    state: Arc<tokio::sync::Mutex<State>>,
 }
 
 #[derive(Default)]
@@ -112,7 +114,9 @@ struct State {
     written: Option<Written>,
     /// Whether pi's agent dir was written since the daemon started.
     agent_dir_written: bool,
-    catalog: Option<Result<Vec<ModelChoice>, String>>,
+    /// The models of the last write, once the helper listed them (a failure isn't kept: the
+    /// next `models.catalog` asks again).
+    catalog: Option<Vec<ModelChoice>>,
 }
 
 impl Models {
@@ -125,14 +129,14 @@ impl Models {
             accounts.set(&written.configured);
         }
         Self {
-            config,
+            config: Arc::new(config),
             runtime,
             accounts,
-            state: tokio::sync::Mutex::new(State {
+            state: Arc::new(tokio::sync::Mutex::new(State {
                 written,
                 agent_dir_written: false,
                 catalog: None,
-            }),
+            })),
         }
     }
 
@@ -152,6 +156,7 @@ impl Models {
         if unchanged {
             // The same files again: agents launched before have them already.
             tracing::info!("pi's agent dir written again");
+            self.warm();
             return Ok(());
         }
         let catalog = self.config.dirs.catalog();
@@ -169,6 +174,7 @@ impl Models {
         );
         state.written = Some(written);
         state.catalog = None;
+        self.warm();
         self.runtime.agent_dir_changed()
     }
 
@@ -178,11 +184,14 @@ impl Models {
             let mut state = self.state.lock().await;
             if state.written.is_none() {
                 Err("no model accounts configured yet".to_owned())
+            } else if let Some(models) = &state.catalog {
+                Ok(models.clone())
             } else {
-                if state.catalog.is_none() {
-                    state.catalog = Some(self.list().await);
+                let listed = self.config.list().await;
+                if let Ok(models) = &listed {
+                    state.catalog = Some(models.clone());
                 }
-                state.catalog.clone().expect("set above")
+                listed
             }
         };
         let (models, error) = match models {
@@ -243,17 +252,35 @@ impl Models {
         }
     }
 
+    /// Lists the catalog in the background, unless it is known: the models helper starts
+    /// slowly (node), and the first `models.catalog` shouldn't wait for it.
+    fn warm(&self) {
+        let (config, state) = (self.config.clone(), self.state.clone());
+        tokio::spawn(async move {
+            let mut state = state.lock().await;
+            if state.written.is_none() || state.catalog.is_some() {
+                return;
+            }
+            match config.list().await {
+                Ok(models) => state.catalog = Some(models),
+                Err(e) => tracing::warn!("listing the models: {e}"),
+            }
+        });
+    }
+}
+
+impl ModelsConfig {
     /// pi's models with the copy's providers.
     async fn list(&self) -> Result<Vec<ModelChoice>, String> {
         #[derive(Deserialize)]
         struct Listed {
             models: Vec<ModelChoice>,
         }
-        let dir = self.config.dirs.catalog();
-        let argv = self.config.agent.own_command(
-            &self.config.setpriv,
+        let dir = self.dirs.catalog();
+        let argv = self.agent.own_command(
+            &self.setpriv,
             vec![
-                self.config.models_helper.clone(),
+                self.models_helper.clone(),
                 "list".to_owned(),
                 "--agent-dir".to_owned(),
                 dir.to_string(),
