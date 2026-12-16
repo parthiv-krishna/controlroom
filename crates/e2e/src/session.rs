@@ -248,9 +248,10 @@ impl World {
     }
 }
 
-/// The `session.create` params for [`World::create_session`]: a fresh op id and `extra`.
+/// The `session.create` params for [`World::create_session`]: a fresh op id, the agent and
+/// `extra`.
 pub fn create_params(extra: Value) -> Value {
-    let mut params = json!({"op_id": op()});
+    let mut params = json!({"op_id": op(), "agent": crate::world::AGENT});
     for (k, v) in extra.as_object().into_iter().flatten() {
         params[k] = v.clone();
     }

@@ -5,15 +5,17 @@
 use std::path::Path;
 use std::time::Duration;
 
-use controlroom_controller::test_support::{TIMEOUT, UiDriver};
+use controlroom_controller::test_support::UiDriver;
 use controlroom_controller::{AuthPolicy, Backoff, Controller, ControllerConfig, Identity, Tuning};
 use controlroom_protocol::ui::AuthMode;
 use serde_json::json;
-use tokio::time::Instant;
 
 use crate::accounts::Accounts;
 use crate::agentd::Agentd;
 use crate::vsock::HybridVsock;
+
+/// The test agent.
+pub const AGENT: &str = "agent-alpha";
 
 /// The accounts the test agent declares.
 pub const ACCOUNTS: &[&str] = &["anthropic"];
@@ -53,7 +55,8 @@ impl World {
         let vsock = HybridVsock::start(&store.path().join("vsock.sock"), agentd.socket());
         let manifest = store.path().join("agents.json");
         let agents = json!({"version": 1, "agents": [{
-            "name": "agent-alpha", "vsock_socket": vsock.path(),
+            "name": AGENT, "vsock_socket": vsock.path(),
+            "vm_unit": format!("microvm@{AGENT}.service"), "vm_state_dir": store.path(),
             "egress_user": "cr-egress-agent-alpha", "accounts": ACCOUNTS
         }]});
         std::fs::write(&manifest, agents.to_string()).unwrap();
@@ -72,18 +75,11 @@ impl World {
         world
     }
 
-    /// Waits until the controller reaches the agent daemon (a pass-through call succeeds).
+    /// Waits until the controller reaches the agent daemon.
     pub async fn wait_agentd(&mut self) {
-        let deadline = Instant::now() + TIMEOUT;
-        loop {
-            match self.ui.call("settings.get", json!({})).await {
-                Ok(_) => return,
-                Err(e) if e["data"]["kind"] == "timeout" && Instant::now() < deadline => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                Err(e) => panic!("the agent daemon can't be reached: {e}"),
-            }
-        }
+        self.ui
+            .wait("the agent runs", |m| m.agent_state(AGENT) == "running")
+            .await;
     }
 
     /// Restarts the controller on the same store (a web restart): every connection closes,
@@ -118,6 +114,7 @@ fn start_controller(store: &Path, accounts: &Accounts) -> Controller {
         push: None,
         agents_manifest: Some(store.join("agents.json")),
         accounts_socket: Some(accounts.socket()),
+        systemctl: None,
         tuning: tuning(),
     })
     .unwrap()
