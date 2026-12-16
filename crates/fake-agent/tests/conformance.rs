@@ -19,7 +19,7 @@ use std::path::Path;
 
 use controlroom_transcript::{Body, Record, read_all};
 use serde_json::Value;
-use support::{Sandbox, fixtures_dir};
+use support::{TestDir, fixtures_dir};
 
 /// Fixtures without a fake replay, and why.
 const EXCLUDED: &[(&str, &str)] = &[
@@ -179,7 +179,7 @@ fn learn_until(
 
 /// Replay one transcript; returns pi's and the fake's signatures.
 async fn replay(
-    sandbox: &Sandbox,
+    dir: &TestDir,
     scenario: &str,
     fixture: &Fixture,
     ids: &mut HashMap<String, String>,
@@ -203,8 +203,8 @@ async fn replay(
         .skip(3)
         .map(|a| ids.get(a).cloned().unwrap_or_else(|| a.clone()))
         .collect();
-    let gates = sandbox.gates();
-    let mut fake = sandbox.spawn(scenario, &args);
+    let gates = dir.gates();
+    let mut fake = dir.spawn(scenario, &args);
 
     let mut expected = 0;
     let mut learned = 0;
@@ -317,7 +317,7 @@ async fn fake_agent_reproduces_pi_fixtures() {
             continue;
         }
         tasks.push(tokio::spawn(async move {
-            let sandbox = Sandbox::new();
+            let dir = TestDir::new();
             let mut ids = HashMap::new();
             let mut failures = Vec::new();
             for path in &paths {
@@ -333,7 +333,7 @@ async fn fake_agent_reproduces_pi_fixtures() {
                         continue;
                     }
                 };
-                match replay(&sandbox, &scenario, &read_fixture(path), &mut ids).await {
+                match replay(&dir, &scenario, &read_fixture(path), &mut ids).await {
                     Ok((pi, fake)) => {
                         if let Some(report) = diff(&pi, &fake) {
                             failures.push(format!("{file}: {report}"));

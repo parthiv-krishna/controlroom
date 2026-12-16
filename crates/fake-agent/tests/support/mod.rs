@@ -18,11 +18,11 @@ pub const WAIT: Duration = Duration::from_secs(10);
 
 /// An isolated directory layout: `agent/` (`PI_CODING_AGENT_DIR`),
 /// `work/` (the cwd), `gates/`.
-pub struct Sandbox {
+pub struct TestDir {
     pub dir: tempfile::TempDir,
 }
 
-impl Sandbox {
+impl TestDir {
     pub fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::create_dir_all(dir.path().join("work")).expect("work dir");

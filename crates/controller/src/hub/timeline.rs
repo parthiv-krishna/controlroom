@@ -259,7 +259,7 @@ mod tests {
 
     fn detail() -> SessionDetail {
         serde_json::from_value(serde_json::json!({
-            "agent_sessions": [], "queue": [], "todos": [], "jobs": [], "peers": [],
+            "agent_sessions": [], "queue": [], "todos": [], "peers": [],
             "auto_continue": AutoContinueInfo {
                 status: AutoContinueStatus::Off, reason: None, runs_used: 0, budget: 0,
             },

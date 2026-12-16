@@ -373,7 +373,7 @@ fn golden_agentd_request_respond_carries_the_deciding_device() {
     let params = RequestRespondParams {
         op_id: OpId::new("op-2"),
         id: sid(),
-        request_id: RequestId::new("sandbox-1"),
+        request_id: RequestId::new("permission-1"),
         response: Response::Choice {
             option_id: "allow-once".into(),
             reason: None,
@@ -389,7 +389,7 @@ fn golden_agentd_request_respond_carries_the_deciding_device() {
         json!({
             "op_id": "op-2",
             "id": SID,
-            "request_id": "sandbox-1",
+            "request_id": "permission-1",
             "response": {"kind": "choice", "option_id": "allow-once"},
             "by": {"device_id": "dev-1", "label": "Laptop"}
         }),

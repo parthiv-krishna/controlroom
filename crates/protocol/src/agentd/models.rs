@@ -1,7 +1,7 @@
 //! Model providers on the server (Settings › Models): API keys, custom OpenAI-compatible
 //! gateways, subscription sign-in and the defaults of new sessions (`models.*`).
 //!
-//! Providers come from two places: the server's configuration (Nix: `sandbox.toml` routes,
+//! Providers come from two places: the server's configuration (Nix: `credentials.toml` routes,
 //! pi's `models.json`, `auth.json` and `settings.json` in the agent daemon's agent dir), shown
 //! read-only, and the ones managed here, stored by the agent daemon. The server's configuration
 //! wins on a name clash ([`ModelProvider::clash`]). Changes apply to new sessions and the next

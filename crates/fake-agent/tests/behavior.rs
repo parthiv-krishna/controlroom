@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::{Sandbox, WAIT};
+use support::{TestDir, WAIT};
 
 fn prompt(text: &str) -> Value {
     json!({"type": "prompt", "message": text})
@@ -12,13 +12,13 @@ fn prompt(text: &str) -> Value {
 
 #[tokio::test]
 async fn gate_holds_the_run_until_the_test_releases_it() {
-    let sandbox = Sandbox::new();
+    let dir = TestDir::new();
     let scenario = r#"{"replies": [{"content": [
         {"type": "text", "text": "before"}, {"type": "gate", "name": "g1"},
         {"type": "text", "text": " after"}]}]}"#;
-    let mut fake = sandbox.spawn(scenario, &[]);
+    let mut fake = dir.spawn(scenario, &[]);
     fake.call("1", prompt("go")).await;
-    let gates = sandbox.gates();
+    let gates = dir.gates();
     gates.wait_reached("g1", WAIT).await.unwrap();
     // While held, the agent still answers commands and reports streaming.
     let state = fake.call("2", json!({"type": "get_state"})).await;
@@ -34,14 +34,14 @@ async fn gate_holds_the_run_until_the_test_releases_it() {
 
 #[tokio::test]
 async fn deafen_leaves_lines_unread_until_the_test_releases_it() {
-    let sandbox = Sandbox::new();
+    let dir = TestDir::new();
     let scenario = r#"{"replies": [
         {"content": [{"type": "text", "text": "before"}, {"type": "deafen", "until": "listen"},
                      {"type": "gate", "name": "g1"}, {"type": "text", "text": " after"}]},
         {"content": [{"type": "text", "text": "late one"}]}]}"#;
-    let mut fake = sandbox.spawn(scenario, &[]);
+    let mut fake = dir.spawn(scenario, &[]);
     fake.call("1", prompt("go")).await;
-    let gates = sandbox.gates();
+    let gates = dir.gates();
     gates.wait_reached("g1", WAIT).await.unwrap();
     fake.send(
         json!({"id": "2", "type": "prompt", "message": "steer", "streamingBehavior": "steer"}),
@@ -67,10 +67,10 @@ async fn deafen_leaves_lines_unread_until_the_test_releases_it() {
 
 #[tokio::test]
 async fn crash_step_exits_mid_run_with_its_code() {
-    let sandbox = Sandbox::new();
+    let dir = TestDir::new();
     let scenario = r#"{"replies": [{"content": [
         {"type": "text", "text": "partial"}, {"type": "crash", "code": 7}]}]}"#;
-    let mut fake = sandbox.spawn(scenario, &[]);
+    let mut fake = dir.spawn(scenario, &[]);
     fake.send(prompt("go")).await;
     assert_eq!(fake.wait_exit().await, (Some(7), None));
     assert!(fake.records().iter().all(|r| r["type"] != "agent_end"));
@@ -78,8 +78,8 @@ async fn crash_step_exits_mid_run_with_its_code() {
 
 #[tokio::test]
 async fn session_resumes_from_its_file() {
-    let sandbox = Sandbox::new();
-    let mut first = sandbox.spawn("{}", &["--session-id".into(), "s-1".into()]);
+    let dir = TestDir::new();
+    let mut first = dir.spawn("{}", &["--session-id".into(), "s-1".into()]);
     first.call("1", prompt("remember apple")).await;
     first.next_event("agent_settled").await;
     let state = first.call("2", json!({"type": "get_state"})).await;
@@ -90,14 +90,14 @@ async fn session_resumes_from_its_file() {
     first.wait_exit().await;
 
     // By id: the existing session is reopened.
-    let mut by_id = sandbox.spawn("{}", &["--session-id".into(), "s-1".into()]);
+    let mut by_id = dir.spawn("{}", &["--session-id".into(), "s-1".into()]);
     let state = by_id.call("1", json!({"type": "get_state"})).await;
     assert_eq!(state["data"]["messageCount"], 3);
     by_id.close_stdin();
     by_id.wait_exit().await;
 
     // By file: history is restored and no second system message is sent.
-    let mut second = sandbox.spawn("{}", &["--session".into(), file]);
+    let mut second = dir.spawn("{}", &["--session".into(), file]);
     let messages = second.call("1", json!({"type": "get_messages"})).await;
     assert_eq!(
         messages["data"]["messages"][1]["content"][0]["text"],
@@ -119,21 +119,21 @@ async fn session_resumes_from_its_file() {
 
 #[tokio::test]
 async fn no_session_writes_nothing() {
-    let sandbox = Sandbox::new();
-    let mut fake = sandbox.spawn("{}", &["--no-session".into()]);
+    let dir = TestDir::new();
+    let mut fake = dir.spawn("{}", &["--no-session".into()]);
     fake.call("1", prompt("hi")).await;
     fake.next_event("agent_settled").await;
     let state = fake.call("2", json!({"type": "get_state"})).await;
     assert!(state["data"].get("sessionFile").is_none());
     fake.close_stdin();
     fake.wait_exit().await;
-    assert!(!sandbox.path("agent/sessions").exists());
+    assert!(!dir.path("agent/sessions").exists());
 }
 
 #[tokio::test]
 async fn new_session_records_its_parent() {
-    let sandbox = Sandbox::new();
-    let mut fake = sandbox.spawn("{}", &[]);
+    let dir = TestDir::new();
+    let mut fake = dir.spawn("{}", &[]);
     fake.call("1", prompt("hi")).await;
     fake.next_event("agent_settled").await;
     let old = fake.call("2", json!({"type": "get_state"})).await;
@@ -160,9 +160,9 @@ async fn new_session_records_its_parent() {
 
 #[tokio::test]
 async fn retry_cancelled_by_abort_settles_aborted() {
-    let sandbox = Sandbox::new();
+    let dir = TestDir::new();
     let scenario = r#"{"retry_base_delay_ms": 60000, "replies": [{"error": "503 overloaded"}]}"#;
-    let mut fake = sandbox.spawn(scenario, &[]);
+    let mut fake = dir.spawn(scenario, &[]);
     fake.call("1", prompt("go")).await;
     fake.next_event("auto_retry_start").await;
     // pi's abort answers only once the run settled, so the events precede it.
@@ -180,8 +180,8 @@ async fn retry_cancelled_by_abort_settles_aborted() {
 
 #[tokio::test]
 async fn sighup_exits_like_pi() {
-    let sandbox = Sandbox::new();
-    let mut fake = sandbox.spawn("{}", &[]);
+    let dir = TestDir::new();
+    let mut fake = dir.spawn("{}", &[]);
     fake.call("1", json!({"type": "get_state"})).await;
     fake.signal("HUP");
     assert_eq!(fake.wait_exit().await, (Some(129), None));

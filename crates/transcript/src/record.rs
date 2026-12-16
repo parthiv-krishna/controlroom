@@ -122,7 +122,7 @@ pub enum StdinMode {
 pub struct Meta {
     /// Record format version ([`FORMAT_VERSION`]).
     pub format: u32,
-    /// Id of the supervised process (a session or job id).
+    /// Id of the supervised process (a session id).
     pub id: String,
     /// What kind of process this is.
     pub kind: ProcessKind,
