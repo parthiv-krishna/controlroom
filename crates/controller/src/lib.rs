@@ -45,7 +45,6 @@
 //! - `agentd`: the link to the agent daemon and its JSON-RPC client;
 //! - `rpc`: the UI API (connection handling, ordering contract, handlers by namespace,
 //!   table-driven pass-through);
-//! - `contacts`: a session's contact directory (for the mailbox, R3);
 //! - `attention` and `notify`: server-owned attention and Web Push delivery;
 //! - `schedules`: the scheduler that wakes sessions on cron or interval specs ([`Clock`] in
 //!   [`Tuning`] is its time source).
@@ -54,11 +53,6 @@ mod agentd;
 mod attention;
 mod auth;
 mod config;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the mailbox (R3) delivers it to the agent daemon")
-)]
-mod contacts;
 mod controller;
 mod errors;
 mod hub;
