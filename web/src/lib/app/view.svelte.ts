@@ -10,6 +10,8 @@ export interface SessionRef {
 export interface NewSessionPreset {
   tasks?: TaskId[];
   prompt?: string;
+  /** The agent of the group it was started from. */
+  agent?: string;
 }
 export interface NewTaskPreset {
   status?: TaskStatus;
@@ -30,19 +32,21 @@ export interface RawFocus {
   item: string | null;
 }
 
-export type SettingsTab = 'models' | 'notifications' | 'general';
+export type SettingsTab = 'models' | 'agents' | 'notifications' | 'general';
 
 /** Sections (palette arguments, links) and the tab that holds them. */
 const TAB_ALIASES: Record<string, SettingsTab> = { devices: 'notifications', contacts: 'general', keyboard: 'general', appearance: 'general' };
 
 /** A tab by its name or one of its sections; models for anything else. */
 export function settingsTab(name: string): SettingsTab {
-  const tabs: readonly string[] = ['models', 'notifications', 'general'];
+  const tabs: readonly string[] = ['models', 'agents', 'notifications', 'general'];
   return tabs.includes(name) ? (name as SettingsTab) : (TAB_ALIASES[name] ?? 'models');
 }
 
 export class View {
   current = $state<SessionRef | null>(null);
+  /** The open Agent page, by agent name (in place of the session). */
+  agentPage = $state<string | null>(null);
   openTask = $state<TaskId | null>(null);
   /** The session list. */
   q = $state('');

@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Agent } from '../src/lib/protocol';
-import { S, calls, emitState, start } from './helpers';
+import { S, agent, calls, emitState, start } from './helpers';
 
 test('tasks board: drag a card to another column', async ({ page }) => {
   await start(page);
@@ -48,20 +47,16 @@ test('new session dialog: name, tasks and the first message in one create call',
   expect(await calls(page, 'session.prompt')).toEqual([]);
 });
 
-const alpha = (state: Agent['state']): Agent => ({ name: 'agent-alpha', state, config_changed: false, error: null });
-
 test('new session dialog: a typed directory, and no create while the agent is away', async ({ page }) => {
   await start(page);
   const line = page.locator('[data-agent-link]');
   await expect(line).toHaveCount(0);
-  await emitState(page, [{ kind: 'agent_changed', agent: alpha('starting') }]);
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'starting') }]);
   await expect(line).toHaveText("Can't reach the agent");
   await page.getByRole('button', { name: 'New session', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New session' });
   await expect(dialog.getByRole('button', { name: '↵ Create' })).toBeDisabled();
-  // With one agent, nothing names it.
-  await expect(dialog.getByLabel('Agent')).toHaveCount(0);
-  await emitState(page, [{ kind: 'agent_changed', agent: alpha('running') }]);
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'running') }]);
   await expect(line).toHaveCount(0);
   await dialog.getByLabel('Working directory').fill('~/src/app');
   await dialog.getByRole('button', { name: '↵ Create' }).click();
@@ -69,22 +64,21 @@ test('new session dialog: a typed directory, and no create while the agent is aw
   expect(create.params).toMatchObject({ agent: 'agent-alpha', workdir: '~/src/app' });
 });
 
-test('a stopped agent: its line offers Start', async ({ page }) => {
+test('one stopped agent: the line under the filters offers Start', async ({ page }) => {
   await start(page, S.blog);
-  await emitState(page, [{ kind: 'agent_changed', agent: alpha('stopped') }]);
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'stopped') }]);
   const line = page.locator('[data-agent-link]');
-  await expect(line).toContainText('Agent stopped');
+  await expect(line).toHaveText('Agent stopped Start');
   await line.getByRole('button', { name: 'Start agent-alpha' }).click();
   await expect.poll(async () => (await calls(page, 'agent.start')).map((c) => c.params)).toEqual([{ agent: 'agent-alpha' }]);
 });
 
-test('two agents: New session picks one, sessions name theirs, Settings › General starts and stops them', async ({ page }) => {
+test('two agents: New session picks one, a session names its agent', async ({ page }) => {
   await start(page, S.blog);
   const header = page.locator('[data-pane="header"]');
   await expect(header.getByLabel('Agent agent-alpha')).toHaveCount(0);
-  await emitState(page, [{ kind: 'agent_changed', agent: { name: 'agent-beta', state: 'stopped', config_changed: false, error: null } }]);
-  await expect(header.getByLabel('Agent agent-alpha')).toBeVisible();
-  await expect(page.locator('[data-agent-link]')).toContainText('agent-beta is stopped');
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-beta', 'stopped') }]);
+  await expect(header.getByLabel('Agent agent-alpha')).toHaveText('agent-alpha');
 
   await page.getByRole('button', { name: 'New session', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New session' });
@@ -95,16 +89,9 @@ test('two agents: New session picks one, sessions name theirs, Settings › Gene
   await expect(dialog.getByRole('button', { name: '↵ Create' })).toBeDisabled();
   await expect(dialog.getByRole('status')).toContainText('agent-beta is stopped');
   await page.keyboard.press('Escape');
-
-  await page.getByRole('button', { name: 'Settings' }).first().click();
-  const settings = page.getByRole('dialog', { name: 'Settings' });
-  await settings.getByRole('tab', { name: 'General' }).click();
-  await settings.getByRole('button', { name: 'Start agent-beta' }).click();
-  await settings.getByRole('button', { name: 'Stop agent-alpha' }).click();
-  await expect.poll(async () => [...(await calls(page, 'agent.start')), ...(await calls(page, 'agent.stop'))].map((c) => [c.method, c.params])).toEqual([
-    ['agent.start', { agent: 'agent-beta' }],
-    ['agent.stop', { agent: 'agent-alpha' }],
-  ]);
+  // The header's agent opens its page.
+  await header.getByLabel('Agent agent-alpha').click();
+  await expect(page.locator('[data-agent-page="agent-alpha"]')).toBeVisible();
 });
 
 test('new session from a task: the task is pre-filled', async ({ page }) => {
@@ -117,11 +104,11 @@ test('new session from a task: the task is pre-filled', async ({ page }) => {
   await expect(dialog.getByLabel('Prompt')).toHaveValue(/Write onboarding guide/);
 });
 
-test('settings: tabs, devices, contact grants and the agents check', async ({ page }) => {
+test('settings: tabs, devices and contact grants', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
-  for (const tab of ['Notifications', 'General', 'Models']) {
+  for (const tab of ['Agents', 'Notifications', 'General', 'Models']) {
     await settings.getByRole('tab', { name: tab }).click();
     await expect(settings.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true');
   }
@@ -129,7 +116,6 @@ test('settings: tabs, devices, contact grants and the agents check', async ({ pa
   await expect(settings.locator('[data-device="device-phone"]')).toContainText('push on');
 
   await settings.getByRole('tab', { name: 'General' }).click();
-  await expect(settings.getByRole('button', { name: '✓ healthy' })).toBeVisible();
   await settings.getByRole('button', { name: 'Revoke' }).first().click();
   const [revoke] = await calls(page, 'contact_grants.revoke');
   expect(revoke.params).toEqual({ contact_grant_id: '01JAG000000000000000000001' });

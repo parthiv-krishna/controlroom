@@ -4,7 +4,8 @@
   // its pull tab or the screen edge peeks it over the content, and the tab becomes the pin.
   // Unpinning from the tab doesn't peek the pane right back under the pointer: the side waits
   // until the pointer has left its tab and edge. A board without tasks peeks as one line, as it
-  // is pinned.
+  // is pinned. An agent's page takes the conversation's place (and its header's).
+  import AgentPage from '../agents/AgentPage.svelte';
   import { useApp } from '../app/app.svelte';
   import SessionList from '../list/SessionList.svelte';
   import { health } from '../model/health';
@@ -107,9 +108,11 @@
 >
   <Rail />
   <SessionList />
-  <header class="top">
-    {#if cur}<SessionHeader s={cur} {detail} />{:else}<span class="sp"></span>{/if}
-  </header>
+  {#if !view.agentPage}
+    <header class="top">
+      {#if cur}<SessionHeader s={cur} {detail} />{:else}<span class="sp"></span>{/if}
+    </header>
+  {/if}
   {#if prefs.topPin || view.topPeek}
     <section class="boardp" class:pinned={prefs.topPin} class:overlay={!prefs.topPin} aria-label="Tasks" bind:offsetHeight={boardPeekH}>
       <div class="bph"><b>Tasks</b></div>
@@ -120,7 +123,8 @@
   {/if}
   {#if notesShown}<NotificationsPanel overlay={!prefs.notesPin} />{/if}
   <main class="main">
-    {#if cur}<SessionPane s={cur} />{:else}<div class="empty">Select a session</div>{/if}
+    {#if view.agentPage}<AgentPage name={view.agentPage} />
+    {:else if cur}<SessionPane s={cur} />{:else}<div class="empty">Select a session</div>{/if}
   </main>
 
   {#if !prefs.leftPin && !view.leftPeek}

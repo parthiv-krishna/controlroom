@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { ChangeBody, RecordedCall } from '../src/lib/api/fixture';
-import type { SessionDetail, TimelineOp } from '../src/lib/protocol';
+import fixture from '../fixtures/controlroom.json' with { type: 'json' };
+import type { Agent, SessionDetail, TimelineOp, UiSessionSummary } from '../src/lib/protocol';
 
 /** Fixture ids (web/fixtures/controlroom.json). */
 export const S = {
@@ -79,4 +80,21 @@ export async function shownCount(page: Page, text: string): Promise<number> {
         return bottom > top && right > left;
       }).length,
     );
+}
+
+/** The fixture's agent (alpha), its accounts, routes and allowed hosts. */
+export const ALPHA = fixture.snapshot.agents[0] as Agent;
+
+/** An agent like alpha, named `name`, in `state`, on `accounts` (alpha's by default). */
+export const agent = (name: string, state: Agent['state'], accounts = ALPHA.declaration.accounts): Agent => ({
+  ...ALPHA,
+  name,
+  state,
+  declaration: { ...ALPHA.declaration, accounts },
+});
+
+/** Moves fixture sessions to `agent` (the feed says so). */
+export async function moveTo(page: Page, agent: string, ids: string[]): Promise<void> {
+  const sessions = fixture.snapshot.sessions as UiSessionSummary[];
+  await emitState(page, ids.map((id) => ({ kind: 'session_upserted', session: { ...sessions.find((s) => s.id === id)!, agent } })));
 }

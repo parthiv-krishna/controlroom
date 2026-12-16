@@ -1,0 +1,90 @@
+<script lang="ts">
+  // An agent's page (#/a/<agent>), in place of the session (a full screen with ‹ back on phones):
+  // its name and state (a failure's reason, a waiting update), Start or Stop and Restart; what its
+  // Nix file declares (memory and vCPUs, the model accounts it may use, its routes, the hosts it
+  // may reach); while it runs, its session settings and its daemon's checks; and its egress log.
+  import { useApp } from '../app/app.svelte';
+  import { STATE_LABELS, agentActions, agentDetail } from '../model/agents';
+  import type { DoctorReport } from '../protocol';
+  import DoctorView from '../settings/DoctorView.svelte';
+  import ServerSessions from '../settings/ServerSessions.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import AgentDot from './AgentDot.svelte';
+  import EgressLog from './EgressLog.svelte';
+
+  let { name }: { name: string } = $props();
+  const app = useApp();
+  const online = $derived(app.client.online);
+  const agent = $derived(app.client.feed.agents.get(name));
+  const LABELS = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
+  let doctor = $state<DoctorReport | null>(null);
+  $effect(() => {
+    doctor = null;
+    if (online && agent?.state === 'running') void app.client.call('doctor.report', { agent: name }).then((r) => (doctor = r ?? null));
+  });
+</script>
+
+<section class="page" aria-label="Agent {name}" data-agent-page={name}>
+  <div class="head">
+    {#if !app.desk}<button class="back" onclick={() => app.closeAgent()}>‹ Sessions</button>{/if}
+    <h2>{name}</h2>
+    {#if agent}
+      <span class="state" title={agentDetail(agent)}><AgentDot {agent} />{STATE_LABELS[agent.state]}</span>
+      {#if agent.config_changed}<span class="small muted" title="Its configuration changed: it restarts once no session is busy">Update waiting</span>{/if}
+      <span class="sp"></span>
+      {#each agentActions(agent) as a (a)}
+        <button class="btn sm" aria-label="{LABELS[a]} {name}" disabled={!online} onclick={() => app.agentAction(name, a)}>{LABELS[a]}</button>
+      {/each}
+    {:else}
+      <span class="sp"></span>
+    {/if}
+    {#if app.desk}<button class="ic" title="Close" aria-label="Close the agent page" onclick={() => app.closeAgent()}><Icon name="close" /></button>{/if}
+  </div>
+  {#if !agent}
+    <div class="small muted">Not declared</div>
+  {:else}
+    {@const d = agent.declaration}
+    {#if agent.state === 'failed' && agent.error}<div class="small bad-t" role="status">{agent.error}</div>{/if}
+    <div class="sec-h">Resources</div>
+    <div class="facts"><span data-memory>{d.memory} MiB</span><span data-vcpus>{d.vcpus} vCPU{d.vcpus === 1 ? '' : 's'}</span></div>
+    <div class="sec-h">Model accounts</div>
+    <div class="facts" data-accounts>
+      {#each d.accounts as account (account)}<span class="tag">{account}</span>{:else}<span class="muted small">None</span>{/each}
+    </div>
+    <div class="sec-h">Routes</div>
+    {#if d.routes.length}
+      <table class="small" aria-label="Routes"><tbody>{#each d.routes as r (r.name)}<tr><td>{r.name}</td><td class="mono">{r.host}</td></tr>{/each}</tbody></table>
+    {:else}<div class="muted small">None</div>{/if}
+    <div class="sec-h">Allowed hosts</div>
+    <div class="facts" data-allow>
+      {#each d.egress_allow as host (host)}<span class="tag mono">{host}</span>{:else}<span class="muted small">None</span>{/each}
+    </div>
+    {#if agent.state === 'running'}
+      <div class="sec-h">Sessions</div>
+      <ServerSessions agent={name} />
+      {#if doctor}<div class="sec-h">Checks</div><DoctorView {doctor} />{/if}
+    {/if}
+    <div class="sec-h">Egress log</div>
+    <EgressLog agent={name} />
+  {/if}
+</section>
+
+<style>
+  .page { height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 16px 24px 48px; max-width: 1100px; }
+  .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h2 { margin: 0; font-size: 18px; }
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 5px; background: var(--bg3); }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  table { border-collapse: collapse; align-self: flex-start; }
+  td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }
+  .back { background: none; border: none; color: var(--fg); font: inherit; font-size: 16px; padding: 8px 10px 8px 0; cursor: pointer; }
+  .ic { background: none; border: none; color: var(--muted); width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; }
+  .ic:hover { background: var(--bg3); color: var(--fg); }
+  @media (max-width: 760px) {
+    .page { padding: calc(env(safe-area-inset-top) + 8px) 14px 40px; }
+    .head { gap: 8px; }
+    .head .back { flex-basis: 100%; }
+  }
+</style>

@@ -1,8 +1,8 @@
 <script lang="ts">
   // The session header, two lines. First: the editable title (it shrinks last), status and a ⋯ menu
   // (todo, schedules, link to task, restart agent, mark read/unread, raw, archive). Second,
-  // wrapping: badges, options, the agent (when there are two or more), parent and task chips, and
-  // the usage statusline.
+  // wrapping: badges, options, the agent (when there are two or more; it opens the agent's page),
+  // parent and task chips, and the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { agentDetail, namesAgents } from '../model/agents';
@@ -54,7 +54,7 @@
   <div class="meta">
     <SessionBadges {s} {detail} />
     <AgentOptions {s} />
-    {#if agent}<span class="chip agent" title="Agent {agent.name}: {agentDetail(agent)}" aria-label="Agent {agent.name}">{agent.name}</span>{/if}
+    {#if agent}{@const a = agent}<button class="chip agent" title="Agent {a.name}: {agentDetail(a)}" aria-label="Agent {a.name}" onclick={() => app.openAgent(a.name)}>{a.name}</button>{/if}
     {#if parent}{@const p = parent}<button class="chip parent" title="Parent session: {displayName(p)}" onclick={() => app.open(p)}>↑ {displayName(p)}</button>{/if}
     {#each tasks as t (t.id)}<button class="chip task" title="Task: {t.title} ({columnLabel(t.status)})" aria-label="Task {t.title}" onclick={() => app.openTask(t.id)}><span aria-hidden="true">◆</span><span class="tt"> {t.title}</span></button>{/each}
     <Statusline {s} />
@@ -72,8 +72,6 @@
   .chip { font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 5px; background: var(--bg3); border: none; color: var(--fg); cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: color-mix(in srgb, var(--accent) 15%, var(--bg3)); }
   .parent { color: var(--muted); }
-  .agent { cursor: default; }
-  .agent:hover { background: var(--bg3); }
   /* A phone shows a task as ◆ (its name in the tooltip). */
   @media (max-width: 760px) { .tt { display: none; } }
 </style>

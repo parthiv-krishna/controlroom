@@ -14,7 +14,7 @@
       {/if}
       {#if t.agent}
         {@const agent = t.agent}
-        <button class="btn xs" aria-label="Start {agent}" onclick={() => { app.toasts.dismiss(t.id); void app.startAgent(agent); }}>Start</button>
+        <button class="btn xs" aria-label="Start {agent}" onclick={() => { app.toasts.dismiss(t.id); void app.agentAction(agent, 'start'); }}>Start</button>
       {/if}
     </div>
   {/each}

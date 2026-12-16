@@ -38,7 +38,9 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(caches.match(request).then((hit) => hit || fetch(request)));
 });
 
-// Payload: the protocol's PushPayload: { session_id, name, state, url }.
+// Payload: the protocol's PushPayload: { session_id, name, agent, state, url }. The title is the
+// session; the body says what it needs, and names its agent on a line of its own (only with two or
+// more agents, when the payload carries it).
 const STATE_LABELS = { approval: 'Needs you', question: 'Question', problem: 'Failed', finished: 'Finished', notice: 'Agent notice' };
 self.addEventListener('push', (event) => {
   let data = {};
@@ -48,7 +50,7 @@ self.addEventListener('push', (event) => {
     data = { body: event.data && event.data.text() };
   }
   const title = data.name || 'controlroom';
-  const body = STATE_LABELS[data.state] || '';
+  const body = [STATE_LABELS[data.state], data.agent].filter(Boolean).join('\n');
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || body,

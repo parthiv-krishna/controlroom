@@ -3,8 +3,10 @@
   // its first action and "+N" for the rest. A click lists every item with its actions (a popover;
   // a bottom sheet on phones). Requests and notices act where they occur in the timeline; their
   // items here point there ("Show"). A failed run that couldn't reach the model provider says so,
-  // with its error as the details. Takes no space when nothing needs the user.
+  // with its error as the details. A session waiting on its stopped or failed agent leads with it
+  // (Start, or Restart with the reason as the details). Takes no space when nothing needs the user.
   import { onSession, useApp } from '../app/app.svelte';
+  import { agentDetail, agentProblem, namesAgents } from '../model/agents';
   import { attentionItems, type AttentionItem } from '../model/attention';
   import { ago } from '../model/status';
   import type { SessionSummary } from '../protocol';
@@ -17,12 +19,14 @@
 
   let { s }: { s: SessionSummary } = $props();
   const app = useApp();
+  const feed = app.client.feed;
   const timeline = $derived(app.client.sessions.get(s.id)?.timeline);
   const items = $derived(
     attentionItems({
       s,
       requests: openRequests(s, timeline?.requests ?? new Map()),
       notices: openNotices(s, timeline?.notices ?? new Map()),
+      agent: feed.agents.get(feed.sessions.get(s.id)?.agent ?? ''),
     }),
   );
   const top = $derived(items[0]);
@@ -43,6 +47,7 @@
   /** What the item says, in one line. Notices say only their level here: their text is in the transcript. */
   function label(it: AttentionItem, full: boolean): string {
     switch (it.kind) {
+      case 'agent': return agentProblem(it.agent, namesAgents(feed.agentList)) ?? it.agent.name;
       case 'request': return it.req.title;
       case 'notice': return full ? markdownLine(it.notice.text) : it.notice.level === 'error' ? 'Agent error' : 'Agent warning';
       case 'credential': return `${it.problem.label} ${it.problem.sign_in ? 'sign-in' : 'key'} needs attention`;
@@ -56,6 +61,7 @@
 
   function title(it: AttentionItem): string | undefined {
     switch (it.kind) {
+      case 'agent': return agentDetail(it.agent);
       case 'credential': return it.problem.reason;
       case 'state': return it.state === 'failed' && s.model_unreachable ? s.model_unreachable.error : undefined;
       default: return undefined;
@@ -64,6 +70,7 @@
 
   function icon(it: AttentionItem): IconName {
     switch (it.kind) {
+      case 'agent': return it.agent.state === 'failed' ? 'cross' : 'warn';
       case 'request': return it.req.blocking ? 'flag' : 'flagOutline';
       case 'notice': return it.notice.level === 'error' ? 'cross' : 'warn';
       case 'state': return it.state === 'closed' ? 'archive' : it.state === 'dormant' ? 'clock' : 'cross';
@@ -73,8 +80,8 @@
 
   /** How serious the item looks: `bad` for problems, `warn` for what blocks the agent. */
   function tone(it: AttentionItem): 'bad' | 'warn' | 'plain' {
-    if (it.kind === 'credential' || (it.kind === 'state' && (it.state === 'failed' || it.state === 'interrupted')) || (it.kind === 'notice' && it.notice.level === 'error')) return 'bad';
-    if ((it.kind === 'request' && it.req.blocking) || it.kind === 'notice') return 'warn';
+    if (it.kind === 'credential' || (it.kind === 'agent' && it.agent.state === 'failed') || (it.kind === 'state' && (it.state === 'failed' || it.state === 'interrupted')) || (it.kind === 'notice' && it.notice.level === 'error')) return 'bad';
+    if ((it.kind === 'request' && it.req.blocking) || it.kind === 'notice' || it.kind === 'agent') return 'warn';
     return 'plain';
   }
 
@@ -92,6 +99,13 @@
 
   function actions(it: AttentionItem): Action[] {
     switch (it.kind) {
+      case 'agent': {
+        const name = it.agent.name;
+        const page: Action = { label: 'Agent page', aria: `Open the page of ${name}`, local: true, run: () => app.openAgent(name) };
+        return it.agent.state === 'stopped'
+          ? [{ label: 'Start', aria: `Start ${name}`, primary: true, run: () => app.agentAction(name, 'start') }, page]
+          : [{ label: 'Restart', aria: `Restart ${name}`, run: () => app.agentAction(name, 'restart') }, page];
+      }
       case 'request':
         return [{ ...show({ request: it.req.id }), aria: `Show the request “${it.req.title}”` }];
       case 'notice': {

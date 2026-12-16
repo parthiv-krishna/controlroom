@@ -48,10 +48,11 @@ describe('StateFeed', () => {
   it('follows the agents', () => {
     const feed = new StateFeed();
     feed.reset(fixture.snapshot, { epoch: 'E', rev: 1 });
-    expect(feed.agentList).toEqual([{ name: 'agent-alpha', state: 'running', config_changed: false, error: null }]);
-    const beta = { name: 'agent-beta', state: 'stopped', config_changed: false, error: null } as const;
+    const alpha = fixture.snapshot.agents[0];
+    expect(feed.agentList.map((a) => [a.name, a.state])).toEqual([['agent-alpha', 'running']]);
+    const beta = { ...alpha, name: 'agent-beta', state: 'stopped' } as const;
     feed.apply([
-      { rev: 2, kind: 'agent_changed', agent: { name: 'agent-alpha', state: 'starting', config_changed: true, error: null } },
+      { rev: 2, kind: 'agent_changed', agent: { ...alpha, state: 'starting', config_changed: true } },
       { rev: 3, kind: 'agent_changed', agent: beta },
     ]);
     expect(feed.agentList.map((a) => [a.name, a.state, a.config_changed])).toEqual([

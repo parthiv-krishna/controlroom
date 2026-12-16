@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSY_ID, withBusySession } from '../api/fixture-busy';
 import { loadFixture } from '../../test/fixture';
-import type { SessionSummary } from '../protocol';
+import type { Agent, SessionSummary } from '../protocol';
 import { attentionItems, type AttentionSources } from './attention';
 
 const f = withBusySession(loadFixture());
@@ -33,5 +33,17 @@ describe('attentionItems', () => {
     expect(keys(sources(quiet))).toEqual([]);
     expect(keys(sources({ ...quiet, state: 'failed' }))).toEqual(['state']);
     expect(keys(sources({ ...quiet, state: 'closed' }))).toEqual(['state']);
+  });
+
+  it('leads with the agent only while the session waits on it, stopped or failed', () => {
+    const alpha = f.snapshot.agents[0];
+    const on = (s: SessionSummary, state: Agent['state']): AttentionSources => ({ ...sources(s), agent: { ...alpha, state } });
+    expect(keys(on(busy, 'stopped'))[0]).toBe('agent');
+    expect(keys(on(busy, 'failed'))[0]).toBe('agent');
+    expect(keys(on(busy, 'running'))).not.toContain('agent');
+    expect(keys(on(busy, 'starting'))).not.toContain('agent');
+    const quiet: SessionSummary = { ...busy, requests: [], notices: [], credential_problem: null, state: 'idle', queue: { ...busy.queue, len: 0 } };
+    expect(keys(on(quiet, 'stopped'))).toEqual([]);
+    expect(keys(on({ ...quiet, queue: { ...quiet.queue, len: 2 } }, 'stopped'))).toEqual(['agent']);
   });
 });

@@ -5,9 +5,12 @@
   // sessions; the models are the agent's own pi's. A preset or gateway can have several named
   // accounts (e.g. personal and work), each with its own key or sign-in and usage, listed under
   // it. Changes reach the agent at once, and its agents at their next run. A sign-in shows when its token was
-  // last refreshed, and why its refresh fails while it does (sessions then fail too).
+  // last refreshed, and why its refresh fails while it does (sessions then fail too). With two or
+  // more agents, a row names the agents that may use the account (their Nix files'), or says that
+  // none does when it is set up.
   import { useApp } from '../app/app.svelte';
   import { hasAccounts, providerName, usageLine } from '../model/accounts';
+  import { agentsUsing, namesAgents } from '../model/agents';
   import { AUTH_HEADERS, THINKING_LEVELS, defaultProviders, isToken, parseModels, providerDetail, providerHistory, providerStatus, refreshedLine, signInProblem } from '../model/models';
   import type { AuthHeader, ModelDefaults, ModelProvider, ModelsState } from '../protocol';
   import Dropdown from '../ui/Dropdown.svelte';
@@ -22,7 +25,9 @@
   });
 
   $effect(() => {
-    if (models) app.accounts.update(models.providers);
+    if (!models) return;
+    app.accounts.update(models.providers);
+    app.catalog.update(models);
   });
 
   const all = $derived(models?.providers ?? []);
@@ -33,6 +38,14 @@
   const gateways = $derived(all.filter(isGateway));
   const nameOf = (p: ModelProvider) => providerName(p, all);
   const deviceLabel = (id: string, fallback: string) => app.client.feed.devices.get(id)?.label ?? fallback;
+  const agents = $derived(app.client.feed.agentList);
+  /** Which agents may use an account, as its row says it (null: nothing to say). */
+  function usedBy(p: ModelProvider): string | null {
+    if (!namesAgents(agents)) return null;
+    const using = agentsUsing(p.id, agents);
+    if (using.length) return `Used by ${using.join(', ')}`;
+    return p.key || p.signed_in || p.gateway ? 'No agent uses it' : null;
+  }
 
   // One open form at a time: a key, a sign-in, an account's name or the gateway form.
   let keyFor = $state<string | null>(null);
@@ -156,6 +169,7 @@
   {@const name = nameOf(p)}
   {@const multi = hasAccounts(p, all)}
   {@const usage = usageLine(p.usage)}
+  {@const used = usedBy(p)}
   <div class="card" class:account={!!p.account_of} data-provider={p.id} title={providerHistory(p, deviceLabel) || undefined}>
     <div class="h">
       <b>{p.label}</b>
@@ -186,6 +200,7 @@
     {#if providerDetail(p)}<div class="small muted detail">{providerDetail(p)}</div>{/if}
     {#if signInProblem(p)}<div class="small bad-t detail" role="status" data-sign-in-problem>{signInProblem(p)}</div>{/if}
     {#if refreshedLine(p)}<div class="small muted detail" data-refreshed title={new Date(p.signed_in?.refreshed_at ?? 0).toLocaleString()}>{refreshedLine(p)}</div>{/if}
+    {#if used}<div class="small muted detail" data-used-by>{used}</div>{/if}
     {#if usage}<div class="small muted detail" data-usage title="Tokens and cost of the agent's sessions">{usage}</div>{/if}
     {#if keyFor === p.id}
       <div class="form row">

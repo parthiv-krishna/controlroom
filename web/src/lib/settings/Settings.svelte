@@ -3,6 +3,7 @@
   // Esc closes.
   import { useApp } from '../app/app.svelte';
   import type { SettingsTab } from '../app/view.svelte';
+  import AgentsTab from './AgentsTab.svelte';
   import Icon from '../ui/Icon.svelte';
   import Modal from '../ui/Modal.svelte';
   import DevicesTab from './DevicesTab.svelte';
@@ -13,7 +14,7 @@
 
   let { page }: { page: boolean } = $props();
   const app = useApp();
-  const TABS: [SettingsTab, string][] = [['models', 'Models'], ['notifications', 'Notifications'], ['general', 'General']];
+  const TABS: [SettingsTab, string][] = [['models', 'Models'], ['agents', 'Agents'], ['notifications', 'Notifications'], ['general', 'General']];
   const tab = $derived(app.view.settings ?? 'models');
 
   const close = () => (app.view.settings = null);
@@ -34,6 +35,7 @@
   </div>
   <div class="body" role="tabpanel">
     {#if tab === 'models'}<ModelsTab />
+    {:else if tab === 'agents'}<AgentsTab />
     {:else if tab === 'notifications'}<NotificationsTab /><div class="sec-h">Devices</div><DevicesTab />
     {:else}<GeneralTab /><div class="sec-h">Contact grants</div><ContactsSection />{/if}
   </div>

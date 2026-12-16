@@ -1,5 +1,5 @@
-// Group by Task (default), State or None.
-import type { SessionSummary, Task } from '../protocol';
+// Group by Task (default), State or None; with two or more agents, by agent first.
+import type { Agent, SessionSummary, Task, UiSessionSummary } from '../protocol';
 import { attentionOf } from './status';
 import { linksSession } from './tasks';
 
@@ -53,4 +53,29 @@ function byState(list: SessionSummary[]): Group[] {
   return buckets
     .map(([key, label, test]) => ({ key: 's:' + key, label, items: list.filter(test) }))
     .filter((g) => g.items.length);
+}
+
+/** With two or more agents, the list's sections: one per agent, its groups inside. */
+export interface AgentSection {
+  key: string;
+  agent: Agent;
+  groups: Group[];
+}
+
+/**
+ * The list grouped by agent: each agent's sessions in its own groups (group keys are the section's),
+ * then the unstarted tasks once ("Start"), as without agents. While filtering, an agent without a
+ * match isn't listed.
+ */
+export function groupByAgent(agents: readonly Agent[], tasks: readonly Task[], list: UiSessionSummary[], by: GroupBy, filtering: boolean): { sections: AgentSection[]; unstarted: Group[] } {
+  const sections = agents
+    .map((agent): AgentSection => {
+      const key = 'a:' + agent.name;
+      const items = list.filter((s) => s.agent === agent.name);
+      const groups = groupSessions(tasks, items, by, true).map((g) => ({ ...g, key: `${key}/${g.key}` }));
+      return { key, agent, groups };
+    })
+    .filter((s) => !filtering || s.groups.some((g) => g.items.length));
+  const unstarted = by === 'task' && !filtering ? byTask(tasks, list, false).filter((g) => !g.items.length) : [];
+  return { sections, unstarted };
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import { BUSY_ID } from '../src/lib/api/fixture-busy';
-import { calls, emitState, shownCount } from './helpers';
+import { agent, calls, emitState, shownCount } from './helpers';
 
 // The space budget of a session (the busy-session scenario, `?busy`: three open requests, two
 // pinned warnings, a credential problem, a done todo list with auto-continue paused, a schedule, a
@@ -44,6 +44,14 @@ for (const v of VIEWPORTS) {
       await expect(page.getByLabel('Schedules', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Tasks' })).toHaveCount(0);
       await expect(page.locator('[data-pane="header"]').getByRole('button', { name: 'Session usage' })).toHaveText('14.5%/1.0M');
+    });
+
+    test('keeps the budget with two agents (the header names the agent)', async ({ page }) => {
+      await openBusy(page);
+      await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-beta', 'running') }]);
+      await expect(page.getByRole('button', { name: 'Agent agent-alpha', exact: true })).toBeVisible();
+      const t = await timeline(page).boundingBox();
+      expect(t!.height).toBeGreaterThanOrEqual(v.viewport.height * v.share);
     });
 
     test('each fact shows once', async ({ page }) => {

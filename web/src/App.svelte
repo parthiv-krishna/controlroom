@@ -8,7 +8,7 @@
   import Help from './lib/keys/Help.svelte';
   import Palette from './lib/keys/Palette.svelte';
   import ModalHost from './lib/modals/ModalHost.svelte';
-  import { parseDeepLink } from './lib/model/misc';
+  import { parseAgentLink, parseDeepLink } from './lib/model/misc';
   import { attentionOf } from './lib/model/status';
   import Settings from './lib/settings/Settings.svelte';
   import Desktop from './lib/shell/Desktop.svelte';
@@ -27,6 +27,7 @@
   const app = provideApp(new App(new Client(transport, loadDevice())));
   const { client, view, prefs } = app;
   const deepLink = parseDeepLink(location.hash);
+  const agentLink = parseAgentLink(location.hash);
 
   // Persist preferences whenever one changes.
   $effect(() => prefs.save());
@@ -46,11 +47,13 @@
     document.title = (n ? `(${n}) ` : '') + 'controlroom';
   });
 
-  // First load: open the deep-linked session, else the most urgent one (desktop only).
+  // First load: open the deep-linked session or agent page, else the most urgent session
+  // (desktop only).
   let opened = false;
   $effect(() => {
     if (opened || !client.feed.loaded) return;
     opened = true;
+    if (agentLink && client.feed.agents.has(agentLink)) return app.openAgent(agentLink);
     if (deepLink) {
       const linked = client.feed.sessions.get(deepLink.id);
       if (linked) return app.open(linked);
@@ -91,6 +94,8 @@
     const onScheme = () => (systemDark = scheme.matches);
     const onResize = () => (view.wide = window.innerWidth > 760);
     const onHash = () => {
+      const agent = parseAgentLink(location.hash);
+      if (agent && client.feed.agents.has(agent) && view.agentPage !== agent) return app.openAgent(agent);
       const link = parseDeepLink(location.hash);
       const s = link && client.feed.sessions.get(link.id);
       if (s && view.current?.id !== s.id) app.open(s);

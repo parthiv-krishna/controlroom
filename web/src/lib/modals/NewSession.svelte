@@ -1,5 +1,6 @@
 <script lang="ts">
-  // New session: its agent (picked when there are two or more), name, tasks (pre-filled when
+  // New session: its agent (picked when there are two or more; by default the agent of the group
+  // it was started from or of the open session, else the first running one), name, tasks (pre-filled when
   // started from a task, incl. "+ New task …"), first message, and optionally its working
   // directory in the agent's VM (by default ~/work/<name>-<id8>, created if missing). Creating
   // needs the agent to run; a stopped one can be started from here.
@@ -22,7 +23,9 @@
   let workdir = $state('');
   const named = $derived(namesAgents(feed.agentList));
   let picked = $state<string | null>(null);
-  const agent = $derived((picked ? feed.agents.get(picked) : undefined) ?? defaultAgent(feed.agentList));
+  // svelte-ignore state_referenced_locally
+  const inGroup = preset.agent ?? app.current?.agent;
+  const agent = $derived((picked ? feed.agents.get(picked) : undefined) ?? defaultAgent(feed.agentList, inGroup));
   const problem = $derived(agentProblem(agent, named));
   // svelte-ignore state_referenced_locally
   let prompt = $state(preset.prompt ?? '');
@@ -84,9 +87,9 @@
   <label class="field"><span>Prompt</span><textarea rows="3" placeholder="Optional" bind:value={prompt}></textarea></label>
   <label class="field"><span>Directory</span><input aria-label="Working directory" placeholder="~/work/…" title="Absolute or under ~/; created if missing" autocomplete="off" spellcheck="false" bind:value={workdir} /></label>
   {#if problem}
-    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : "Declare an agent in the server's configuration"}>
+    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : 'Declare an agent in your NixOS configuration'}>
       {problem}
-      {#if agent?.state === 'stopped'}{@const name = agent.name}<button class="btn xs" aria-label="Start {name}" disabled={!app.client.online} onclick={() => app.startAgent(name)}>Start</button>{/if}
+      {#if agent?.state === 'stopped'}{@const name = agent.name}<button class="btn xs" aria-label="Start {name}" disabled={!app.client.online} onclick={() => app.agentAction(name, 'start')}>Start</button>{/if}
     </div>
   {/if}
   {#if error}<div class="small bad-t" role="alert">{error}</div>{/if}

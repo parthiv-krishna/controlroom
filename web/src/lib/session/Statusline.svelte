@@ -14,7 +14,7 @@
   $effect(() => app.accounts.ensure());
   const account = $derived.by(() => {
     const model = s.options.find((o) => o.id === 'model');
-    return model?.kind === 'select' ? accountName(app.accounts.list, modelProvider(model.value)) : null;
+    return model?.kind === 'model' ? accountName(app.accounts.list, modelProvider(model.value)) : null;
   });
   const parts = $derived(statusParts(s.usage, s.context, account));
   const context = $derived(parts.find((p) => p.key === 'context'));

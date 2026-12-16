@@ -40,6 +40,20 @@ export function parseDeepLink(hash: string): DeepLink | null {
 
 export const deepLinkHash = (id: string): string => `#/s/${encodeURIComponent(id)}`;
 
+/** `#/a/<agent>`: an agent's page. */
+export const agentLinkHash = (name: string): string => `#/a/${encodeURIComponent(name)}`;
+
+/** The agent an `#/a/<agent>` link names, else null. */
+export function parseAgentLink(hash: string): string | null {
+  const m = /^#\/a\/([^/?]+)$/.exec(hash);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
 /** The text of a prompt (images and resources as placeholders). */
 export function contentText(parts: readonly ContentPart[]): string {
   return parts

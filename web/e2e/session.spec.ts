@@ -160,9 +160,9 @@ test('agent options follow agent_live: editable after a failed turn, locked whil
   const model = page.getByRole('banner').getByRole('button', { name: 'Model' });
   await expect(model).toBeEnabled();
   await model.click();
-  await page.getByRole('listbox', { name: 'Model' }).getByRole('option', { name: 'Small' }).click();
+  await page.getByRole('listbox', { name: 'Model' }).getByRole('option', { name: 'Mock Haiku' }).click();
   await expect.poll(async () => (await calls(page, 'session.set_option')).at(-1)?.params).toMatchObject({
-    id: '01JAS000000000000000000007', option_id: 'model', value: 'small',
+    id: '01JAS000000000000000000007', option_id: 'model', value: 'anthropic/mock-haiku',
   });
   // Asleep (no agent attached): locked.
   await start(page, '01JAS000000000000000000010');

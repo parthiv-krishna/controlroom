@@ -116,18 +116,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -213,18 +203,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -314,18 +294,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -415,18 +385,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -551,18 +511,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -700,18 +650,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -797,18 +737,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -894,18 +824,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -991,18 +911,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1088,18 +998,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1216,18 +1116,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1344,18 +1234,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1441,18 +1321,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1569,18 +1439,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1727,18 +1587,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1824,18 +1674,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -1952,18 +1792,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "large",
-      "choices": [
-       {
-        "value": "large",
-        "label": "Large"
-       },
-       {
-        "value": "small",
-        "label": "Small"
-       }
-      ]
+      "kind": "model",
+      "value": "anthropic/mock-sonnet"
      },
      {
       "id": "thinking",
@@ -2064,18 +1894,8 @@
      {
       "id": "model",
       "label": "Model",
-      "kind": "select",
-      "value": "openrouter-work/mock-router",
-      "choices": [
-       {
-        "value": "openrouter/mock-router",
-        "label": "Mock Router"
-       },
-       {
-        "value": "openrouter-work/mock-router",
-        "label": "Mock Router"
-       }
-      ]
+      "kind": "model",
+      "value": "openrouter-work/mock-router"
      },
      {
       "id": "thinking",
@@ -2371,7 +2191,32 @@
     "name": "agent-alpha",
     "state": "running",
     "config_changed": false,
-    "error": null
+    "error": null,
+    "declaration": {
+     "memory": 4096,
+     "vcpus": 4,
+     "accounts": [
+      "anthropic",
+      "openai-codex",
+      "openrouter",
+      "openrouter-work",
+      "gw"
+     ],
+     "routes": [
+      {
+       "name": "forge",
+       "host": "forge.internal"
+      },
+      {
+       "name": "cache",
+       "host": "cache.internal"
+      }
+     ],
+     "egress_allow": [
+      "github.com",
+      "*.example.org"
+     ]
+    }
    }
   ]
  },
@@ -5959,6 +5804,89 @@
      "name": "work"
     }
    ]
+  },
+  "agent.egress_log": {
+   "entries": [
+    {
+     "ts": 1767599996000,
+     "kind": "route",
+     "method": "POST",
+     "host": "anthropic.models.internal",
+     "port": 80,
+     "route": "account:anthropic",
+     "path": "/v1/messages",
+     "status": 200,
+     "decision": "allowed",
+     "reason": null,
+     "suppressed": null
+    },
+    {
+     "ts": 1767599991000,
+     "kind": "connect",
+     "method": "CONNECT",
+     "host": "example.net",
+     "port": 443,
+     "route": null,
+     "path": null,
+     "status": 403,
+     "decision": "denied",
+     "reason": "not on the allowlist",
+     "suppressed": null
+    },
+    {
+     "ts": 1767599985000,
+     "kind": "connect",
+     "method": "CONNECT",
+     "host": "github.com",
+     "port": 443,
+     "route": null,
+     "path": null,
+     "status": 200,
+     "decision": "allowed",
+     "reason": null,
+     "suppressed": null
+    },
+    {
+     "ts": 1767599979000,
+     "kind": "route",
+     "method": "GET",
+     "host": "forge.internal",
+     "port": 80,
+     "route": "forge",
+     "path": "/api/v1/repos/alice/app/pulls",
+     "status": 200,
+     "decision": "allowed",
+     "reason": null,
+     "suppressed": null
+    },
+    {
+     "ts": 1767599970000,
+     "kind": "http",
+     "method": "GET",
+     "host": "example.com",
+     "port": 80,
+     "route": null,
+     "path": null,
+     "status": 403,
+     "decision": "denied",
+     "reason": "plain HTTP to a host that isn't a route",
+     "suppressed": null
+    },
+    {
+     "ts": 1767599958000,
+     "kind": "route",
+     "method": "DELETE",
+     "host": "forge.internal",
+     "port": 80,
+     "route": "forge",
+     "path": "/api/v1/repos/alice/app",
+     "status": 403,
+     "decision": "denied",
+     "reason": "no rule allows DELETE /api/v1/repos/alice/app",
+     "suppressed": null
+    }
+   ],
+   "next_before": null
   }
  },
  "script": [

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Phone (≤ 760px): a header with settings and the bell, bottom tabs (Sessions · Tasks), the list
-  // then a full-screen conversation with ‹ back; menus and dialogs are sheets.
+  // then a full-screen conversation (or an agent's page) with ‹ back; menus and dialogs are sheets.
+  import AgentPage from '../agents/AgentPage.svelte';
   import { useApp } from '../app/app.svelte';
   import SessionList from '../list/SessionList.svelte';
   import { notes } from '../model/notifications';
@@ -14,7 +15,8 @@
   const cur = $derived(app.current);
   const n = $derived(notes(app.sessions));
   const hot = $derived(n.blocking.length > 0 || n.alerts.some((a) => a.kind === 'problem'));
-  const detail = $derived(view.page === 'sessions' && view.phoneDetail && !!cur);
+  const agentPage = $derived(view.page === 'sessions' ? view.agentPage : null);
+  const detail = $derived(!!agentPage || (view.page === 'sessions' && view.phoneDetail && !!cur));
 </script>
 
 <div class="phone" class:detail>
@@ -31,6 +33,8 @@
   <main class="main">
     {#if view.page === 'tasks'}
       <TasksPane />
+    {:else if agentPage}
+      <AgentPage name={agentPage} />
     {:else if detail && cur}
       <div class="back"><button onclick={() => (view.phoneDetail = false)}>‹ Sessions</button></div>
       <div class="conv"><SessionPane s={cur} header /></div>
@@ -40,7 +44,7 @@
   </main>
   {#if !detail}
     <nav class="tabs" aria-label="Pages">
-      <button class:on={view.page === 'sessions'} onclick={() => { view.page = 'sessions'; view.phoneDetail = false; }}>Sessions</button>
+      <button class:on={view.page === 'sessions'} onclick={() => { view.page = 'sessions'; view.phoneDetail = false; view.agentPage = null; }}>Sessions</button>
       <button class:on={view.page === 'tasks'} onclick={() => (view.page = 'tasks')}>Tasks</button>
     </nav>
   {/if}

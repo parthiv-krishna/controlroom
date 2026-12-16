@@ -4,8 +4,9 @@
 import { getContext, setContext } from 'svelte';
 import { stoppedAgent } from '../api/errors';
 import { visibleSessions } from '../model/filters';
-import { GROUPS, groupSessions, type Group, type GroupBy } from '../model/grouping';
-import { deepLinkHash } from '../model/misc';
+import { namesAgents } from '../model/agents';
+import { GROUPS, groupByAgent, groupSessions, type AgentSection, type Group, type GroupBy } from '../model/grouping';
+import { agentLinkHash, deepLinkHash } from '../model/misc';
 import { busy } from '../model/status';
 import { taskPrompt } from '../model/tasks';
 import { randomUuid } from '../model/uuid';
@@ -13,6 +14,7 @@ import { leadsToMatch, treeIndex, treeRoots, type TreeIndex } from '../model/tre
 import type { SessionSummary, OpId, SessionDetail, SessionId, Task, TaskStatus, UiSessionSummary } from '../protocol';
 import type { Client } from '../state/client.svelte';
 import { Accounts } from './accounts.svelte';
+import { Catalog } from './catalog.svelte';
 import { Dialogs, Toasts } from './overlays.svelte';
 import { Prefs } from './prefs.svelte';
 import { InputHeartbeat, pageShown } from './presence';
@@ -31,6 +33,8 @@ export class App {
   readonly toasts = new Toasts();
   /** The accounts of model providers with several. */
   readonly accounts: Accounts;
+  /** The agents' models, for sessions' model pickers. */
+  readonly catalog: Catalog;
   /** User input, reported in the background (failures stay silent) so pushes wait while the user is here. */
   private readonly heartbeat = new InputHeartbeat(() => {
     this.client.fire('client.activity', {}, { queue: false });
@@ -41,12 +45,17 @@ export class App {
   /** Every task. */
   readonly tasks: Task[];
   readonly current: UiSessionSummary | undefined;
-  /** The session list as shown: visible sessions, their groups and the subagent tree. */
-  readonly listing: { visible: Set<string>; tree: TreeIndex; groups: Group[] };
+  /**
+   * The session list as shown: visible sessions, their groups and the subagent tree. With two or
+   * more agents the groups are inside one section per agent (`sections`) and `groups` holds the
+   * unstarted tasks; otherwise `sections` is null.
+   */
+  readonly listing: { visible: Set<string>; tree: TreeIndex; sections: AgentSection[] | null; groups: Group[] };
 
   constructor(readonly client: Client) {
     client.onError = (message, error) => this.toasts.show(message, 'error', { agent: stoppedAgent(error) });
     this.accounts = new Accounts(client);
+    this.catalog = new Catalog(client);
     const feed = client.feed;
     this.sessions = $derived(feed.sessionList);
     this.tasks = $derived(feed.taskList);
@@ -56,8 +65,10 @@ export class App {
       const list = visibleSessions(this.sessions, this.tasks, this.view.filters, this.view.q, keep);
       const visible = new Set(list.map((s) => s.id));
       const tree = treeIndex(this.sessions, keep);
-      const groups = groupSessions(this.tasks, list, this.prefs.group, this.view.filtering);
-      return { visible, tree, groups };
+      const agents = feed.agentList;
+      if (!namesAgents(agents)) return { visible, tree, sections: null, groups: groupSessions(this.tasks, list, this.prefs.group, this.view.filtering) };
+      const { sections, unstarted } = groupByAgent(agents, this.tasks, list, this.prefs.group, this.view.filtering);
+      return { visible, tree, sections, groups: unstarted };
     });
   }
 
@@ -76,6 +87,7 @@ export class App {
   open(ref: SessionRef): void {
     if (!this.view.keep.includes(ref.id)) this.view.keep = [];
     this.view.current = { id: ref.id };
+    this.view.agentPage = null;
     this.view.page = 'sessions';
     this.view.phoneDetail = true;
     if (typeof history !== 'undefined') history.replaceState(null, '', deepLinkHash(ref.id));
@@ -92,9 +104,25 @@ export class App {
     this.view.settings = tab;
   }
 
+  /** Opens an agent's page in place of the session (closing Settings). */
+  openAgent(name: string): void {
+    this.view.settings = null;
+    this.view.agentPage = name;
+    this.view.page = 'sessions';
+    if (typeof history !== 'undefined') history.replaceState(null, '', agentLinkHash(name));
+  }
+
+  /** Leaves an agent's page for the open session (the list, on a phone). */
+  closeAgent(): void {
+    this.view.agentPage = null;
+    this.view.phoneDetail = false;
+    const cur = this.view.current;
+    if (typeof history !== 'undefined') history.replaceState(null, '', cur ? deepLinkHash(cur.id) : '#');
+  }
+
   /** Sessions in list order (as shown, folded groups and subagents excluded), for j/k. */
   orderedSessions(): SessionSummary[] {
-    const { groups, visible, tree } = this.listing;
+    const { sections, groups, visible, tree } = this.listing;
     const out: SessionSummary[] = [];
     const seen = new Set<string>();
     const walk = (s: SessionSummary, dim: boolean) => {
@@ -105,7 +133,8 @@ export class App {
       if (this.view.collapsed['c:' + k]) return;
       for (const c of tree.children(s)) if (!dim || leadsToMatch(c, visible, tree)) walk(c, dim && !visible.has(c.id));
     };
-    for (const g of groups) {
+    const shown = [...(sections ?? []).filter((x) => !this.view.collapsed[x.key]).flatMap((x) => x.groups), ...groups];
+    for (const g of shown) {
       if (this.view.collapsed[g.key]) continue;
       for (const r of treeRoots(g.items, visible, tree)) walk(r.s, r.dim);
     }
@@ -147,13 +176,19 @@ export class App {
 
   // ---------------------------------------------------------------------------------- creating
 
-  /** The new-session dialog. */
-  newSession(preset: NewSessionPreset = {}): void {
-    this.view.modal = { kind: 'new-session', preset };
+  /** Whether a session can be created at all: some agent is declared. */
+  get canCreate(): boolean {
+    return !this.client.feed.loaded || this.client.feed.agentList.length > 0;
   }
 
-  startTask(t: Task): void {
-    this.newSession({ tasks: [t.id], prompt: taskPrompt(t) });
+  /** The new-session dialog (none while no agent is declared). */
+  newSession(preset: NewSessionPreset = {}): void {
+    if (this.canCreate) this.view.modal = { kind: 'new-session', preset };
+  }
+
+  /** New session for a task, on `agent` (the group it was started from) if given. */
+  startTask(t: Task, agent?: string): void {
+    this.newSession({ tasks: [t.id], prompt: taskPrompt(t), agent });
   }
 
   /** The new-task dialog. */
@@ -190,15 +225,15 @@ export class App {
     this.client.fire('session.mark_read', { ...onSession(s), seq: s.last_turn_end_seq });
   }
 
+  /** Starts, stops or restarts an agent's VM (the user's action: nothing else starts a stopped agent). */
+  async agentAction(agent: string, action: 'start' | 'stop' | 'restart'): Promise<void> {
+    await this.client.call(`agent.${action}`, { agent });
+  }
+
   /**
    * Relaunches the session's agent (a fresh launch: credentials, model access, defaults) and
    * resumes it; a running turn stops, after a confirm.
    */
-  /** Starts an agent's VM (the user's action: nothing else starts a stopped agent). */
-  async startAgent(agent: string): Promise<void> {
-    await this.client.call('agent.start', { agent });
-  }
-
   async restartAgent(s: SessionSummary): Promise<void> {
     if (busy(s) && !(await this.dialogs.confirm({ title: 'Stop the turn and restart the agent?', ok: 'Restart', danger: true }))) return;
     await this.client.call('session.restart', onSession(s));

@@ -1,9 +1,13 @@
 // Agents as the UI shows them. With one agent nothing names it (the UI looks as without agents);
-// with two or more, sessions show theirs and New session picks one.
-import type { Agent } from '../protocol';
+// with two or more, the session list is grouped by agent, sessions show theirs and New session
+// picks one. A session of an agent that doesn't run is its last saved summary (cached).
+import type { Agent, ModelChoice, SessionSummary } from '../protocol';
 
 /** Whether the UI names agents: there are two or more. */
 export const namesAgents = (agents: readonly Agent[]): boolean => agents.length >= 2;
+
+/** The agent's state, as a label. */
+export const STATE_LABELS: Record<Agent['state'], string> = { stopped: 'Stopped', starting: 'Starting', running: 'Running', failed: 'Failed', unknown: 'Unknown' };
 
 /** What keeps `agent` from taking calls, in a few words; null while it runs. */
 export function agentProblem(agent: Agent | undefined, named: boolean): string | null {
@@ -34,5 +38,33 @@ export function agentDetail(agent: Agent): string {
   }
 }
 
-/** The agent New session starts on unless the user picks another: the first running one. */
-export const defaultAgent = (agents: readonly Agent[]): Agent | undefined => agents.find((a) => a.state === 'running') ?? agents[0];
+/** The lifecycle actions `agent` offers: Start only when stopped, Stop and Restart otherwise. */
+export const agentActions = (agent: Agent): ('start' | 'stop' | 'restart')[] => (agent.state === 'stopped' ? ['start'] : ['stop', 'restart']);
+
+/**
+ * The agent New session starts on unless the user picks another: the agent of the group the user
+ * is in (the open session's), else the first running one.
+ */
+export function defaultAgent(agents: readonly Agent[], inGroup?: string): Agent | undefined {
+  return agents.find((a) => a.name === inGroup) ?? agents.find((a) => a.state === 'running') ?? agents[0];
+}
+
+/** Whether a session's summary is a saved one: its agent doesn't run, so it can't change. */
+export const isCached = (agent: Agent | undefined): boolean => !!agent && agent.state !== 'running';
+
+/**
+ * Whether an open session waits on its agent: it has something queued or a request unanswered
+ * while its agent is stopped or failed (the only time the attention line names the agent).
+ */
+export function blockedOn(s: SessionSummary, agent: Agent | undefined): boolean {
+  if (!agent || (agent.state !== 'stopped' && agent.state !== 'failed') || s.state === 'closed') return false;
+  return s.queue.len > 0 || s.requests.some((r) => r.state === 'pending');
+}
+
+/** The models of an agent's catalog: those on the accounts it declares. */
+export const agentModels = (models: readonly ModelChoice[], agent: Agent | undefined): ModelChoice[] =>
+  agent ? models.filter((m) => agent.declaration.accounts.includes(m.provider)) : [];
+
+/** The agents that may use an account, by name. */
+export const agentsUsing = (account: string, agents: readonly Agent[]): string[] =>
+  agents.filter((a) => a.declaration.accounts.includes(account)).map((a) => a.name);

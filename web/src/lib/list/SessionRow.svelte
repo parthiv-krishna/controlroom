@@ -3,8 +3,11 @@
   // it as a second line; on desktop the open session's transcript already shows it); hovering
   // shows archive (or ↺ undo). Chips (each with a tooltip): context when
   // filling up, todo progress, subagent roll-up, fold.
-  // Rows drag onto a task (card or group header) to link the session.
+  // Rows drag onto a task (card or group header) to link the session. A session whose agent doesn't
+  // run is dimmed: it is the agent's last saved summary (the agent's state shows in its header or
+  // the line under the filters, not on every row).
   import { useApp } from '../app/app.svelte';
+  import { isCached } from '../model/agents';
   import { displayName } from '../model/filters';
   import { attentionOf, statusKind, statusLabel } from '../model/status';
   import type { SessionSummary } from '../protocol';
@@ -27,6 +30,8 @@
   const on = $derived(!!app.view.current && app.view.current.id === key);
   const att = $derived(attentionOf(s));
   const ru = $derived(s.rollup);
+  const feed = app.client.feed;
+  const cached = $derived(isCached(feed.agents.get(feed.sessions.get(s.id)?.agent ?? '')));
 
   function dragstart(e: DragEvent) {
     e.dataTransfer?.setData('application/x-cr-session', s.id);
@@ -45,6 +50,7 @@
   class:on
   class:unread={s.unread}
   class:ancestor
+  class:cached
   style:--indent={indent}
   role="option"
   tabindex="-1"
@@ -52,6 +58,7 @@
   title={ancestor ? "Parent of a match" : s.preview || undefined}
   draggable="true"
   data-session={s.id}
+  data-cached={cached || undefined}
   ondragstart={dragstart}
   {onclick}
   {onkeydown}
@@ -59,7 +66,7 @@
   <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={statusKind(s)} title={statusLabel(s)} /></span>
   <div class="main">
     <div class="name">
-      <span class="nm">{displayName(s)}</span>
+      <span class="nm">{displayName(s)}</span>{#if cached}<span class="vh">, cached</span>{/if}
       {#if s.context && ctxLevel(s.context.used, s.context.size) !== 'ok'}<ContextMeter usage={s.context} compact />{/if}
       {#if s.todo}<span class="mini" title="Todos done: {s.todo.done} of {s.todo.total}">{s.todo.done}/{s.todo.total}</span>{/if}
       {#if ru.approvals}<span class="ru approvals" title="Subagents that need your approval: {ru.approvals}">↳ ⚑{ru.approvals}</span>
@@ -86,6 +93,8 @@
   .row.on { background: var(--bg3); }
   .row:focus-visible { box-shadow: inset 0 0 0 1px var(--muted); }
   .row.ancestor { opacity: 0.5; }
+  .row.cached > * { opacity: 0.55; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .st { display: grid; place-items: start center; padding-top: 3px; position: relative; }
   .tree { color: var(--muted); font-size: 11px; position: absolute; left: -14px; top: 1px; }
   .main { min-width: 0; }

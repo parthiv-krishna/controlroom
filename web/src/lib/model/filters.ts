@@ -46,7 +46,7 @@ export function displayName(s: Pick<SessionSummary, 'name' | 'title'>): string {
 const ORDER: Record<string, number> = { approval: 0, problem: 1, notice: 2, question: 3, unread: 4 };
 
 /** The sessions that pass the filters and match the search, most urgent first. */
-export function visibleSessions(sessions: readonly SessionSummary[], tasks: readonly Task[], f: Filters, q: string, keep: ReadonlySet<string>): SessionSummary[] {
+export function visibleSessions<S extends SessionSummary>(sessions: readonly S[], tasks: readonly Task[], f: Filters, q: string, keep: ReadonlySet<string>): S[] {
   const query = q.trim().toLowerCase();
   return sessions
     .filter((s) => passes(tasks, f, s, keep) && (!query || haystack(tasks, s).includes(query)))
