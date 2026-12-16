@@ -52,6 +52,7 @@ async fn world(egress_user: &str, accounts: &[&str]) -> World {
     let manifest = tmp.path().join("agents.json");
     let agents = json!({"version": 1, "agents": [{
         "name": "agent-alpha", "vsock_socket": "/run/controlroom-agents/agent-alpha/vsock.sock",
+        "vm_unit": "microvm@agent-alpha.service", "vm_state_dir": "/var/lib/microvms/agent-alpha",
         "egress_user": "cr-egress-agent-alpha", "accounts": accounts
     }]});
     std::fs::write(&manifest, agents.to_string()).unwrap();
