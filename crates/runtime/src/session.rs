@@ -9,9 +9,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use controlroom_drivers::{AgentView, Driver, FoldOut, LineTag};
-use controlroom_protocol::agent::{AgentState, SessionInfo};
-use controlroom_protocol::host::{ToolOutputParams, ToolWaitingInputParams};
-use controlroom_protocol::ids::{HostOpId, ItemId, OpId, RequestId, Seq, UnixMillis};
+use controlroom_protocol::agent::AgentState;
+use controlroom_protocol::ids::{ItemId, OpId, RequestId, Seq, UnixMillis};
 use controlroom_protocol::session::{
     AgentSession, Attention, AutoContinueStatus, ContextUsage, LiveWork, OpenNotice, Request,
     RequestKind, RequestState, SessionDetail, SessionState,
@@ -22,7 +21,6 @@ use controlroom_transcript::{Body, Record};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::AbortHandle;
 
-use crate::hosts::{DoneCall, Machines, OpenCall};
 use crate::model::SessionData;
 use crate::ports::SupervisorConn;
 use crate::preview::{PreviewSource, one_line};
@@ -30,18 +28,6 @@ use crate::timeline::TimelineCache;
 
 /// Live updates buffered per session feed before a slow subscriber lags.
 const UPDATES_CAPACITY: usize = 1024;
-/// Host events buffered per session before a slow extension connection lags.
-const EVENTS_CAPACITY: usize = 256;
-
-/// Progress of a running host call, for the agent's extension.
-#[derive(Debug, Clone, PartialEq)]
-pub enum AgentEvent {
-    /// New output of a `bash` call (`host.output`).
-    Output(ToolOutputParams),
-    /// A `bash` call started or stopped waiting for terminal input (`host.waiting_input`).
-    WaitingInput(ToolWaitingInputParams),
-}
-
 /// A change to one session's feed (`session.events`): timeline ops of one record, its raw
 /// frame, and the detail when it changed.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,10 +90,6 @@ pub(crate) struct Live {
     pub handed: HashSet<LineTag>,
     /// Answer, cancel and refresh lines seen in the transcript of the current process.
     pub written: HashSet<LineTag>,
-    /// Host requests the session waits for, by request id.
-    pub calls: BTreeMap<HostOpId, OpenCall>,
-    /// Finished tool calls whose results pi hasn't logged yet (then they are acknowledged).
-    pub done: Vec<DoneCall>,
 }
 
 impl Live {
@@ -133,8 +115,8 @@ pub(crate) struct Process {
     pub meta_seq: Option<Seq>,
     /// When it started (its `meta` record's time).
     pub started_at: Option<UnixMillis>,
-    /// It must be replaced before it gets this old (its launch's `max_age_ms` label: its
-    /// sandbox proxy's CA expires; see `heal`).
+    /// It must be replaced before it gets this old (its launch's `max_age_ms` label; see
+    /// `heal`).
     pub max_age_ms: Option<i64>,
     /// Started and not ended.
     pub live: bool,
@@ -162,7 +144,7 @@ pub(crate) struct Derived {
     pub message_origins: HashMap<ItemId, MessageOrigin>,
 }
 
-/// What the machine and session feeds last saw.
+/// What the sessions and session feeds last saw.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Emitted {
     pub summary: Option<SessionSummary>,
@@ -184,19 +166,13 @@ pub(crate) struct Session {
     pub updates: broadcast::Sender<SessionUpdate>,
     /// What the agent's extension sees; changed only after a commit.
     pub agent: watch::Sender<Option<AgentState>>,
-    /// Where the session's tools run, for the extension; changed only after a commit.
-    pub info: watch::Sender<Option<SessionInfo>>,
-    /// Progress of the session's running host calls, for the extension.
-    pub events: broadcast::Sender<AgentEvent>,
-    /// The machines as last reported (names and availability of the workspaces).
-    pub machines: Arc<Machines>,
     pub emitted: Emitted,
     /// The attachment's tasks (reader, writer, barrier).
     pub tasks: Vec<AbortHandle>,
 }
 
 impl Session {
-    pub(crate) fn new(data: SessionData, driver: Box<dyn Driver>, machines: Arc<Machines>) -> Self {
+    pub(crate) fn new(data: SessionData, driver: Box<dyn Driver>) -> Self {
         Session {
             data,
             live: Live::default(),
@@ -206,9 +182,6 @@ impl Session {
             timeline: TimelineCache::default(),
             updates: broadcast::channel(UPDATES_CAPACITY).0,
             agent: watch::channel(None).0,
-            info: watch::channel(None).0,
-            events: broadcast::channel(EVENTS_CAPACITY).0,
-            machines,
             emitted: Emitted::default(),
             tasks: Vec::new(),
         }
@@ -390,35 +363,11 @@ impl Session {
         )
     }
 
-    /// Work that continues without the agent running and will wake it (jobs, children,
-    /// mailbox asks, host calls waiting for an unreachable host or a late result). Each feature
-    /// adds its count here, and auto-continue waits while any is non-zero ("not continuing:
-    /// waiting on job").
+    /// Work that continues without the agent running and will wake it (children, mailbox
+    /// asks). Each feature adds its count here, and auto-continue waits while any is non-zero.
+    /// None of them is implemented yet, so it is always empty.
     pub(crate) fn live_work(&self) -> LiveWork {
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        let jobs = self.data.jobs.values().filter(|j| j.running()).count();
-        let waiting = self
-            .live
-            .calls
-            .values()
-            .filter(|c| !self.machines.connected(&c.machine))
-            .count();
-        LiveWork {
-            jobs: count(jobs),
-            host_calls: count(waiting + self.data.late.len()),
-            ..LiveWork::default()
-        }
-    }
-
-    /// The first running job, for "waiting on job <name>" (with "(devbox unreachable)" when
-    /// its host is away).
-    pub(crate) fn running_job(&self) -> Option<String> {
-        let job = self.data.jobs.values().find(|j| j.running())?;
-        if self.machines.connected(&job.machine_id) {
-            return Some(job.name.clone());
-        }
-        let machine = self.machines.name(&job.machine_id);
-        Some(format!("{} ({machine} unreachable)", job.name))
+        LiveWork::default()
     }
 
     /// What the agent's extension sees (the `state` notification).
@@ -481,7 +430,6 @@ impl Session {
             queue: self.data.queue.iter().map(|e| e.to_item()).collect(),
             todos: self.data.todos.clone(),
             auto_continue: crate::auto::info(self),
-            jobs: Vec::new(),
             peers: Vec::new(),
         }
     }

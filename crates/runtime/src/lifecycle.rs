@@ -45,20 +45,12 @@ impl Core {
                 native_id: SessionId::generate().to_string(),
             },
         };
-        let mut model_defaults = self.profiles.model_defaults(data.profile_id);
         // A replaced agent's choices go on top (see `heal`).
-        if let Some(kept) = &session.live.keep_options {
-            model_defaults.provider = kept.provider.clone().or(model_defaults.provider);
-            model_defaults.model = kept.model.clone().or(model_defaults.model);
-            model_defaults.thinking = kept.thinking.clone().or(model_defaults.thinking);
-        }
+        let model_defaults = session.live.keep_options.clone().unwrap_or_default();
         let launch = AgentLaunch {
             session: id,
             args: session.driver().launch_args(&mode),
             mode,
-            sandbox_level: data.sandbox_level(),
-            sandbox: data.sandbox.clone(),
-            models: self.profiles.models(data.profile_id),
             model_defaults,
         };
         self.session_mut(id)?.live.keep_options = None;
@@ -175,7 +167,6 @@ impl Core {
 
     fn after_process(&mut self, id: SessionId) -> Result<(), RpcError> {
         self.agent_gone(id)?;
-        self.release_done_calls(id);
         self.settle_handed(id, false);
         let session = self.session_mut(id)?;
         if std::mem::take(&mut session.live.relaunch) && !session.data.closed() {
@@ -198,14 +189,10 @@ impl Core {
         let updates = old.updates.clone();
         let agent = old.agent.clone();
         let emitted = old.emitted.clone();
-        let old_info = old.info.clone();
-        let old_events = old.events.clone();
         let driver = self.agents.driver(data.driver);
-        let mut session = Session::new(data, driver, self.machines.clone());
+        let mut session = Session::new(data, driver);
         session.updates = updates;
         session.agent = agent;
-        session.info = old_info;
-        session.events = old_events;
         session.emitted = emitted;
         session.live.loading = true;
         self.sessions.insert(id, session);

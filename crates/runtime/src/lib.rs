@@ -1,8 +1,7 @@
 //! The session runtime (spec §6.5, §6.6), the core of the agent daemon: the session registry,
-//! queue, requests, reconcile loop, recovery and the materialized timeline, plus the sessions'
-//! workspaces and tool calls on hosts, behind a [`Runtime`] handle the agent daemon serves its
-//! APIs with. Library only: no sockets; local IO goes through the [`ports`] traits, and host
-//! requests wait on the `hostops` bridge for the controller to carry them.
+//! queue, requests, reconcile loop, recovery and the materialized timeline, behind a
+//! [`Runtime`] handle the agent daemon serves its APIs with. Library only: no sockets; local IO
+//! goes through the [`ports`] traits.
 //!
 //! **Invariants** (spec §3):
 //!
@@ -23,14 +22,11 @@
 //! **Modules:** `core` (state and transactions), `ingest` (folding records), `reconcile`,
 //! `commands`, `lifecycle` and `io` (agent processes and supervisor attachments),
 //! `policy` (the tick: idle-stop, recycling, retention, pruning), `timeline` (materialization),
-//! `store` (SQLite; the schema is edited in place until the first release), `profiles` (the
-//! reported profile policies and the checks that keep a session inside its profile),
-//! `credentials` (when credentials and policies changed; the broker's credential problems),
-//! `heal` (agents never need a manual restart: stale agents are recycled, and an agent whose
-//! model is unreachable is restarted once with its prompt sent again), `preview`, `history` (start-fresh export), `raised`
-//! (requests the daemon raises itself: questions and host requests), `hosts` (workspaces,
-//! shells, host calls with grace and late results, the host bridge, approvals), `jobs`
-//! (background jobs on hosts: the job event log and wakes).
+//! `store` (SQLite; the schema is edited in place until the first release), `credentials`
+//! (when credentials changed; the broker's credential problems), `heal` (agents never need a
+//! manual restart: stale agents are recycled, and an agent whose model is unreachable is
+//! restarted once with its prompt sent again), `preview`, `history` (start-fresh export),
+//! `raised` (requests the daemon raises itself: questions).
 //!
 //! Agent runtime primitives (spec §8): `inject` (the single delivery path into the agent's
 //! next turn), `questions` (non-blocking `ask_user`), `todos` (the shared list), `auto`
@@ -39,7 +35,7 @@
 //! errors pinned until dismissed) and `agent` (the agent API the daemon's agent socket serves).
 //!
 //! **Not yet here** (later phases add them as new modules and tables): children, the
-//! mailbox and contact policy, `bash_privileged` and `terminal_read`.
+//! mailbox and contact policy.
 
 mod agent;
 mod attribution;
@@ -50,19 +46,16 @@ mod credentials;
 mod errors;
 mod heal;
 mod history;
-mod hosts;
 mod ingest;
 mod inject;
 mod io;
 mod items;
-mod jobs;
 mod lifecycle;
 mod model;
 mod notices;
 mod policy;
 pub mod ports;
 mod preview;
-mod profiles;
 mod questions;
 mod raised;
 mod reconcile;
@@ -77,9 +70,5 @@ mod usage;
 mod tests;
 
 pub use heal::MAX_AGE_LABEL;
-pub use hosts::BridgeEvent;
-pub use runtime::{
-    HostOpsSubscription, OpenError, Runtime, RuntimeConfig, SessionSubscription,
-    SessionsSubscription,
-};
-pub use session::{AgentEvent, SessionUpdate};
+pub use runtime::{OpenError, Runtime, RuntimeConfig, SessionSubscription, SessionsSubscription};
+pub use session::SessionUpdate;

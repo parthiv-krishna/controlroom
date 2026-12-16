@@ -3,20 +3,13 @@
 use std::collections::BTreeMap;
 
 use controlroom_drivers::{LineTag, NativeRef};
-use controlroom_protocol::ids::{
-    ApprovalId, CallId, JobId, MachineId, OpId, ProfileId, QueueId, RemotePath, RequestId, Seq,
-    SessionId, UnixMillis,
-};
+use controlroom_protocol::ids::{OpId, QueueId, RemotePath, RequestId, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::{
     AgentSession, AutoContinueStatus, ContentPart, DriverKind, OpenNotice, PromptOrigin, QueueItem,
-    Request, RequestKind, RunOutcome, SandboxInfo, SandboxLevel, SandboxSpec, StartedBy, Todo,
-    TodoStatus,
+    Request, RunOutcome, StartedBy, Todo, TodoStatus,
 };
 use controlroom_protocol::timeline::{InjectOrigin, MessageOrigin, RunTrigger};
 use serde::{Deserialize, Serialize};
-
-use crate::hosts::{LateCall, ShellRecord, WorkspaceRecord};
-use crate::jobs::JobRecord;
 
 /// How a queue item was handed to the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,39 +115,14 @@ impl Decision {
 }
 
 /// A request the daemon raised for the session itself, outside the agent's transcript: the
-/// agent's questions, and requests from its workspaces' hosts (sandbox approvals, commands
-/// waiting for terminal input). The answer to a host request goes back to the host, never to
-/// the agent.
+/// agent's questions (`ask_user`). Non-blocking, nobody waits for them, and the answer is
+/// injected into the agent's next turn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Raised {
     /// The request with its current state and answer.
     pub request: Request,
     /// The transcript head when it was raised; its timeline item sits there.
     pub seq: Seq,
-    /// The host request it shows, if any.
-    #[serde(default)]
-    pub host: Option<HostRequestRef>,
-}
-
-/// What a raised host request refers to on its host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub(crate) enum HostRequestRef {
-    /// A sandbox approval; the answer goes back with `approval.respond`.
-    Approval {
-        machine_id: MachineId,
-        approval_id: ApprovalId,
-    },
-    /// A `bash` call waiting for terminal input (the user types it in the terminal).
-    Input { call_id: CallId },
-}
-
-impl Raised {
-    /// A question the agent asked (`ask_user`): non-blocking, nobody waits for it, and its
-    /// answer is injected into the agent's next turn. Everything else is a host request.
-    pub(crate) fn is_question(&self) -> bool {
-        self.request.kind == RequestKind::Question
-    }
 }
 
 /// One agent session, with the native file needed to resume it.
@@ -183,22 +151,6 @@ pub(crate) struct SessionData {
     pub created_at: UnixMillis,
     pub closed_at: Option<UnixMillis>,
     pub parent_id: Option<SessionId>,
-    /// The profile whose policy applies (a child's is its parent's); `None` only for a session
-    /// created while no profile was reported (see `profiles`).
-    pub profile_id: Option<ProfileId>,
-    /// The workspaces, the primary one first.
-    pub workspaces: Vec<WorkspaceRecord>,
-    /// The named shells, in creation order.
-    pub shells: Vec<ShellRecord>,
-    /// Tool calls that failed with `connection_lost` and whose late result is still awaited.
-    pub late: Vec<LateCall>,
-    /// Per machine: the outage (its `since`) the agent was last told about (once per outage,
-    /// when running jobs wait on an unreachable host).
-    pub outages: BTreeMap<MachineId, UnixMillis>,
-    /// The explicit level, if the user chose one.
-    pub sandbox_level: Option<SandboxLevel>,
-    /// The defaults from the controller.
-    pub sandbox: SandboxSpec,
     pub read_seq: Seq,
     pub last_turn_end_seq: Seq,
     pub last_outcome: Option<RunOutcome>,
@@ -231,29 +183,11 @@ pub(crate) struct SessionData {
     pub auto: AutoContinue,
     /// Who sent the newest user-role lines and why, oldest first (see [`LineEntry`]).
     pub lines: Vec<LineEntry>,
-    /// Background jobs, oldest first (job ids are ULIDs).
-    pub jobs: BTreeMap<JobId, JobRecord>,
     /// Self-healing state (see `heal`). Stored in the `kv` table, not with the session row.
     pub heal: crate::heal::Heal,
 }
 
 impl SessionData {
-    /// The level the agent runs at.
-    pub(crate) fn sandbox_level(&self) -> SandboxLevel {
-        self.sandbox_level.unwrap_or(self.sandbox.level)
-    }
-
-    pub(crate) fn sandbox_info(&self) -> SandboxInfo {
-        let level = self.sandbox_level();
-        SandboxInfo {
-            level,
-            default_level: self.sandbox.level,
-            explicit: self.sandbox_level.is_some(),
-            looser_than_default: level.is_looser_than(self.sandbox.level),
-            grants: Vec::new(),
-        }
-    }
-
     /// Queue items not yet handed to the agent, in order, with their indices.
     pub(crate) fn waiting(&self) -> impl Iterator<Item = (usize, &QueueEntry)> {
         self.queue
@@ -289,8 +223,8 @@ impl SessionData {
 pub(crate) const INJECT: &str = "inject:";
 
 /// An item delivered into the agent's next turn (spec §8, Injection): the single path for
-/// answers to questions, user edits of the todo list and auto-continue (later also job wakes,
-/// child results and messages). While a run is active it is steered in; while the agent is
+/// answers to questions, user edits of the todo list and auto-continue (later also child
+/// results and messages). While a run is active it is steered in; while the agent is
 /// idle a waking item starts a run (its trigger names the origin) and a non-waking one waits
 /// for the next run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

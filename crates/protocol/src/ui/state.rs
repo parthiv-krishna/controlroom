@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ContactGrantId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId};
+use crate::ids::{
+    ContactGrantId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId,
+};
 use crate::session::SessionSummary;
 use crate::ui::{ContactGrant, Device, Schedule, Task};
 

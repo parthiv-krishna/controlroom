@@ -18,7 +18,6 @@ use controlroom_protocol::timeline::{
 };
 
 use super::agent::{answer, ask, laptop};
-use super::jobs::start;
 use super::{Harness, caps, text};
 
 fn steering() -> Capabilities {
@@ -140,14 +139,13 @@ async fn refold_from_scratch(h: Harness, forget_lines: bool) -> Harness {
     .await
 }
 
-/// A user's prompt, a queued one, a schedule's, a send-now steered into the run and a job wake
+/// A user's prompt, a queued one, a schedule's, a send-now steered into the run and an answer
 /// steered into it: each message names its origin, and the steered ones stay apart from the
 /// user's run they land in.
 #[tokio::test]
-async fn prompts_queue_schedules_steers_and_wakes_name_their_origin() {
+async fn prompts_queue_schedules_steers_and_answers_name_their_origin() {
     let mut h = Harness::with(gated(), steering()).await;
     let id = h.create().await;
-    let job = start(&h, id, "build").await;
     let (schedule_id, scheduled) = schedule();
 
     assert_eq!(
@@ -162,9 +160,12 @@ async fn prompts_queue_schedules_steers_and_wakes_name_their_origin() {
         h.rt.send_now(send_now(id, now)).await.unwrap(),
         SendNowResult::Steered
     );
-    h.machines.job_exit(h.devbox, job, 0);
-    h.wait_command(id, "the job wake", |c| {
-        super::host::steered_text(c).is_some_and(|t| t.contains("[controlroom] Job"))
+    let question = ask(&h, id, "c1", "Which database?").await;
+    h.rt.respond(answer(id, &question, "Postgres"))
+        .await
+        .unwrap();
+    h.wait_command(id, "the answer", |c| {
+        super::host::steered_text(c).is_some_and(|t| t.contains("[controlroom] The user answered"))
     })
     .await;
     h.host.release(id, "busy");
@@ -187,11 +188,11 @@ async fn prompts_queue_schedules_steers_and_wakes_name_their_origin() {
         })
     );
     assert_eq!(
-        origin_of(&h, id, "[controlroom] Job").await,
+        origin_of(&h, id, "[controlroom] The user answered").await,
         Some(MessageOrigin::Inject {
-            origin: InjectOrigin::Job,
-            label: "job: build (exit 0)".into(),
-            source: Some(job.to_string()),
+            origin: InjectOrigin::Answer,
+            label: "answer: Which database?".into(),
+            source: Some(question.to_string()),
         })
     );
     assert_eq!(

@@ -6,30 +6,27 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use controlroom_protocol::RpcError;
 use controlroom_protocol::agentd::{
-    DaemonSettings, HostMachine, HostOpRequest, ProfilePolicy, PromptResult, QueueEditParams,
-    QueueRemoveParams, QueueReorderParams, QueueSendNowParams, ReadCursor, RequestRespondParams,
-    RequestRespondResult, RetentionPolicy, SendNowResult, SessionMarkReadParams, SessionMoveParams,
+    DaemonSettings, PromptResult, QueueEditParams, QueueRemoveParams, QueueReorderParams,
+    QueueSendNowParams, ReadCursor, RequestRespondParams, RequestRespondResult, RetentionPolicy,
+    SendNowResult, SessionCreateParams, SessionCreateResult, SessionMarkReadParams,
     SessionOpParams, SessionPromptParams, SessionRestartParams, SessionResumeParams,
-    SessionSetOptionParams, SessionSetSandboxLevelParams, SessionStartFreshParams,
-    SessionUpdateParams, SessionsChange, SessionsSnapshot, SettingsSetParams, StartFreshResult,
+    SessionSetOptionParams, SessionStartFreshParams, SessionUpdateParams, SessionsChange,
+    SessionsSnapshot, SettingsSetParams, StartFreshResult,
 };
-use controlroom_protocol::ids::{DaemonId, HostOpId, Rev, Seq, SessionId, SubscriptionId};
-use controlroom_protocol::jsonrpc::RpcOutcome;
+use controlroom_protocol::ids::{DaemonId, Rev, Seq, SessionId};
 use controlroom_protocol::session::{CredentialProblem, SessionDetail, SessionSummary};
 use controlroom_protocol::timeline::{RawFrame, TimelineItem};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
 use tokio::sync::{broadcast, watch};
 use tokio::task::{AbortHandle, JoinSet};
 
 use crate::commands::params_hash;
-use crate::core::{Core, Task};
+use crate::core::Core;
 use crate::errors::{busy, internal};
-use crate::hosts::{Bridge, BridgeEvent};
 use crate::io;
 use crate::ports::{Agents, Clock, Host};
-use crate::session::{AgentEvent, Session, SessionUpdate, raw_frame};
+use crate::session::{Session, SessionUpdate, raw_frame};
 use crate::store::{SchemaError, Store};
 
 /// What the runtime needs to open.
@@ -72,17 +69,6 @@ pub struct SessionsSubscription {
     pub changes: broadcast::Receiver<SessionsChange>,
 }
 
-/// `hostops.subscribe`: every pending host request, then new ones and withdrawals. A lagging
-/// receiver must resubscribe (the new result replaces everything).
-pub struct HostOpsSubscription {
-    /// Identifies the subscription.
-    pub subscription_id: SubscriptionId,
-    /// Every pending request, oldest first.
-    pub requests: Vec<HostOpRequest>,
-    /// What follows.
-    pub events: broadcast::Receiver<BridgeEvent>,
-}
-
 /// `session.subscribe`: the items changed after `since_seq`, then live updates.
 pub struct SessionSubscription {
     /// The transcript head the backlog reaches.
@@ -103,7 +89,6 @@ pub(crate) struct Inner {
     core: Mutex<Core>,
     pub host: Arc<dyn Host>,
     pub agents: Arc<dyn Agents>,
-    pub bridge: Arc<Bridge>,
     tasks: Mutex<JoinSet<()>>,
     recovered: watch::Sender<bool>,
 }
@@ -163,10 +148,7 @@ impl Runtime {
         });
         let rev = store.last_rev()?;
         let sessions = store.load_sessions()?;
-        let profiles = crate::profiles::Profiles::new(store.load_profiles()?);
         let credentials = crate::credentials::CredentialChanges::load(&store)?;
-        let bridge = Arc::new(Bridge::default());
-        let now = config.clock.now();
         let mut core = Core::new(
             store,
             settings,
@@ -174,18 +156,14 @@ impl Runtime {
             rev,
             config.clock,
             config.agents.clone(),
-            bridge.clone(),
         );
-        core.load_machines(now)
-            .map_err(|e| OpenError::Database(e.message))?;
-        core.profiles = profiles;
         core.credentials = credentials;
         core.default_max_age_ms = config
             .default_max_age
             .map(|age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX));
         for data in sessions {
             let driver = config.agents.driver(data.driver);
-            let mut session = Session::new(data, driver, core.machines.clone());
+            let mut session = Session::new(data, driver);
             session.live.loading = true;
             core.sessions.insert(session.data.id, session);
         }
@@ -194,7 +172,6 @@ impl Runtime {
                 core: Mutex::new(core),
                 host: config.host,
                 agents: config.agents,
-                bridge,
                 tasks: Mutex::new(JoinSet::new()),
                 recovered: watch::channel(false).0,
             }),
@@ -203,9 +180,7 @@ impl Runtime {
 
     /// Startup recovery (spec §6.6): re-folds every transcript and reattaches live
     /// supervisors, concurrently. Sessions whose supervisor is gone become `interrupted` or
-    /// `dormant`; a start that never finished is retried. Late calls are fetched again once
-    /// their hosts are back. Raised host requests stay: their hosts list them again after the
-    /// next connection.
+    /// `dormant`; a start that never finished is retried.
     pub async fn recover(&self) {
         let ids: Vec<SessionId> = self
             .inner
@@ -217,9 +192,6 @@ impl Runtime {
         let finished = self.inner.transact(|core| {
             let ids: Vec<SessionId> = core.sessions.keys().copied().collect();
             for id in ids {
-                for late in core.session(id)?.data.late.clone() {
-                    core.task(Task::Attach(id, late));
-                }
                 core.touch(id);
             }
             Ok(())
@@ -362,12 +334,7 @@ impl Runtime {
                 None => Vec::new(),
             };
             let session = core.session(id)?;
-            Ok((
-                head,
-                core.detail(session),
-                backlog,
-                session.updates.subscribe(),
-            ))
+            Ok((head, session.detail(), backlog, session.updates.subscribe()))
         })?;
         let mut raw = Vec::new();
         if let Some(raw_since) = raw_since.filter(|r| *r < head_seq) {
@@ -398,67 +365,7 @@ impl Runtime {
         self.inner.with_core(|core| core.settings.clone())
     }
 
-    /// The session's agent-facing host events (`host.output`, `host.waiting_input`).
-    pub async fn agent_events(
-        &self,
-        id: SessionId,
-    ) -> Result<broadcast::Receiver<AgentEvent>, RpcError> {
-        self.recovered().await;
-        self.inner
-            .with_core(|core| Ok(core.session(id)?.events.subscribe()))
-    }
-
-    /// The session's `session.info` now, and its changes.
-    pub async fn info_watch(
-        &self,
-        id: SessionId,
-    ) -> Result<watch::Receiver<Option<controlroom_protocol::agent::SessionInfo>>, RpcError> {
-        self.recovered().await;
-        self.inner.with_core(|core| {
-            let session = core.session(id)?;
-            let rx = session.info.subscribe();
-            if rx.borrow().is_none() {
-                session.info.send_replace(Some(session.info()));
-            }
-            Ok(rx)
-        })
-    }
-
-    // -----------------------------------------------------------------------------------------
-    // The host bridge (the controller's side)
-    // -----------------------------------------------------------------------------------------
-
-    /// `hostops.subscribe`: every pending host request, then new ones and withdrawals.
-    pub fn hostops_subscribe(&self) -> HostOpsSubscription {
-        let (subscription_id, requests, events) = self.inner.bridge.subscribe();
-        HostOpsSubscription {
-            subscription_id,
-            requests,
-            events,
-        }
-    }
-
-    /// `hostops.respond`: a host's answer; duplicates and answers to withdrawn requests are
-    /// ignored.
-    pub fn hostops_respond(&self, id: &HostOpId, outcome: RpcOutcome<Value>) {
-        self.inner.bridge.respond(id, outcome);
-    }
-
-    /// `hostops.machines`: the controller's machines, replacing the previous report.
-    pub fn hostops_machines(&self, machines: Vec<HostMachine>) -> Result<(), RpcError> {
-        self.inner.transact(|core| core.set_machines(machines))
-    }
-
-    /// `profiles.report`: every profile's policy, replacing (and persisting) the previous
-    /// report.
-    pub fn profiles_report(&self, profiles: Vec<ProfilePolicy>) -> Result<(), RpcError> {
-        self.inner.transact(|core| {
-            core.set_profiles(profiles);
-            Ok(())
-        })
-    }
-
-    /// Settings › Models changed the credentials or routes of these providers (account ids):
+    /// Settings › Models changed the credentials of these providers (account ids):
     /// running agents launched before keep their old ones, so each is replaced at its next safe
     /// point.
     pub fn credentials_changed(&self, providers: Vec<String>) -> Result<(), RpcError> {
@@ -486,6 +393,28 @@ impl Runtime {
     // -----------------------------------------------------------------------------------------
     // Commands
     // -----------------------------------------------------------------------------------------
+
+    /// `session.create`: creates the session and starts its agent.
+    pub async fn create(
+        &self,
+        params: SessionCreateParams,
+    ) -> Result<SessionCreateResult, RpcError> {
+        const METHOD: &str = "session.create";
+        self.recovered().await;
+        let hash = params_hash(&params);
+        let stored = self
+            .inner
+            .with_core(|core| core.stored_op(METHOD, &params.op_id, &hash))?;
+        if let Some(result) = stored {
+            return Ok(result);
+        }
+        let kind = self.inner.agents.kind()?;
+        let id = SessionId::generate();
+        self.command(METHOD, &params.op_id, &params, |core| {
+            core.create(&params, kind, id)
+        })
+        .await
+    }
 
     /// `session.prompt`.
     pub async fn prompt(&self, params: SessionPromptParams) -> Result<PromptResult, RpcError> {
@@ -530,7 +459,7 @@ impl Runtime {
     /// `session.resume`.
     pub async fn resume(&self, params: SessionResumeParams) -> Result<(), RpcError> {
         self.command("session.resume", &params.op_id, &params, |core| {
-            core.resume(params.id, params.sandbox.as_ref())
+            core.resume(params.id)
         })
         .await
     }
@@ -568,12 +497,7 @@ impl Runtime {
             None
         };
         self.command(METHOD, &params.op_id, &params, |core| {
-            core.start_fresh(
-                id,
-                &params.op_id,
-                params.sandbox.as_ref(),
-                history_path.clone(),
-            )?;
+            core.start_fresh(id, &params.op_id, history_path.clone())?;
             Ok(StartFreshResult { history_path })
         })
         .await
@@ -615,28 +539,6 @@ impl Runtime {
     pub async fn set_option(&self, params: SessionSetOptionParams) -> Result<(), RpcError> {
         self.command("session.set_option", &params.op_id, &params, |core| {
             core.set_option(&params)
-        })
-        .await
-    }
-
-    /// `session.set_sandbox_level`.
-    pub async fn set_sandbox_level(
-        &self,
-        params: SessionSetSandboxLevelParams,
-    ) -> Result<(), RpcError> {
-        self.command(
-            "session.set_sandbox_level",
-            &params.op_id,
-            &params,
-            |core| core.set_sandbox_level(&params),
-        )
-        .await
-    }
-
-    /// `session.move`.
-    pub async fn move_session(&self, params: SessionMoveParams) -> Result<(), RpcError> {
-        self.command("session.move", &params.op_id, &params, |core| {
-            core.move_session(&params)
         })
         .await
     }

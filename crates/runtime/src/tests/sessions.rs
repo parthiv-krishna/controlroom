@@ -6,7 +6,7 @@ use controlroom_protocol::agentd::{
     IfBusy, InitialPrompt, OptionValue, PromptResult, SessionCreateParams, SessionMarkReadParams,
     SessionOpParams, SessionPromptParams, SessionSetOptionParams, SessionsEvent,
 };
-use controlroom_protocol::ids::{OpId, RemotePath, Rev, Seq, SessionId, UnixMillis};
+use controlroom_protocol::ids::{OpId, Rev, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::{
     ContextUsage, OptionChoice, OptionControl, PromptOrigin, RunOutcome, SessionOption,
     SessionState, SessionUsage, StartedBy,
@@ -14,7 +14,7 @@ use controlroom_protocol::session::{
 use controlroom_protocol::timeline::{ItemBody, MessageRole, RunTrigger, TimelineOp, TokenUsage};
 use controlroom_protocol::{ErrorData, Resource, RpcError};
 
-use super::{Harness, text};
+use super::{Harness, create_params, text};
 
 fn kind(e: &RpcError) -> &ErrorData {
     e.data.as_ref().unwrap()
@@ -30,7 +30,7 @@ async fn create_with_a_first_prompt_is_one_command() {
             content: text("fix the flaky test"),
             origin: PromptOrigin::default(),
         }),
-        ..h.create_params(&[(h.devbox, "~/src/app")])
+        ..create_params()
     };
     let created = h.rt.create(create.clone()).await.unwrap();
     let id = created.session.id;
@@ -81,7 +81,7 @@ async fn create_with_a_first_prompt_is_one_command() {
                 content: Vec::new(),
                 origin: PromptOrigin::default(),
             }),
-            ..h.create_params(&[(h.devbox, "~/src/app")])
+            ..create_params()
         })
         .await
         .unwrap_err();
@@ -122,10 +122,6 @@ async fn create_prompt_reply_idle() {
     let s = h.summary(id);
     assert!(s.resumable);
     assert!(s.queue.auto_send);
-    assert_eq!(
-        s.workspaces[0].root.as_ref().map(RemotePath::as_str),
-        Some("/home/alice/src/app")
-    );
 
     assert_eq!(h.prompt(id, "hi").await, PromptResult::Sent);
     let s = h
@@ -192,7 +188,7 @@ async fn unknown_parents_and_sessions() {
     let err =
         h.rt.create(SessionCreateParams {
             parent_id: Some(SessionId::generate()),
-            ..h.create_params(&[(h.devbox, "~/src")])
+            ..create_params()
         })
         .await
         .unwrap_err();
@@ -207,13 +203,13 @@ async fn op_id_replay_applies_once() {
     let create = SessionCreateParams {
         op_id: OpId::new("create-1"),
         name: Some("app".into()),
-        ..h.create_params(&[(h.devbox, "~/src/app")])
+        ..create_params()
     };
     let first = h.rt.create(create.clone()).await.unwrap();
     let again = h.rt.create(create).await.unwrap();
     assert_eq!(first, again);
     let id = first.session.id;
-    assert_eq!(first.session.workspaces.len(), 1);
+    assert_eq!(first.session.name.as_deref(), Some("app"));
     h.wait_state(id, SessionState::Idle).await;
 
     let prompt = SessionPromptParams {

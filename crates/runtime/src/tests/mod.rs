@@ -1,29 +1,18 @@
 //! Runtime-level scenario tests: the prototype's daemon e2e scenarios, rewritten against the
-//! runtime with the fake driver, an in-memory supervisor host and fake machines (the controller
-//! and host daemons behind the host bridge). Ordered by gates and feed events; there are no
-//! sleeps (timeouts only turn a hang into a failure).
+//! runtime with the fake driver and an in-memory supervisor host. Ordered by gates and feed
+//! events; there are no sleeps (timeouts only turn a hang into a failure).
 
 mod agent;
 mod auto_continue;
 mod heal;
 mod host;
-mod host_calls;
-mod job_wakes;
-mod jobs;
 mod lifecycle;
-mod machines;
 mod origins;
-mod profiles;
 mod queue;
-mod raised;
 mod recovery;
 mod requests;
 mod restart;
-mod sandbox_level;
 mod sessions;
-mod terminals;
-mod wake_origins;
-mod workspaces;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,33 +25,27 @@ use controlroom_protocol::agentd::{
     IfBusy, PromptResult, SessionCreateParams, SessionOpParams, SessionPromptParams,
     SessionsChange, SessionsEvent,
 };
-use controlroom_protocol::ids::{MachineId, OpId, RemotePath, SessionId};
-use controlroom_protocol::session::{
-    ContentPart, PromptOrigin, SessionState, SessionSummary, WorkspaceSpec,
-};
+use controlroom_protocol::ids::{OpId, SessionId};
+use controlroom_protocol::session::{ContentPart, PromptOrigin, SessionState, SessionSummary};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
 
 pub(crate) use host::{FakeAgents, FakeHost, ManualClock};
-pub(crate) use machines::FakeMachines;
 
 use crate::{Runtime, RuntimeConfig, SessionUpdate};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// A runtime on a temp store with the in-memory host and one fake machine, `devbox`.
+/// A runtime on a temp store with the in-memory host.
 pub(crate) struct Harness {
     pub rt: Runtime,
     pub host: FakeHost,
-    pub machines: FakeMachines,
-    /// `devbox`, where sessions get their workspace.
-    pub devbox: MachineId,
     pub clock: Arc<ManualClock>,
     config: Config,
     dir: TempDir,
     feed: broadcast::Receiver<SessionsChange>,
     sessions: HashMap<SessionId, broadcast::Receiver<SessionUpdate>>,
-    /// Every summary the machine feed carried, in order.
+    /// Every summary the sessions feed carried, in order.
     pub emitted: Vec<SessionSummary>,
 }
 
@@ -102,21 +85,17 @@ impl Harness {
     ) -> Harness {
         let clock = Arc::new(ManualClock::default());
         let host = FakeHost::new(script, clock.clone());
-        let machines = FakeMachines::new(clock.clone());
-        let devbox = machines.add("devbox");
         let dir = tempfile::tempdir().unwrap();
         let config = Config {
             agents,
             default_max_age,
         };
-        Harness::open(dir, host, machines, devbox, clock, config).await
+        Harness::open(dir, host, clock, config).await
     }
 
     async fn open(
         dir: TempDir,
         host: FakeHost,
-        machines: FakeMachines,
-        devbox: MachineId,
         clock: Arc<ManualClock>,
         config: Config,
     ) -> Harness {
@@ -130,12 +109,9 @@ impl Harness {
         .unwrap();
         let feed = rt.subscribe_sessions(None).unwrap().changes;
         rt.recover().await;
-        machines.attach(rt.clone());
         Harness {
             rt,
             host,
-            machines,
-            devbox,
             clock,
             config,
             dir,
@@ -160,50 +136,17 @@ impl Harness {
 
     /// Like [`Harness::restart`], doing `meanwhile` while no runtime runs.
     pub(crate) async fn restart_after(self, meanwhile: impl FnOnce(&FakeHost)) -> Harness {
-        self.machines.detach();
         self.rt.shutdown().await;
         meanwhile(&self.host);
-        Harness::open(
-            self.dir,
-            self.host,
-            self.machines,
-            self.devbox,
-            self.clock,
-            self.config,
-        )
-        .await
+        Harness::open(self.dir, self.host, self.clock, self.config).await
     }
 
-    /// Creates a session on `devbox:~/src/app` and waits until its agent is idle.
+    /// Creates a session and waits until its agent is idle.
     pub(crate) async fn create(&mut self) -> SessionId {
-        let created = self
-            .rt
-            .create(self.create_params(&[(self.devbox, "~/src/app")]))
-            .await
-            .unwrap();
+        let created = self.rt.create(create_params()).await.unwrap();
         let id = created.session.id;
         self.wait_state(id, SessionState::Idle).await;
         id
-    }
-
-    /// `session.create` params for these workspaces.
-    pub(crate) fn create_params(&self, workspaces: &[(MachineId, &str)]) -> SessionCreateParams {
-        SessionCreateParams {
-            op_id: OpId::generate(),
-            workspaces: workspaces
-                .iter()
-                .map(|(machine, path)| WorkspaceSpec {
-                    machine_id: *machine,
-                    path: RemotePath::new(*path),
-                })
-                .collect(),
-            name: None,
-            parent_id: None,
-            profile_id: None,
-            sandbox_level: None,
-            sandbox: None,
-            prompt: None,
-        }
     }
 
     pub(crate) async fn prompt(&self, id: SessionId, text: &str) -> PromptResult {
@@ -309,6 +252,16 @@ impl Harness {
             .unwrap()
             .detail
             .queue
+    }
+}
+
+/// `session.create` params without a name, parent or first prompt.
+pub(crate) fn create_params() -> SessionCreateParams {
+    SessionCreateParams {
+        op_id: OpId::generate(),
+        name: None,
+        parent_id: None,
+        prompt: None,
     }
 }
 

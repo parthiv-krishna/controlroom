@@ -1,6 +1,6 @@
 //! Injection (spec §8): the single path that delivers an item into the agent's next turn,
-//! with its origin (an answer, a user edit of the todo list, a continuation; later job wakes,
-//! child results and messages).
+//! with its origin (an answer, a user edit of the todo list, a continuation; later child
+//! results and messages).
 //!
 //! The reconcile loop delivers waiting injections after the queue:
 //!

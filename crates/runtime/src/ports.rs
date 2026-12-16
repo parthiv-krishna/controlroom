@@ -1,11 +1,10 @@
 //! The local IO the runtime needs, as traits the agent daemon implements (in-memory fakes in the
-//! tests). Hosts are not a port: the runtime produces their requests itself and the controller
-//! carries them (see `hosts`).
+//! tests).
 //!
 //! - [`Host`]: the agents' supervisors and session files on the server;
 //! - [`SupervisorConn`] and [`RecordStream`]: one writer connection to a running supervisor;
-//! - [`Agents`]: the server's agent, its driver and the spawn spec of a launch (sandbox profile
-//!   preparation happens behind it);
+//! - [`Agents`]: the server's agent, its driver and the spawn spec of a launch (the session's
+//!   directories are prepared behind it);
 //! - [`Clock`]: the time.
 
 use std::sync::Arc;
@@ -13,9 +12,9 @@ use std::time::Duration;
 
 use controlroom_drivers::{Driver, StartMode};
 use controlroom_protocol::RpcError;
-use controlroom_protocol::agentd::{ModelDefaults, ModelPolicy};
+use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId, UnixMillis};
-use controlroom_protocol::session::{DriverKind, SandboxLevel, SandboxSpec};
+use controlroom_protocol::session::DriverKind;
 use controlroom_supervisor::SpawnSpec;
 use controlroom_transcript::Record;
 use futures::future::BoxFuture;
@@ -45,8 +44,8 @@ pub trait Host: Send + Sync + 'static {
         from: Seq,
     ) -> BoxFuture<'_, Result<Box<dyn RecordStream>, HostError>>;
 
-    /// Writes a file for the session's agent to read (history exports) where its sandbox lets it
-    /// read, and returns its absolute path.
+    /// Writes a file for the session's agent to read (history exports) and returns its absolute
+    /// path.
     fn write_file(
         &self,
         session: SessionId,
@@ -56,10 +55,6 @@ pub trait Host: Send + Sync + 'static {
 
     /// Removes everything the session left on disk (transcript, directories).
     fn remove(&self, session: SessionId) -> BoxFuture<'_, Result<(), HostError>>;
-
-    /// The last warning the session agent's sandbox proxy logged, if any (shown with a model
-    /// provider the agent can't reach).
-    fn proxy_log(&self, session: SessionId) -> BoxFuture<'_, Option<String>>;
 }
 
 /// A writer connection to one supervisor. Dropping it releases the writer role.
@@ -85,9 +80,8 @@ pub trait RecordStream: Send {
     fn next(&mut self) -> BoxFuture<'_, Option<Record>>;
 }
 
-/// Everything a launch needs to become a spawn spec. The agent runs on the server with no
-/// project files: its working directory is an empty per-session scratch directory the
-/// [`Agents`] implementation provides.
+/// Everything a launch needs to become a spawn spec. The agent runs on the server in a
+/// per-session working directory the [`Agents`] implementation provides.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentLaunch {
     /// The session (also the supervised process id).
@@ -96,14 +90,8 @@ pub struct AgentLaunch {
     pub mode: StartMode,
     /// The driver's arguments for this start, appended to the agent command.
     pub args: Vec<String>,
-    /// The level the agent runs at (explicit or default).
-    pub sandbox_level: SandboxLevel,
-    /// The session's sandbox defaults (grants, domains, mediated commands).
-    pub sandbox: SandboxSpec,
-    /// The model accounts the agent may use: its profile's policy (an unreported profile
-    /// admits none).
-    pub models: ModelPolicy,
-    /// Its profile's model defaults, on top of the server's.
+    /// Model defaults on top of the server's: a replaced agent's model and thinking level (see
+    /// `heal`).
     pub model_defaults: ModelDefaults,
 }
 
@@ -117,8 +105,8 @@ pub trait Agents: Send + Sync + 'static {
     /// folded by the driver that wrote them).
     fn driver(&self, kind: DriverKind) -> Box<dyn Driver>;
 
-    /// Prepares the sandbox and returns what the supervisor runs; `sandbox_unavailable` when
-    /// the sandbox can't be set up. May block on file IO.
+    /// Prepares the session's directories and returns what the supervisor runs. May block on
+    /// file IO.
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError>;
 }
 

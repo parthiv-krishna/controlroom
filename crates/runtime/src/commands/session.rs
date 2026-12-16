@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use controlroom_drivers::{Intent, LineTag, MODEL_OPTION, model_provider};
+use controlroom_drivers::{Intent, LineTag};
 use controlroom_protocol::agentd::{
     IfBusy, OptionValue, PromptResult, ReadCursor, SessionCreateParams, SessionCreateResult,
     SessionMarkReadParams, SessionOpParams, SessionPromptParams, SessionSetOptionParams,
@@ -10,15 +10,14 @@ use controlroom_protocol::agentd::{
 };
 use controlroom_protocol::ids::{QueueId, RemotePath, Seq, SessionId};
 use controlroom_protocol::session::{
-    DriverKind, OptionControl, RequestState, SandboxSpec, SessionState, StartedBy,
+    DriverKind, OptionControl, RequestState, SessionState, StartedBy,
 };
 use controlroom_protocol::{ErrorData, Resource, RpcError};
 use std::collections::BTreeMap;
 
 use super::validate_content;
-use crate::core::{Core, HostEffect, Task};
+use crate::core::{Core, Task};
 use crate::errors::{busy, internal, invalid_params, invalid_state, not_found, unsupported};
-use crate::hosts::{ShellRecord, WorkspaceRecord, default_sandbox};
 use crate::model::{Delivery, QueueEntry, SessionData, Via};
 use crate::session::Session;
 
@@ -26,27 +25,20 @@ use crate::session::Session;
 pub(super) const STOP_GRACE: Duration = Duration::from_secs(5);
 
 impl Core {
-    /// `session.create` with its workspaces already opened on their hosts (by the caller),
-    /// each with its default shell. A first prompt is queued in the same transaction, tagged
-    /// with the create's op id, so it reaches the agent exactly once, as a user prompt.
+    /// `session.create`. A first prompt is queued in the same transaction, tagged with the
+    /// create's op id, so it reaches the agent exactly once, as a user prompt.
     pub(crate) fn create(
         &mut self,
         params: &SessionCreateParams,
         driver: DriverKind,
         id: SessionId,
-        workspaces: Vec<WorkspaceRecord>,
     ) -> Result<SessionCreateResult, RpcError> {
-        let profile_id = self.new_session_profile(params)?;
+        if let Some(parent) = params.parent_id {
+            self.session(parent)?;
+        }
         if let Some(prompt) = &params.prompt {
             validate_content(&prompt.content)?;
         }
-        let shells = workspaces
-            .iter()
-            .map(|w| {
-                let cwd = w.root.clone().unwrap_or_else(|| w.path.clone());
-                ShellRecord::new(w.shell.clone(), w.id, cwd)
-            })
-            .collect();
         let data = SessionData {
             id,
             driver,
@@ -54,13 +46,6 @@ impl Core {
             created_at: self.clock.now(),
             closed_at: None,
             parent_id: params.parent_id,
-            profile_id,
-            workspaces,
-            shells,
-            late: Vec::new(),
-            outages: BTreeMap::new(),
-            sandbox_level: params.sandbox_level,
-            sandbox: params.sandbox.clone().unwrap_or_else(default_sandbox),
             read_seq: Seq(0),
             last_turn_end_seq: Seq(0),
             last_outcome: None,
@@ -77,7 +62,6 @@ impl Core {
             decisions: BTreeMap::new(),
             raised: BTreeMap::new(),
             notices: Vec::new(),
-            jobs: BTreeMap::new(),
             todos: Vec::new(),
             injections: Vec::new(),
             auto: Default::default(),
@@ -85,8 +69,7 @@ impl Core {
             heal: Default::default(),
         };
         let driver = self.agents.driver(driver);
-        self.insert_session(Session::new(data, driver, self.machines.clone()));
-        self.task(Task::OpenShells(id));
+        self.insert_session(Session::new(data, driver));
         let prompt = match &params.prompt {
             Some(prompt) => {
                 let entry = QueueEntry {
@@ -199,7 +182,6 @@ impl Core {
             return Ok(());
         }
         session.live.cancel_requested = Some(params.op_id.clone());
-        self.cancel_calls(params.id, None);
         self.auto_continue_cancelled(params.id)?;
         self.reconcile(params.id);
         Ok(())
@@ -218,41 +200,19 @@ impl Core {
             let conn = attachment.conn.clone();
             self.task(Task::Terminate(conn, STOP_GRACE));
         }
-        self.kill_session_jobs(params.id)?;
-        self.cancel_calls(params.id, None);
-        self.close_shells(params.id)?;
-        self.end_pending_raised(params.id, RequestState::Withdrawn, true)
+        self.end_pending_raised(params.id, RequestState::Withdrawn)
     }
 
-    /// `session.reopen`: a closed session becomes dormant (its shells reopen with it).
+    /// `session.reopen`: a closed session becomes dormant.
     pub(crate) fn reopen(&mut self, params: &SessionOpParams) -> Result<(), RpcError> {
-        let session = self.session_mut(params.id)?;
-        if session.data.closed_at.take().is_some() {
-            self.task(Task::OpenShells(params.id));
-        }
+        self.session_mut(params.id)?.data.closed_at = None;
         Ok(())
     }
 
-    /// `session.delete`: stop the agent, close the workspaces on their hosts (their shells and
-    /// jobs stop) and forget the session and its files.
+    /// `session.delete`: stop the agent and forget the session and its files.
     pub(crate) fn delete(&mut self, id: SessionId) -> Result<(), RpcError> {
         let session = self.session(id)?;
         let conn = session.live.attachment.as_ref().map(|a| a.conn.clone());
-        let workspaces: Vec<_> = session
-            .data
-            .workspaces
-            .iter()
-            .map(|w| (w.machine_id, w.id))
-            .collect();
-        let calls: Vec<_> = session.live.calls.keys().cloned().collect();
-        for key in calls {
-            self.effect(HostEffect::Withdraw(key));
-        }
-        for (machine, workspace) in workspaces {
-            self.effect(HostEffect::Send(crate::hosts::close_request(
-                id, machine, workspace,
-            )));
-        }
         self.remove_session(id);
         self.store.delete_session(id).map_err(internal)?;
         self.emit(SessionsEvent::SessionRemoved { id })
@@ -262,17 +222,12 @@ impl Core {
     }
 
     /// `session.resume`: reattach a stopped agent session.
-    pub(crate) fn resume(
-        &mut self,
-        id: SessionId,
-        sandbox: Option<&SandboxSpec>,
-    ) -> Result<(), RpcError> {
+    pub(crate) fn resume(&mut self, id: SessionId) -> Result<(), RpcError> {
         let session = self.session(id)?;
         if session.data.closed() || session.has_process() {
             return Err(invalid_state(session.state(), "session.resume"));
         }
         let by = start_mode_of(session)?;
-        self.set_sandbox(id, sandbox)?;
         self.request_start(id, by)
     }
 
@@ -282,7 +237,6 @@ impl Core {
         &mut self,
         id: SessionId,
         op_id: &controlroom_protocol::ids::OpId,
-        sandbox: Option<&SandboxSpec>,
         history: Option<RemotePath>,
     ) -> Result<(), RpcError> {
         let session = self.session(id)?;
@@ -298,7 +252,6 @@ impl Core {
             && session.view().ready
             && session.view().capabilities.new_session;
         let parent = session.view().native.as_ref().map(|n| n.id.clone());
-        self.set_sandbox(id, sandbox)?;
         let session = self.session_mut(id)?;
         session.data.history_note = history;
         session.data.pending_start = Some(StartedBy::Fresh);
@@ -327,19 +280,6 @@ impl Core {
             return Ok(());
         }
         self.request_start(id, StartedBy::Fresh)
-    }
-
-    /// New sandbox defaults for the next start; the workspaces' profiles are rewritten.
-    fn set_sandbox(
-        &mut self,
-        id: SessionId,
-        sandbox: Option<&SandboxSpec>,
-    ) -> Result<(), RpcError> {
-        if let Some(spec) = sandbox {
-            self.session_mut(id)?.data.sandbox = spec.clone();
-            self.task(Task::Refresh(id));
-        }
-        Ok(())
     }
 
     /// `session.update`.
@@ -413,11 +353,6 @@ impl Core {
                 "{:?} doesn't allow this value",
                 params.option_id
             )));
-        }
-        if params.option_id == MODEL_OPTION
-            && let OptionValue::Choice(value) = &params.value
-        {
-            self.require_account(&session.data, model_provider(value))?;
         }
         let intent = Intent::SetOption {
             id: params.option_id.clone(),

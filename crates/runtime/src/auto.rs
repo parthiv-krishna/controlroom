@@ -216,15 +216,8 @@ pub(crate) fn waiting_on(session: &Session) -> Option<String> {
         return Some("waiting on an answer".into());
     }
     let work = session.live_work();
-    if work.jobs > 0 {
-        let name = session.running_job().unwrap_or_default();
-        return Some(format!("waiting on job {name}"));
-    }
     if work.children > 0 {
         return Some("waiting on a subagent".into());
-    }
-    if work.host_calls > 0 {
-        return Some("waiting on an unreachable host".into());
     }
     if work.asks > 0 {
         return Some("waiting on a reply".into());

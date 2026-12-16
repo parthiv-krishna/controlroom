@@ -1,18 +1,16 @@
-//! Lifecycle: start fresh, close/reopen/delete, resume, idle-stop, retention, sandbox levels.
+//! Lifecycle: start fresh, close/reopen/delete, resume, idle-stop, retention.
 
 use controlroom_drivers::Capabilities;
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::ErrorData;
 use controlroom_protocol::agentd::{
-    RetentionPolicy, SessionCreateParams, SessionResumeParams, SessionStartFreshParams,
-    SessionUpdateParams, SettingsSetParams,
+    RetentionPolicy, SessionResumeParams, SessionStartFreshParams, SessionUpdateParams,
+    SettingsSetParams,
 };
 use controlroom_protocol::ids::{OpId, Seq, SessionId};
-use controlroom_protocol::session::{
-    RunOutcome, SandboxLevel, SandboxSpec, SessionState, StartedBy,
-};
+use controlroom_protocol::session::{RunOutcome, SessionState, StartedBy};
 
-use super::{Harness, caps};
+use super::{Harness, caps, create_params};
 
 const HOUR_MS: i64 = 3600 * 1000;
 
@@ -21,7 +19,6 @@ fn fresh(id: SessionId, include_history: bool) -> SessionStartFreshParams {
         op_id: OpId::generate(),
         id,
         include_history,
-        sandbox: None,
     }
 }
 
@@ -230,19 +227,9 @@ async fn close_reopen_delete() {
 #[tokio::test]
 async fn closing_or_deleting_while_starting_leaves_no_agent() {
     let h = Harness::new(FakeScript::default()).await;
-    let closed =
-        h.rt.create(h.create_params(&[(h.devbox, "~/src/app")]))
-            .await
-            .unwrap()
-            .session
-            .id;
+    let closed = h.rt.create(create_params()).await.unwrap().session.id;
     h.rt.close(h.op(closed)).await.unwrap();
-    let deleted =
-        h.rt.create(h.create_params(&[(h.devbox, "~/src/app")]))
-            .await
-            .unwrap()
-            .session
-            .id;
+    let deleted = h.rt.create(create_params()).await.unwrap().session.id;
     h.rt.delete(h.op(deleted)).await.unwrap();
     h.host
         .wait("no agents left", |host| {
@@ -261,7 +248,6 @@ async fn resume_and_not_resumable() {
     let resume = SessionResumeParams {
         op_id: OpId::generate(),
         id,
-        sandbox: None,
     };
     h.rt.resume(resume.clone()).await.unwrap();
     h.wait_state(id, SessionState::Idle).await;
@@ -364,48 +350,4 @@ async fn retention_purges_closed_sessions() {
     let h = h.restart().await;
     let err = h.rt.reopen(h.op(id)).await.unwrap_err();
     assert!(matches!(err.data, Some(ErrorData::Deleted { .. })));
-}
-
-#[tokio::test]
-async fn explicit_sandbox_levels_win_in_either_direction() {
-    let mut h = Harness::new(FakeScript::default()).await;
-    let spec = SandboxSpec {
-        level: SandboxLevel::Relaxed,
-        grants: Vec::new(),
-        domains: Vec::new(),
-        mediated: Vec::new(),
-        never: Vec::new(),
-    };
-    let looser =
-        h.rt.create(SessionCreateParams {
-            sandbox_level: Some(SandboxLevel::Off),
-            sandbox: Some(spec.clone()),
-            ..h.create_params(&[(h.devbox, "~/src/app")])
-        })
-        .await
-        .unwrap()
-        .session;
-    assert_eq!(looser.sandbox.level, SandboxLevel::Off);
-    assert!(looser.sandbox.explicit && looser.sandbox.looser_than_default);
-    let stricter =
-        h.rt.create(SessionCreateParams {
-            sandbox_level: Some(SandboxLevel::Strict),
-            sandbox: Some(spec),
-            ..h.create_params(&[(h.devbox, "~/src/app")])
-        })
-        .await
-        .unwrap()
-        .session;
-    assert_eq!(stricter.sandbox.level, SandboxLevel::Strict);
-    assert!(!stricter.sandbox.looser_than_default);
-    let default =
-        h.rt.create(h.create_params(&[(h.devbox, "~/src/app")]))
-            .await
-            .unwrap()
-            .session;
-    assert_eq!(default.sandbox.level, SandboxLevel::Strict);
-    assert!(!default.sandbox.explicit);
-    h.wait_state(looser.id, SessionState::Idle).await;
-    let h = h.restart().await;
-    assert_eq!(h.summary(looser.id).sandbox.level, SandboxLevel::Off);
 }

@@ -3,10 +3,10 @@
 //! - **recycling**: an agent past its maximum age (its launch's label, or the runtime's default
 //!   for agents launched without one) is replaced silently at the tick's safe point (never
 //!   while busy, blocked or with live work); a stale one (too old, or launched before a
-//!   credential or policy change) right before a prompt or a wake would start a run on it; a
+//!   credential change) right before a prompt or a wake would start a run on it; a
 //!   replacement keeps the agent's model and thinking level;
 //! - **self-healing**: a run that fails at the connection level restarts the agent once and
-//!   sends its prompt again (a user's, a schedule's, a job wake), with one notice; a fresh agent
+//!   sends its prompt again (a user's, a schedule's, an answer's injection), with one notice; a fresh agent
 //!   failing the same way, or a second failure within the rate limit, shows one problem
 //!   instead, until a run completes or the user restarts the agent.
 
@@ -14,16 +14,17 @@ use std::time::Duration;
 
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::agentd::{
-    IfBusy, ModelDefaults, ModelPolicy, OptionValue, ProfilePolicy, RequestRespondParams,
-    SessionCreateParams, SessionPromptParams, SessionRestartParams, SessionSetOptionParams,
+    IfBusy, ModelDefaults, OptionValue, RequestRespondParams, SessionPromptParams,
+    SessionRestartParams, SessionSetOptionParams,
 };
-use controlroom_protocol::ids::{OpId, ProfileId, ScheduleId, SessionId};
+use controlroom_protocol::ids::{OpId, ScheduleId, SessionId};
 use controlroom_protocol::session::{
     OptionChoice, OptionControl, PromptOrigin, RequestKind, Response, RunOutcome, SessionOption,
     SessionState, StartedBy,
 };
 use controlroom_protocol::timeline::{ItemBody, RunTrigger};
 
+use super::agent::{answer, ask};
 use super::host::FakeAgents;
 use super::{Harness, caps, text};
 
@@ -169,21 +170,6 @@ async fn replacement_waits_for_a_safe_point() {
     h.wait_state(id, SessionState::Idle).await;
     h.rt.tick();
     launched(&mut h, id, 3).await;
-
-    // A running job (live work).
-    let job = super::jobs::start(&h, id, "deploy").await;
-    h.clock.advance(MAX_AGE);
-    h.rt.tick();
-    assert_eq!(h.host.launches(id), 3, "live work");
-    // Its exit wake goes to a fresh agent.
-    h.machines.job_exit(h.devbox, job, 0);
-    launched(&mut h, id, 4).await;
-    h.wait(id, "the wake's run", |s| {
-        s.state == SessionState::Idle && s.preview == "ok"
-    })
-    .await;
-    let prompts = h.host.prompts(id);
-    assert!(prompts.last().unwrap().starts_with("[controlroom] Job"));
 }
 
 #[tokio::test]
@@ -215,25 +201,9 @@ async fn a_prompt_to_an_old_agent_goes_to_a_fresh_one() {
 }
 
 #[tokio::test]
-async fn agents_launched_before_a_credential_or_policy_change_are_replaced_before_their_next_run() {
+async fn agents_launched_before_a_credential_change_are_replaced_before_their_next_run() {
     let mut h = Harness::new(script()).await;
-    let garden = ProfileId::generate();
-    let policy = |accounts: &[&str]| ProfilePolicy {
-        profile_id: garden,
-        models: ModelPolicy::Only {
-            accounts: accounts.iter().map(|a| (*a).to_owned()).collect(),
-        },
-        model_defaults: ModelDefaults::default(),
-        private: false,
-    };
-    h.rt.profiles_report(vec![policy(&["anthropic"])]).unwrap();
-    h.machines.set_profiles(h.devbox, vec![garden]);
-    let params = SessionCreateParams {
-        profile_id: Some(garden),
-        ..h.create_params(&[(h.devbox, "~/src/app")])
-    };
-    let id = h.rt.create(params).await.unwrap().session.id;
-    h.wait_state(id, SessionState::Idle).await;
+    let id = h.create().await;
 
     // Nothing changed: the prompt goes to the agent.
     reply(&mut h, id).await;
@@ -248,17 +218,6 @@ async fn agents_launched_before_a_credential_or_policy_change_are_replaced_befor
     assert_eq!(h.host.launches(id), 2);
     reply(&mut h, id).await;
     assert_eq!(h.host.launches(id), 2, "the new agent has the change");
-
-    // So does a change of the profile's policy.
-    h.clock.advance(1_000);
-    h.rt.profiles_report(vec![policy(&["anthropic", "openai"])])
-        .unwrap();
-    reply(&mut h, id).await;
-    assert_eq!(h.host.launches(id), 3);
-    assert_eq!(
-        h.host.launch_models(id)[2].0,
-        policy(&["anthropic", "openai"]).models
-    );
 }
 
 /// An agent daemon upgrade: agents launched by the previous one recorded no maximum age, and the
@@ -288,8 +247,6 @@ async fn agents_without_a_recorded_age_get_the_default_after_an_upgrade() {
 async fn a_connection_failure_restarts_the_agent_once_and_sends_the_prompt_again() {
     let mut h = Harness::new(unreachable()).await;
     let id = h.create().await;
-    h.host
-        .set_proxy_log("WARN tls_intercept: handshake failed for example.com:443");
     h.clock.advance(6 * MINUTE);
     // The new agent reaches the model.
     h.host.set_script(script());
@@ -315,28 +272,20 @@ async fn a_connection_failure_restarts_the_agent_once_and_sends_the_prompt_again
     assert!(matches!(triggers[0], RunTrigger::User { .. }));
     let prompts = h.host.prompts(id);
     assert_eq!(prompts, ["check the backups", "check the backups"]);
-    // One notice, with the proxy's warning in its detail (read after the restart).
-    let notices = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let notices = notices(&h, id).await;
-            if notices
-                .first()
-                .and_then(|n| n.1.as_ref())
-                .is_some_and(|d| d.contains("handshake failed"))
-            {
-                break notices;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the notice's detail");
+    // One notice, with the run's error in its detail.
+    let notices = notices(&h, id).await;
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].0, "Agent restarted: the model was unreachable");
+    assert!(
+        notices[0]
+            .1
+            .as_ref()
+            .is_some_and(|d| d.contains(UNREACHABLE))
+    );
 }
 
 #[tokio::test]
-async fn a_schedule_and_a_job_wake_are_sent_again_with_their_triggers() {
+async fn a_schedule_and_an_answer_are_sent_again_with_their_triggers() {
     let mut h = Harness::new(unreachable()).await;
     let id = h.create().await;
     h.clock.advance(6 * MINUTE);
@@ -366,23 +315,24 @@ async fn a_schedule_and_a_job_wake_are_sent_again_with_their_triggers() {
     };
     assert_eq!(triggers, [backups.clone(), backups]);
 
-    // A job's exit wake (an injection) on an agent whose model became unreachable.
+    // An answer (a waking injection) on an agent whose model became unreachable.
     h.clock.advance(31 * MINUTE);
     h.host.set_script(unreachable());
     h.rt.restart(SessionRestartParams {
         op_id: OpId::generate(),
         id,
-        sandbox: None,
     })
     .await
     .unwrap();
     launched(&mut h, id, 3).await;
-    let job = super::jobs::start(&h, id, "deploy").await;
+    let question = ask(&h, id, "c1", "Which database?").await;
     h.clock.advance(6 * MINUTE);
     h.host.set_script(script());
-    h.machines.job_exit(h.devbox, job, 0);
+    h.rt.respond(answer(id, &question, "Postgres"))
+        .await
+        .unwrap();
     launched(&mut h, id, 4).await;
-    h.wait(id, "the wake's reply", |s| {
+    h.wait(id, "the answer's reply", |s| {
         s.state == SessionState::Idle && s.preview == "ok"
     })
     .await;
@@ -398,22 +348,14 @@ async fn a_schedule_and_a_job_wake_are_sent_again_with_their_triggers() {
 async fn a_fresh_agent_failing_the_same_way_shows_one_problem() {
     let mut h = Harness::new(unreachable()).await;
     let id = h.create().await;
-    h.host
-        .set_proxy_log("WARN tls_intercept: handshake failed for example.com:443");
     h.clock.advance(6 * MINUTE);
     h.prompt(id, "check the backups").await;
     launched(&mut h, id, 2).await;
     let s = h
-        .wait(id, "the problem", |s| {
-            s.model_unreachable
-                .as_ref()
-                .is_some_and(|p| p.proxy_log.is_some())
-        })
+        .wait(id, "the problem", |s| s.model_unreachable.is_some())
         .await;
     assert_eq!(s.state, SessionState::Failed);
-    let problem = s.model_unreachable.unwrap();
-    assert_eq!(problem.error, UNREACHABLE);
-    assert!(problem.proxy_log.unwrap().contains("handshake failed"));
+    assert_eq!(s.model_unreachable.unwrap().error, UNREACHABLE);
     // No loop: the fresh agent is left alone.
     for _ in 0..3 {
         h.rt.tick();
@@ -462,7 +404,6 @@ async fn a_restart_by_the_user_ends_the_problem() {
     h.rt.restart(SessionRestartParams {
         op_id: OpId::generate(),
         id,
-        sandbox: None,
     })
     .await
     .unwrap();
@@ -560,9 +501,9 @@ async fn a_replaced_agent_keeps_its_model_and_thinking_level() {
     h.rt.tick();
     launched(&mut h, id, 2).await;
     let launches = h.host.launch_models(id);
-    assert_eq!(launches[0].1, ModelDefaults::default());
+    assert_eq!(launches[0], ModelDefaults::default());
     assert_eq!(
-        launches[1].1,
+        launches[1],
         ModelDefaults {
             provider: Some("local".into()),
             model: Some("x/y".into()),

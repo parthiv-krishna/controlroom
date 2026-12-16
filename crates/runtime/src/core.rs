@@ -3,12 +3,11 @@
 //! Every entry point (a command, a record from a supervisor, a tick) runs as one
 //! [`Core::transact`]: one SQLite transaction plus a snapshot of each session it touches. On
 //! success the transaction diffs every touched session against its snapshot and saves what
-//! changed, appends machine-feed changes to the rev log, commits, and only then hands staged
+//! changed, appends sessions-feed changes to the rev log, commits, and only then hands staged
 //! lines to the supervisors and broadcasts. On failure (the command's error or a failed commit)
 //! it rolls back, restores the snapshots and discards the staged lines and broadcasts; a session
 //! whose driver already folded or encoded something is rebuilt from the store and its
-//! transcript ([`Task::Reload`]). Host requests a transaction sends or withdraws are staged
-//! the same way ([`HostEffect`]).
+//! transcript ([`Task::Reload`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -16,21 +15,18 @@ use std::time::Duration;
 
 use controlroom_protocol::RpcError;
 use controlroom_protocol::Seq;
-use controlroom_protocol::agent::{AgentState, SessionInfo};
-use controlroom_protocol::agentd::{DaemonSettings, HostOpRequest, SessionsChange, SessionsEvent};
-use controlroom_protocol::host::HostRequest;
-use controlroom_protocol::ids::{CallId, DaemonId, HostOpId, ItemId, MachineId, Rev, SessionId};
+use controlroom_protocol::agent::AgentState;
+use controlroom_protocol::agentd::{DaemonSettings, SessionsChange, SessionsEvent};
+use controlroom_protocol::ids::{DaemonId, Rev, SessionId};
 use controlroom_protocol::session::{
     AttentionRollup, CredentialProblem, OpenNotice, SessionDetail, SessionSummary,
 };
-use tokio::sync::{broadcast, watch};
+use tokio::sync::broadcast;
 
 use crate::credentials::CredentialChanges;
 use crate::errors::{internal, unknown_session};
-use crate::hosts::{Bridge, HostSync, LateCall, Machines};
 use crate::model::SessionData;
 use crate::ports::{Agents, Clock, SupervisorConn};
-use crate::profiles::Profiles;
 use crate::session::{Live, Session, SessionUpdate};
 use crate::store::Store;
 
@@ -55,31 +51,6 @@ pub(crate) enum Task {
         generation: u64,
         conn: Arc<dyn SupervisorConn>,
     },
-    /// Renew a host's subscriptions after a new connection.
-    Sync(MachineId),
-    /// Fetch a late call's result once its host is back.
-    Attach(SessionId, LateCall),
-    /// Open the session's shells its hosts don't have yet.
-    OpenShells(SessionId),
-    /// Reopen the session's workspaces (its sandbox changed) and shells.
-    Refresh(SessionId),
-    /// Read the last warning of the session's sandbox proxy for its open `model_unreachable`
-    /// problem and, when given, the restart notice (its item, the run's error, whether the
-    /// prompt is sent again; see `heal`).
-    ProxyLog(SessionId, Option<(ItemId, String, bool)>),
-}
-
-/// A host request change a transaction asks for, applied after the commit.
-pub(crate) enum HostEffect {
-    /// Queue a request nobody waits for.
-    Send(HostOpRequest),
-    /// Drop a pending request.
-    Withdraw(HostOpId),
-    /// Fail an open call's waiters.
-    Expire(watch::Sender<Option<RpcError>>, RpcError),
-    /// Fail the pending `workspace.open`s of a machine that dropped (nobody would answer them
-    /// before it is back).
-    FailOpens(MachineId, RpcError),
 }
 
 /// What a transaction does once it has committed.
@@ -90,10 +61,8 @@ struct Effects {
     updates: Vec<(SessionId, SessionUpdate)>,
     /// What the feeds will have seen: (session, new summary, new detail).
     emitted: Vec<(SessionId, Option<SessionSummary>, Option<SessionDetail>)>,
-    /// New agent states and session infos, for the agents' extensions.
+    /// New agent states, for the agents' extensions.
     agent: Vec<(SessionId, AgentState)>,
-    info: Vec<(SessionId, SessionInfo)>,
-    host: Vec<HostEffect>,
     tasks: Vec<Task>,
 }
 
@@ -104,8 +73,6 @@ struct TxState {
     created: Vec<SessionId>,
     removed: Vec<Session>,
     settings: Option<DaemonSettings>,
-    /// The profiles' policies before the transaction changed them.
-    profiles: Option<Profiles>,
     /// The credential changes before the transaction changed them.
     credentials: Option<CredentialChanges>,
     rev: Option<Rev>,
@@ -126,23 +93,13 @@ pub(crate) struct Core {
     pub sessions_tx: broadcast::Sender<SessionsChange>,
     pub clock: Arc<dyn Clock>,
     pub agents: Arc<dyn Agents>,
-    /// The controller's machines, as last reported.
-    pub machines: Arc<Machines>,
-    /// The profiles' policies, as last reported.
-    pub profiles: Profiles,
-    /// When credentials and model policies last changed (see `credentials`).
+    /// When credentials last changed (see `credentials`).
     pub credentials: CredentialChanges,
     /// The token broker's open credential problems, by session (see `credentials`; not
     /// persisted: the broker reports again on the next failed request).
     pub credential_problems: BTreeMap<SessionId, CredentialProblem>,
     /// The maximum age of agents whose launch recorded none (see `heal`).
     pub default_max_age_ms: Option<i64>,
-    /// Pending host requests (outside the lock; staged by transactions).
-    pub bridge: Arc<Bridge>,
-    /// Per host: results to release with `journal.ack`.
-    pub acks: BTreeMap<MachineId, Vec<CallId>>,
-    /// Per host: the subscriptions of the current connection.
-    pub sync: BTreeMap<MachineId, HostSync>,
     next_generation: u64,
     tx: TxState,
 }
@@ -155,7 +112,6 @@ impl Core {
         rev: Rev,
         clock: Arc<dyn Clock>,
         agents: Arc<dyn Agents>,
-        bridge: Arc<Bridge>,
     ) -> Self {
         Core {
             store,
@@ -166,14 +122,9 @@ impl Core {
             sessions_tx: broadcast::channel(SESSIONS_CAPACITY).0,
             clock,
             agents,
-            machines: Arc::new(Machines::default()),
-            profiles: Profiles::default(),
             credentials: CredentialChanges::default(),
             credential_problems: BTreeMap::new(),
             default_max_age_ms: None,
-            bridge,
-            acks: BTreeMap::new(),
-            sync: BTreeMap::new(),
             next_generation: 1,
             tx: TxState::default(),
         }
@@ -275,13 +226,6 @@ impl Core {
         &mut self.credentials
     }
 
-    pub(crate) fn profiles_mut(&mut self) -> &mut Profiles {
-        self.tx
-            .profiles
-            .get_or_insert_with(|| self.profiles.clone());
-        &mut self.profiles
-    }
-
     /// Stages a line for the session's supervisor.
     pub(crate) fn stage_line(&mut self, id: SessionId, line: String) {
         self.tx.fx.lines.push((id, line));
@@ -289,11 +233,6 @@ impl Core {
 
     pub(crate) fn task(&mut self, task: Task) {
         self.tx.fx.tasks.push(task);
-    }
-
-    /// Stages a host request change.
-    pub(crate) fn effect(&mut self, effect: HostEffect) {
-        self.tx.fx.host.push(effect);
     }
 
     /// Publishes one record's timeline ops and raw frame.
@@ -371,12 +310,6 @@ impl Core {
                 settings: self.settings.clone(),
             })?;
         }
-        if let Some(before) = &self.tx.profiles
-            && *before != self.profiles
-        {
-            let now = self.clock.now();
-            self.store.save_profiles(&self.profiles.policies(), now)?;
-        }
         if let Some(before) = &self.tx.credentials
             && *before != self.credentials
         {
@@ -430,11 +363,7 @@ impl Core {
         if session.agent.borrow().as_ref() != Some(&agent) {
             self.tx.fx.agent.push((id, agent));
         }
-        let info = session.info();
-        if session.info.borrow().as_ref() != Some(&info) {
-            self.tx.fx.info.push((id, info));
-        }
-        let detail = self.detail(session);
+        let detail = session.detail();
         let detail_changed = emitted.detail.as_ref() != Some(&detail);
         let head = session.live.processed_seq;
         let preview_pending = !changed && emitted.summary.as_ref() != Some(&summary);
@@ -499,22 +428,6 @@ impl Core {
         for change in fx.feed {
             let _ = self.sessions_tx.send(change);
         }
-        for effect in fx.host {
-            match effect {
-                HostEffect::Send(request) => self.bridge.send(request),
-                HostEffect::Withdraw(id) => self.bridge.withdraw(&id),
-                HostEffect::Expire(expire, error) => {
-                    expire.send_replace(Some(error));
-                }
-                HostEffect::FailOpens(machine, error) => self.bridge.fail(
-                    |r| {
-                        r.machine_id == machine
-                            && matches!(r.request, HostRequest::WorkspaceOpen(_))
-                    },
-                    &error,
-                ),
-            }
-        }
         for (id, update) in fx.updates {
             if let Some(session) = self.sessions.get(&id) {
                 let _ = session.updates.send(update);
@@ -523,11 +436,6 @@ impl Core {
         for (id, state) in fx.agent {
             if let Some(session) = self.sessions.get(&id) {
                 session.agent.send_replace(Some(state));
-            }
-        }
-        for (id, info) in fx.info {
-            if let Some(session) = self.sessions.get(&id) {
-                session.info.send_replace(Some(info));
             }
         }
         for (id, summary, detail) in fx.emitted {
@@ -571,9 +479,6 @@ impl Core {
         }
         if let Some(settings) = tx.settings {
             self.settings = settings;
-        }
-        if let Some(profiles) = tx.profiles {
-            self.profiles = profiles;
         }
         if let Some(credentials) = tx.credentials {
             self.credentials = credentials;
@@ -630,8 +535,6 @@ impl Core {
             id,
             name: data.name.clone(),
             title: session.derived.title.clone(),
-            workspaces: session.workspaces(),
-            shells: data.shells.iter().map(|s| s.shell.clone()).collect(),
             created_at: data.created_at,
             updated_at: session
                 .emitted
@@ -640,7 +543,6 @@ impl Core {
                 .map_or(data.created_at, |s| s.updated_at),
             closed_at: data.closed_at,
             parent_id: data.parent_id,
-            profile_id: data.profile_id,
             state,
             last_outcome: data.last_outcome,
             last_error: data.last_error.clone(),
@@ -664,7 +566,6 @@ impl Core {
             live_work: session.live_work(),
             options: view.options.clone(),
             agent_live: session.agent_live(),
-            sandbox: data.sandbox_info(),
             resumable: session.resumable(),
             model_unreachable: data.heal.problem.clone(),
             credential_problem: self.credential_problems.get(&id).cloned(),

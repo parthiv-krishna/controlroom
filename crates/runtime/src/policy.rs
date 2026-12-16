@@ -1,6 +1,6 @@
 //! Periodic policy, run by the daemon's tick (about once a second): throttled previews,
-//! timeline checkpoints, idle-stop, recycling of stale agents (see `heal`), retention, job wakes and outage notices, the grace period of
-//! host calls, journal and job acks, and pruning of the op and rev logs.
+//! timeline checkpoints, idle-stop, recycling of stale agents (see `heal`), retention, and
+//! pruning of the op and rev logs.
 
 use std::time::Duration;
 
@@ -50,10 +50,6 @@ impl Core {
                 self.store.add_tombstone(id, now).map_err(internal)?;
             }
         }
-        self.jobs_tick()?;
-        self.expire_calls()?;
-        self.send_acks();
-        self.send_job_acks()?;
         self.store
             .prune_ops(UnixMillis(now.0 - OP_RETENTION_MS))
             .map_err(internal)?;

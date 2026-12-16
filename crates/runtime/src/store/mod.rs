@@ -1,11 +1,10 @@
-//! `agent.sqlite`: sessions, queue, op dedup, decisions, the materialized timeline, the rev log,
-//! job cursors, settings and the profiles' policies. One connection, used under the runtime's lock; every entry point runs as one
+//! `agent.sqlite`: sessions, queue, op dedup, decisions, the materialized timeline, the rev log
+//! and settings. One connection, used under the runtime's lock; every entry point runs as one
 //! transaction ([`Store::begin`], [`Store::commit`], [`Store::rollback`]).
 //!
 //! The database runs in WAL mode with `synchronous=FULL`: a committed decision or queue change
 //! survives a power loss, so the transcript and the store never disagree about what was decided.
 
-mod profiles;
 mod rows;
 mod schema;
 

@@ -10,9 +10,9 @@ use controlroom_drivers::fake::wire::{Command, Input};
 use controlroom_drivers::fake::{AgentOutput, FakeAgent, FakeScript};
 use controlroom_drivers::{Capabilities, Driver, FakeDriver};
 use controlroom_protocol::RpcError;
-use controlroom_protocol::agentd::{ModelDefaults, ModelPolicy};
+use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId, UnixMillis};
-use controlroom_protocol::session::{DriverKind, SandboxLevel};
+use controlroom_protocol::session::DriverKind;
 use controlroom_supervisor::{Exec, SpawnSpec};
 use controlroom_transcript::{Body, ExitInfo, Line, Meta, Record, StopCause};
 use futures::future::BoxFuture;
@@ -56,17 +56,10 @@ impl Agents for FakeAgents {
     fn spawn_spec(&self, launch: &AgentLaunch) -> Result<SpawnSpec, RpcError> {
         let mut argv = vec!["fake-agent".to_owned()];
         argv.extend(launch.args.iter().cloned());
-        let mut labels: std::collections::BTreeMap<String, String> = [
-            ("sandbox".to_owned(), level_name(launch.sandbox_level)),
-            (
-                "models".to_owned(),
-                serde_json::to_string(&launch.models).unwrap(),
-            ),
-            (
-                "model_defaults".to_owned(),
-                serde_json::to_string(&launch.model_defaults).unwrap(),
-            ),
-        ]
+        let mut labels: std::collections::BTreeMap<String, String> = [(
+            "model_defaults".to_owned(),
+            serde_json::to_string(&launch.model_defaults).unwrap(),
+        )]
         .into();
         if let Some(age) = self.max_age_ms {
             labels.insert(crate::MAX_AGE_LABEL.to_owned(), age.to_string());
@@ -83,14 +76,6 @@ impl Agents for FakeAgents {
             plain_log: None,
         })
     }
-}
-
-fn level_name(level: SandboxLevel) -> String {
-    serde_json::to_value(level)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 
 type Held = (String, oneshot::Sender<Result<Seq, HostError>>);
@@ -124,7 +109,6 @@ struct State {
     removed: Vec<SessionId>,
     script: FakeScript,
     clock: Arc<ManualClock>,
-    proxy_log: Option<String>,
 }
 
 /// The in-memory host.
@@ -143,7 +127,6 @@ impl FakeHost {
                 removed: Vec::new(),
                 script,
                 clock,
-                proxy_log: None,
             })),
             changed: Arc::new(watch::channel(0).0),
         }
@@ -284,26 +267,14 @@ impl FakeHost {
             .unwrap_or_default()
     }
 
-    /// The sandbox level of each start of the session's agent, in order.
-    pub(crate) fn launch_levels(&self, id: SessionId) -> Vec<String> {
+    /// The model defaults of each start of the session's agent, in order.
+    pub(crate) fn launch_models(&self, id: SessionId) -> Vec<ModelDefaults> {
         self.transcript(id)
             .into_iter()
             .filter_map(|r| match r.body {
-                Body::Meta(meta) => meta.labels.get("sandbox").cloned(),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The model policy and defaults of each start of the session's agent, in order.
-    pub(crate) fn launch_models(&self, id: SessionId) -> Vec<(ModelPolicy, ModelDefaults)> {
-        self.transcript(id)
-            .into_iter()
-            .filter_map(|r| match r.body {
-                Body::Meta(meta) => Some((
-                    serde_json::from_str(&meta.labels["models"]).unwrap(),
-                    serde_json::from_str(&meta.labels["model_defaults"]).unwrap(),
-                )),
+                Body::Meta(meta) => {
+                    Some(serde_json::from_str(&meta.labels["model_defaults"]).unwrap())
+                }
                 _ => None,
             })
             .collect()
@@ -320,11 +291,6 @@ impl FakeHost {
     /// What later launches run (the model is reachable again, say).
     pub(crate) fn set_script(&self, script: FakeScript) {
         self.lock().script = script;
-    }
-
-    /// The proxy log line `proxy_log` returns.
-    pub(crate) fn set_proxy_log(&self, line: &str) {
-        self.lock().proxy_log = Some(line.to_owned());
     }
 
     /// How many times the session's agent was launched.
@@ -519,11 +485,6 @@ impl Host for FakeHost {
         }
         self.bump();
         Box::pin(async { Ok(()) })
-    }
-
-    fn proxy_log(&self, _session: SessionId) -> BoxFuture<'_, Option<String>> {
-        let line = self.lock().proxy_log.clone();
-        Box::pin(async move { line })
     }
 }
 

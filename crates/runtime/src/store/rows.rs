@@ -1,12 +1,9 @@
-//! Sessions, agent sessions, queue, decisions, raised requests, jobs, job cursors and timeline
-//! items.
+//! Sessions, agent sessions, queue, decisions, raised requests and timeline items.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
 
-use controlroom_protocol::ids::{
-    ItemId, MachineId, ProfileId, RemotePath, Rev, Seq, SessionId, UnixMillis,
-};
+use controlroom_protocol::ids::{ItemId, RemotePath, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::{AgentSession, OpenNotice};
 use controlroom_protocol::timeline::TimelineItem;
 use rusqlite::{OptionalExtension, Row, params};
@@ -15,13 +12,11 @@ use serde::de::DeserializeOwned;
 
 use super::{Store, json};
 use super::{int, int_usize, uint};
-use crate::jobs::JobRecord;
 use crate::model::{AgentSessionRow, Decision, Raised, SessionData};
 
-const SESSION_COLUMNS: &str = "id, driver, name, created_at, closed_at, parent_id,
-    sandbox_level, sandbox, read_seq, last_turn_end_seq, last_outcome, last_error, queue_paused,
-    auto_send, pending_start, history_note, resume_failed, applied_seq, timeline_seq,
-    auto_continue, run_triggers, workspaces, shells, late_calls, outages, profile_id";
+const SESSION_COLUMNS: &str = "id, driver, name, created_at, closed_at, parent_id, read_seq,
+    last_turn_end_seq, last_outcome, last_error, queue_paused, auto_send, pending_start,
+    history_note, resume_failed, applied_seq, timeline_seq, auto_continue, run_triggers";
 
 fn decode<T: DeserializeOwned>(raw: &str) -> rusqlite::Result<T> {
     serde_json::from_str(raw).map_err(|e| {
@@ -35,12 +30,6 @@ fn decode_opt<T: DeserializeOwned>(raw: Option<String>) -> rusqlite::Result<Opti
 
 fn session_id(raw: &str) -> rusqlite::Result<SessionId> {
     SessionId::from_str(raw).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
-    })
-}
-
-fn profile_id(raw: &str) -> rusqlite::Result<ProfileId> {
-    ProfileId::from_str(raw).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
     })
 }
@@ -59,30 +48,19 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<SessionData> {
             .as_deref()
             .map(session_id)
             .transpose()?,
-        sandbox_level: decode_opt(row.get(6)?)?,
-        sandbox: decode(&text(7)?)?,
-        read_seq: Seq(uint(row.get(8)?)),
-        last_turn_end_seq: Seq(uint(row.get(9)?)),
-        last_outcome: decode_opt(row.get(10)?)?,
-        last_error: row.get(11)?,
-        queue_paused: row.get(12)?,
-        auto_send: row.get(13)?,
-        pending_start: decode_opt(row.get(14)?)?,
-        history_note: row.get::<_, Option<String>>(15)?.map(RemotePath::new),
-        resume_failed: row.get(16)?,
-        applied_seq: Seq(uint(row.get(17)?)),
-        timeline_seq: Seq(uint(row.get(18)?)),
-        auto: decode(&text(19)?)?,
-        lines: decode(&text(20)?)?,
-        workspaces: decode(&text(21)?)?,
-        shells: decode(&text(22)?)?,
-        late: decode(&text(23)?)?,
-        outages: decode(&text(24)?)?,
-        profile_id: row
-            .get::<_, Option<String>>(25)?
-            .as_deref()
-            .map(profile_id)
-            .transpose()?,
+        read_seq: Seq(uint(row.get(6)?)),
+        last_turn_end_seq: Seq(uint(row.get(7)?)),
+        last_outcome: decode_opt(row.get(8)?)?,
+        last_error: row.get(9)?,
+        queue_paused: row.get(10)?,
+        auto_send: row.get(11)?,
+        pending_start: decode_opt(row.get(12)?)?,
+        history_note: row.get::<_, Option<String>>(13)?.map(RemotePath::new),
+        resume_failed: row.get(14)?,
+        applied_seq: Seq(uint(row.get(15)?)),
+        timeline_seq: Seq(uint(row.get(16)?)),
+        auto: decode(&text(17)?)?,
+        lines: decode(&text(18)?)?,
         agent_sessions: Vec::new(),
         queue: Vec::new(),
         decisions: BTreeMap::new(),
@@ -90,7 +68,6 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<SessionData> {
         notices: Vec::new(),
         todos: Vec::new(),
         injections: Vec::new(),
-        jobs: BTreeMap::new(),
         heal: Default::default(),
     })
 }
@@ -172,13 +149,6 @@ impl Store {
         data.todos = self.list(&id, "todos", "todo")?;
         crate::auto::todos_changed(&mut data);
         data.injections = self.list(&id, "injections", "injection")?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT job FROM jobs WHERE session_id = ?1")?;
-        for raw in stmt.query_map([&id], |r| r.get::<_, String>(0))? {
-            let job: JobRecord = decode(&raw?)?;
-            data.jobs.insert(job.id, job);
-        }
         data.heal = self.kv_get(&heal_key(&id))?.unwrap_or_default();
         Ok(data)
     }
@@ -199,7 +169,6 @@ impl Store {
             b.notices.clone_from(&after.notices);
             b.todos.clone_from(&after.todos);
             b.injections.clone_from(&after.injections);
-            b.jobs.clone_from(&after.jobs);
             b.heal.clone_from(&after.heal);
             b != *after
         });
@@ -270,15 +239,6 @@ impl Store {
                 params![id, request_id.as_str(), json(raised)],
             )?;
         }
-        for (job_id, job) in &after.jobs {
-            if before.is_some_and(|b| b.jobs.get(job_id) == Some(job)) {
-                continue;
-            }
-            self.conn.execute(
-                "INSERT OR REPLACE INTO jobs (session_id, job_id, job) VALUES (?1, ?2, ?3)",
-                params![id, job_id.to_string(), json(job)],
-            )?;
-        }
         Ok(())
     }
 
@@ -287,7 +247,7 @@ impl Store {
             &format!(
                 "INSERT OR REPLACE INTO sessions ({SESSION_COLUMNS}) VALUES
                  (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)"
+                  ?18, ?19)"
             ),
             params![
                 d.id.to_string(),
@@ -296,8 +256,6 @@ impl Store {
                 d.created_at.0,
                 d.closed_at.map(|t| t.0),
                 d.parent_id.map(|p| p.to_string()),
-                d.sandbox_level.as_ref().map(json),
-                json(&d.sandbox),
                 int(d.read_seq.0),
                 int(d.last_turn_end_seq.0),
                 d.last_outcome.as_ref().map(json),
@@ -311,11 +269,6 @@ impl Store {
                 int(d.timeline_seq.0),
                 json(&d.auto),
                 json(&d.lines),
-                json(&d.workspaces),
-                json(&d.shells),
-                json(&d.late),
-                json(&d.outages),
-                d.profile_id.map(|p| p.to_string()),
             ],
         )?;
         Ok(())
@@ -369,7 +322,6 @@ impl Store {
             "queue",
             "decisions",
             "raised_requests",
-            "jobs",
             "timeline_items",
             "todos",
             "injections",
@@ -383,32 +335,6 @@ impl Store {
                 .execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [&id])?;
         }
         self.kv_delete(&heal_key(&id))
-    }
-
-    // ---------------------------------------------------------------------------------------
-    // Job cursors
-    // ---------------------------------------------------------------------------------------
-
-    /// The last job event revision consumed from `machine`'s log.
-    pub(crate) fn cursor(&self, machine: MachineId) -> rusqlite::Result<Option<Rev>> {
-        let rev: Option<i64> = self
-            .conn
-            .query_row(
-                "SELECT rev FROM host_cursors WHERE machine_id = ?1",
-                [machine.to_string()],
-                |r| r.get(0),
-            )
-            .optional()?;
-        Ok(rev.map(|r| Rev(uint(r))))
-    }
-
-    pub(crate) fn set_cursor(&self, machine: MachineId, rev: Rev) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "INSERT INTO host_cursors (machine_id, rev) VALUES (?1, ?2)
-             ON CONFLICT (machine_id) DO UPDATE SET rev = excluded.rev",
-            params![machine.to_string(), int(rev.0)],
-        )?;
-        Ok(())
     }
 
     // ---------------------------------------------------------------------------------------

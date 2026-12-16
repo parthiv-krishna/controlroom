@@ -193,11 +193,8 @@ impl Core {
     }
 
     /// A cancel was handed over: the run's undecided requests become moot, so a late answer
-    /// learns that instead of being sent. Raised requests are withdrawn (their waiters deny).
+    /// learns that instead of being sent.
     fn cancelled(&mut self, id: SessionId) {
-        if let Err(e) = self.end_pending_raised(id, RequestState::Withdrawn, false) {
-            tracing::warn!("session {id}: withdrawing raised requests: {e}");
-        }
         let Ok(session) = self.session_mut(id) else {
             return;
         };

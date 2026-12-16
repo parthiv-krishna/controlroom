@@ -69,7 +69,6 @@ impl Core {
         let raised = Raised {
             request: request.clone(),
             seq,
-            host: None,
         };
         session
             .data
@@ -93,7 +92,6 @@ impl Core {
             .data
             .raised
             .get(&params.question_id)
-            .filter(|r| r.is_question())
             .ok_or_else(|| not_found(Resource::Request, &params.question_id))?;
         let mut request = raised.request.clone();
         if request.state == RequestState::Pending {

@@ -1,13 +1,11 @@
 //! Agents never need a manual restart (spec §6.6). A running agent keeps what its launch gave
-//! it: its sandbox proxy's TLS CA (which expires), its credential routes and its profile's model
-//! policy. So the runtime replaces it with a fresh one (a resumed relaunch, as `session.restart`
-//! does) whenever it is *stale*:
+//! it, such as its credentials. So the runtime replaces it with a fresh one (a resumed
+//! relaunch, as `session.restart` does) whenever it is *stale*:
 //!
-//! - **too old**: older than its launch's `max_age_ms` label (the proxy CA's lifetime less a
-//!   margin; agents launched without the label get the runtime's default, for older agent
-//!   daemons' launches);
-//! - **credentials changed**: a provider's credentials or routes (Settings › Models) or its
-//!   profile's model policy changed after it started (see `credentials`);
+//! - **too old**: older than its launch's `max_age_ms` label (agents launched without the label
+//!   get the runtime's default, if it has one);
+//! - **credentials changed**: a provider's credentials (Settings › Models) changed after it
+//!   started (see `credentials`);
 //! - **unreachable**: its model requests failed at the connection level (below).
 //!
 //! **Recycling** is silent (a debug log, no timeline item) and happens at a safe point: by the
@@ -25,8 +23,8 @@
 //! At most one automatic restart per session in [`HEAL_INTERVAL_MS`], and only for an agent at
 //! least [`HEAL_MIN_AGE_MS`] old (a quarter of its maximum age, if that is shorter: test agents
 //! live seconds): otherwise (a fresh agent failing the same way) nothing is retried and the
-//! summary carries one problem, `model_unreachable`, with the proxy's last warning, until a run
-//! completes or the user restarts the agent.
+//! summary carries one problem, `model_unreachable`, until a run completes or the user restarts
+//! the agent.
 
 use std::collections::BTreeMap;
 
@@ -38,7 +36,7 @@ use controlroom_protocol::session::{ModelUnreachable, OptionControl, RunOutcome,
 use controlroom_protocol::timeline::{ItemBody, NoticeLevel};
 use serde::{Deserialize, Serialize};
 
-use crate::core::{Core, Task};
+use crate::core::Core;
 use crate::model::{Injection, QueueEntry, tag_key};
 use crate::session::Session;
 
@@ -136,9 +134,9 @@ const PROMPTS_KEPT: usize = 8;
 /// Why an agent must be replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stale {
-    /// Its proxy CA is about to expire.
+    /// It reached its maximum age.
     Age,
-    /// Its credential routes or model policy changed after it started.
+    /// Its credentials changed after it started.
     Credentials,
     /// Its model requests don't get through.
     Unreachable,
@@ -160,17 +158,13 @@ impl Core {
         if max_age.is_some_and(|age| self.clock.now().0 - started_at.0 >= age) {
             return Some(Stale::Age);
         }
-        if self
-            .credentials
-            .changed_after(session.data.profile_id, started_at)
-        {
+        if self.credentials.changed_after(started_at) {
             return Some(Stale::Credentials);
         }
         None
     }
 
-    /// The tick's recycling: an agent about to outlive its proxy CA, or one whose model is
-    /// unreachable, is replaced at idle-stop's safe point. (Changed credentials wait for the
+    /// The tick's recycling: an agent at its maximum age, or one whose model is unreachable, is replaced at idle-stop's safe point. (Changed credentials wait for the
     /// agent's next run: replacing every idle agent at each change would only cost launches.)
     pub(crate) fn recycle_if_due(&mut self, id: SessionId) {
         let Some(why) = self.stale(id).filter(|why| *why != Stale::Credentials) else {
@@ -262,12 +256,7 @@ impl Core {
             .is_some_and(|last| at.0 - last.0 < HEAL_INTERVAL_MS);
         let meta = process.meta_seq;
         if !old_enough || recent || !session.resumable() || session.data.closed() {
-            session.data.heal.problem = Some(ModelUnreachable {
-                error,
-                proxy_log: None,
-                at,
-            });
-            self.task(Task::ProxyLog(id, None));
+            session.data.heal.problem = Some(ModelUnreachable { error, at });
             return false;
         }
         tracing::info!("session {id}: the model was unreachable; restarting the agent");
@@ -291,35 +280,10 @@ impl Core {
             None => {}
         }
         let item = ItemId::new(format!("heal-{}", at.0));
-        let detail = detail(&error, resent, None);
-        if let Err(e) = self.put_item_at(id, item.clone(), notice(detail), seq, at) {
+        if let Err(e) = self.put_item_at(id, item, notice(detail(&error, resent)), seq, at) {
             tracing::warn!("session {id}: the restart notice: {e}");
         }
-        self.task(Task::ProxyLog(id, Some((item, error, resent))));
         true
-    }
-
-    /// The proxy's last warning, read after a connection failure: it goes into the open
-    /// problem and the restart notice's detail.
-    pub(crate) fn proxy_log_read(
-        &mut self,
-        id: SessionId,
-        notice_item: Option<(ItemId, String, bool)>,
-        line: Option<String>,
-    ) -> Result<(), controlroom_protocol::RpcError> {
-        let Some(line) = line else {
-            return Ok(());
-        };
-        if !self.sessions.contains_key(&id) {
-            return Ok(());
-        }
-        if let Some(problem) = &mut self.session_mut(id)?.data.heal.problem {
-            problem.proxy_log = Some(line.clone());
-        }
-        if let Some((item, error, resent)) = notice_item {
-            self.put_item(id, item, notice(detail(&error, resent, Some(&line))))?;
-        }
-        Ok(())
     }
 
     /// `session.restart`: the user takes over, so the problem ends.
@@ -407,14 +371,10 @@ fn notice(detail: String) -> ItemBody {
     }
 }
 
-fn detail(error: &str, resent: bool, proxy_log: Option<&str>) -> String {
+fn detail(error: &str, resent: bool) -> String {
     let mut detail = format!("The run failed after the agent's own retries: {error}");
     if resent {
         detail.push_str("\nIts prompt is sent again to the restarted agent.");
-    }
-    if let Some(line) = proxy_log {
-        detail.push_str("\nSandbox proxy: ");
-        detail.push_str(line);
     }
     detail
 }

@@ -1,18 +1,14 @@
 //! The `agent.sqlite` schema. Edited in place until the first release, like the controller's
 //! client store: bump [`VERSION`] on every change. An existing database with another version
 //! is refused (delete the agent daemon's state to start over); there are no upgrades.
-//!
-//! Version 2 (profiles: `sessions.profile_id` and `profile_policies`) replaced version 1, the
-//! first one, which had a migration list.
 
 use rusqlite::Connection;
 
 /// The schema version, kept in `PRAGMA user_version`.
-pub(crate) const VERSION: u32 = 2;
+pub(crate) const VERSION: u32 = 1;
 
-/// Sessions with their workspaces and shells, queue, op dedup, decisions, raised requests,
-/// todos, injections, jobs, the materialized timeline, the rev log, the hosts' job cursors and
-/// the profiles' policies (as the controller last reported them).
+/// Sessions with their queue, op dedup, decisions, raised requests, todos, injections, the
+/// materialized timeline and the rev log.
 const SCHEMA: &str = r#"
 CREATE TABLE kv (
     key TEXT PRIMARY KEY,
@@ -25,10 +21,6 @@ CREATE TABLE sessions (
     created_at INTEGER NOT NULL,
     closed_at INTEGER,
     parent_id TEXT,
-    -- NULL only for a session created while no profile was reported (a debug client's).
-    profile_id TEXT,
-    sandbox_level TEXT,
-    sandbox TEXT NOT NULL,
     read_seq INTEGER NOT NULL,
     last_turn_end_seq INTEGER NOT NULL,
     last_outcome TEXT,
@@ -41,11 +33,7 @@ CREATE TABLE sessions (
     applied_seq INTEGER NOT NULL,
     timeline_seq INTEGER NOT NULL,
     auto_continue TEXT NOT NULL,
-    run_triggers TEXT NOT NULL,
-    workspaces TEXT NOT NULL,
-    shells TEXT NOT NULL,
-    late_calls TEXT NOT NULL,
-    outages TEXT NOT NULL
+    run_triggers TEXT NOT NULL
 );
 CREATE TABLE agent_sessions (
     session_id TEXT NOT NULL,
@@ -97,12 +85,6 @@ CREATE TABLE injections (
     injection TEXT NOT NULL,
     PRIMARY KEY (session_id, position)
 );
-CREATE TABLE jobs (
-    session_id TEXT NOT NULL,
-    job_id TEXT NOT NULL,
-    job TEXT NOT NULL,
-    PRIMARY KEY (session_id, job_id)
-);
 CREATE TABLE timeline_items (
     session_id TEXT NOT NULL,
     item_id TEXT NOT NULL,
@@ -119,18 +101,6 @@ CREATE TABLE revlog (
 CREATE TABLE tombstones (
     session_id TEXT PRIMARY KEY,
     purged_at INTEGER NOT NULL
-);
-CREATE TABLE host_cursors (
-    machine_id TEXT PRIMARY KEY,
-    rev INTEGER NOT NULL
-);
--- The last `profiles.report`: what each profile's sessions may use (JSON columns).
-CREATE TABLE profile_policies (
-    profile_id TEXT PRIMARY KEY,
-    models TEXT NOT NULL,
-    model_defaults TEXT NOT NULL,
-    private INTEGER NOT NULL,
-    reported_at INTEGER NOT NULL
 );
 "#;
 
@@ -185,11 +155,10 @@ mod tests {
         assert_eq!(version(&conn), VERSION);
     }
 
-    /// Older (and newer) databases are refused, never upgraded: the profiles release starts
-    /// fresh.
+    /// Other versions are refused, never upgraded.
     #[test]
     fn another_version_is_refused_with_how_to_start_over() {
-        for other in [1, VERSION + 1] {
+        for other in [VERSION + 1, VERSION + 2] {
             let conn = Connection::open_in_memory().unwrap();
             conn.execute_batch("CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
                 .unwrap();

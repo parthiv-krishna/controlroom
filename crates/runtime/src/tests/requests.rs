@@ -11,7 +11,7 @@ use controlroom_protocol::session::{
 };
 use controlroom_transcript::Body;
 
-use super::{Harness, caps, text};
+use super::{Harness, caps, create_params, text};
 
 fn permission_script() -> FakeScript {
     FakeScript::default().default_turn([
@@ -249,7 +249,7 @@ async fn child_attention_rolls_up_to_the_parent() {
         h.rt.create(SessionCreateParams {
             name: Some("child".into()),
             parent_id: Some(parent),
-            ..h.create_params(&[(h.devbox, "~/src/app/sub")])
+            ..create_params()
         })
         .await
         .unwrap()
