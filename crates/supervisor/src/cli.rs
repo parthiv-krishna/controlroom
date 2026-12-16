@@ -1,7 +1,7 @@
-//! `controlroomd supervise`: the command-line entry point.
+//! `controlroom-agentd supervise`: the command-line entry point.
 //!
 //! ```text
-//! controlroomd supervise <ID> --dir <DIR> --socket <PATH> --spec <JSON> [--foreground]
+//! controlroom-agentd supervise <ID> --dir <DIR> --socket <PATH> --spec <JSON> [--foreground]
 //! ```
 //!
 //! Without `--foreground` the command is a launcher: it re-executes the same binary
@@ -30,7 +30,7 @@ use crate::proto::ReadyLine;
 use crate::server;
 use crate::spec::SpawnSpec;
 
-/// Arguments of `controlroomd supervise`.
+/// Arguments of `controlroom-agentd supervise`.
 #[derive(Debug, clap::Args)]
 pub struct Args {
     /// Supervised process id ([A-Za-z0-9_-], at most 64 characters).
@@ -116,7 +116,7 @@ fn detach(request: &LaunchRequest) -> anyhow::Result<()> {
         .mode(0o600)
         .open(&log_path)
         .with_context(|| format!("opening {}", log_path.display()))?;
-    let exe = std::env::current_exe().context("resolving the controlroomd path")?;
+    let exe = std::env::current_exe().context("resolving the agent daemon path")?;
     let mut child = Command::new(exe)
         .args(request.args())
         .arg("--detached-child")

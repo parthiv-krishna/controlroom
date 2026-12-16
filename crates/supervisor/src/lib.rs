@@ -1,5 +1,5 @@
-//! The supervisor: one detached process per agent or job, a deliberately dumb pipe
-//! with a durable log.
+//! The supervisor: one detached process per agent, a deliberately dumb pipe with a durable
+//! log.
 //!
 //! A supervisor spawns its child in a new process group with piped stdio, logs every
 //! line in both directions to the child's transcript (`controlroom-transcript`), and
@@ -15,21 +15,16 @@
 //!
 //! # API (for the daemon)
 //!
-//! - [`SpawnSpec`]: `{kind: agent|job|pty, exec: {argv}|{shell}, cwd,
-//!   env_file?, stdin: pipe|null, timeout_ms?, max_line_bytes?, labels, plain_log?}`.
-//!   The supervisor is sandbox-agnostic: a sandboxed launch is a plain argv such as
-//!   `nono run ... -- $SHELL -lc '<cmd>'`. `plain_log` (jobs) also appends every output
-//!   line as [`plain::plain_line`] text to a file, under the transcript's lock, so line
-//!   `n` of that file is the `n`th output record.
-//! - [`plain`]: ANSI stripping and carriage-return collapsing, shared with the daemon
-//!   (follow patterns match the same text the agent reads).
+//! - [`SpawnSpec`]: `{kind: agent, exec: {argv}|{shell}, cwd, env_file?, stdin: pipe|null,
+//!   timeout_ms?, max_line_bytes?, labels}`. A wrapped launch is a plain argv such as
+//!   `$SHELL -lc 'exec <cmd>'`.
 //! - [`Paths`]: the process directory and the socket path (mind [`SUN_PATH_MAX`]).
 //! - [`launch`] starts a detached supervisor and returns its [`SupervisorInfo`];
 //!   [`read_info`] finds the one a running supervisor left in its directory.
 //! - [`Client`] talks to a supervisor: [`read`](Client::read),
 //!   [`write`](Client::write), [`barrier`](Client::barrier), [`sync`](Client::sync),
 //!   [`status`](Client::status), [`terminate`](Client::terminate).
-//! - [`cli`] is the `controlroomd supervise` subcommand.
+//! - [`cli`] is the `controlroom-agentd supervise` subcommand.
 //!
 //! # On-disk layout
 //!
@@ -101,27 +96,12 @@
 //!
 //! A login shell may print non-protocol bytes to stdout before the agent starts;
 //! they are logged like any other line and drivers must tolerate them.
-//!
-//! # Terminals (`kind: pty`, protocol 2)
-//!
-//! The child runs on a fresh PTY (120x40 until resized) as a session leader with the
-//! terminal as its controlling terminal, so an interactive shell has job control and
-//! ETX reaches the foreground group as SIGINT. What it prints is logged as raw byte
-//! chunks (`pty` records, [`controlroom_transcript::PtyChunk`]). Input is not logged
-//! (a password typed at a prompt must not reach the disk):
-//!
-//! - `write_bytes {data}` (any connection; `data` is base64): writes the bytes to the
-//!   terminal, in arrival order, and answers once they are written;
-//! - `resize {cols, rows}` (any connection);
-//! - `write` is refused (`no_stdin`), and `terminate` sends SIGHUP instead of SIGTERM
-//!   (what an interactive shell honors), then SIGKILL after the grace.
 
 pub mod cli;
 mod client;
 mod diag;
 mod launch;
 mod paths;
-pub mod plain;
 mod proto;
 mod server;
 mod spec;

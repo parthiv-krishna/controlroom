@@ -1,4 +1,4 @@
-//! Starting a detached supervisor from the daemon.
+//! Starting a detached supervisor from the agent daemon.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -9,7 +9,7 @@ use crate::paths::Paths;
 use crate::proto::SupervisorInfo;
 use crate::spec::SpawnSpec;
 
-/// The `controlroomd` subcommand that runs a supervisor.
+/// The `controlroom-agentd` subcommand that runs a supervisor.
 pub const SUBCOMMAND: &str = "supervise";
 
 /// How long [`launch`] waits for the supervisor to become ready.

@@ -94,10 +94,6 @@ pub enum StopCause {
 pub enum ProcessKind {
     /// A coding agent speaking a line protocol on stdio.
     Agent,
-    /// A background job (a command with line output).
-    Job,
-    /// A terminal: a program on a PTY, its output logged as [`crate::PtyChunk`] records.
-    Pty,
     /// A kind this version doesn't know.
     #[default]
     #[serde(other)]
@@ -348,7 +344,7 @@ mod tests {
             body: Body::Meta(Box::new(Meta {
                 format: FORMAT_VERSION,
                 id: "s1".into(),
-                kind: ProcessKind::Job,
+                kind: ProcessKind::Agent,
                 argv: vec!["sh".into(), "-c".into(), "true".into()],
                 cwd: "/home/alice".into(),
                 stdin: StdinMode::Null,

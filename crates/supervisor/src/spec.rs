@@ -16,7 +16,7 @@ pub const MAX_LINE_BYTES: u64 = 16 << 20;
 /// What a supervisor runs and how. Serialized as JSON on the `supervise` command line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpawnSpec {
-    /// What kind of process this is. A `pty` child runs on a terminal (see the crate docs).
+    /// What kind of process this is.
     pub kind: ProcessKind,
     /// The program to execute.
     pub exec: Exec,
@@ -39,12 +39,6 @@ pub struct SpawnSpec {
     /// Opaque labels recorded in the `meta` record (for example `driver=pi`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub labels: BTreeMap<String, String>,
-    /// Also append every stdout/stderr line, as [`plain_line`](crate::plain::plain_line)
-    /// text, to this file (created if missing, never truncated): line `n` of the file is the
-    /// `n`th output record. Absolute; its directory must exist. Jobs use it for the log the
-    /// agent reads.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plain_log: Option<PathBuf>,
 }
 
 /// The program a supervisor executes.
@@ -52,7 +46,7 @@ pub struct SpawnSpec {
 #[serde(rename_all = "snake_case")]
 pub enum Exec {
     /// A plain argv, executed directly (`argv[0]` is looked up in `PATH`). Wrappers
-    /// such as `nono run ... -- $SHELL -lc '<cmd>'` are passed this way.
+    /// such as `$SHELL -lc 'exec <cmd>'` are passed this way.
     Argv(Vec<String>),
     /// A command line run as `$SHELL -lc '<command>'` (`/bin/sh` if `SHELL` is unset),
     /// so the login environment sets up `PATH`.
@@ -74,12 +68,6 @@ pub enum SpecError {
     /// `env_file` is not absolute.
     #[error("env file {0:?} is not absolute")]
     RelativeEnvFile(PathBuf),
-    /// `plain_log` was given for a `pty` (terminal output is not line-based).
-    #[error("a pty has no plain log")]
-    PtyPlainLog,
-    /// `plain_log` is not absolute.
-    #[error("plain log {0:?} is not absolute")]
-    RelativePlainLog(PathBuf),
     /// The stdin mode is unknown.
     #[error("unsupported stdin mode")]
     UnsupportedStdin,
@@ -95,9 +83,7 @@ impl SpawnSpec {
     /// Checks the spec without touching the file system.
     pub fn validate(&self) -> Result<(), SpecError> {
         match self.kind {
-            ProcessKind::Agent | ProcessKind::Job => {}
-            ProcessKind::Pty if self.plain_log.is_some() => return Err(SpecError::PtyPlainLog),
-            ProcessKind::Pty => {}
+            ProcessKind::Agent => {}
             kind @ ProcessKind::Unknown => {
                 return Err(SpecError::UnsupportedKind(kind));
             }
@@ -124,11 +110,6 @@ impl SpawnSpec {
             && !env_file.is_absolute()
         {
             return Err(SpecError::RelativeEnvFile(env_file.clone()));
-        }
-        if let Some(plain_log) = &self.plain_log
-            && !plain_log.is_absolute()
-        {
-            return Err(SpecError::RelativePlainLog(plain_log.clone()));
         }
         if self.stdin == StdinMode::Unknown {
             return Err(SpecError::UnsupportedStdin);
@@ -205,15 +186,14 @@ mod tests {
             timeout_ms: None,
             max_line_bytes: None,
             labels: BTreeMap::new(),
-            plain_log: None,
         }
     }
 
     #[test]
     fn json_shape() {
-        let json = r#"{"kind":"job","exec":{"argv":["make","test"]},"cwd":"/src","stdin":"null","timeout_ms":5000}"#;
+        let json = r#"{"kind":"agent","exec":{"argv":["make","test"]},"cwd":"/src","stdin":"null","timeout_ms":5000}"#;
         let parsed: SpawnSpec = serde_json::from_str(json).unwrap();
-        assert_eq!(parsed.kind, ProcessKind::Job);
+        assert_eq!(parsed.kind, ProcessKind::Agent);
         assert_eq!(parsed.exec, Exec::Argv(vec!["make".into(), "test".into()]));
         assert_eq!(parsed.stdin, StdinMode::Null);
         assert_eq!(parsed.line_cap(), DEFAULT_MAX_LINE_BYTES);
@@ -233,13 +213,7 @@ mod tests {
     #[test]
     fn validation() {
         spec(Exec::Shell("cat".into())).validate().unwrap();
-        SpawnSpec {
-            kind: ProcessKind::Pty,
-            ..spec(Exec::Shell("bash".into()))
-        }
-        .validate()
-        .unwrap();
-        let wrapper = Exec::Argv(vec!["nono".into(), "run".into(), "--".into(), "sh".into()]);
+        let wrapper = Exec::Argv(vec!["sh".into(), "-lc".into(), "exec cat".into()]);
         spec(wrapper).validate().unwrap();
 
         let bad = [
@@ -252,14 +226,6 @@ mod tests {
                     ..spec(Exec::Shell("x".into()))
                 },
                 "unknown kind",
-            ),
-            (
-                SpawnSpec {
-                    kind: ProcessKind::Pty,
-                    plain_log: Some("/log.txt".into()),
-                    ..spec(Exec::Shell("x".into()))
-                },
-                "pty plain log",
             ),
             (
                 SpawnSpec {
@@ -281,13 +247,6 @@ mod tests {
                     ..spec(Exec::Shell("x".into()))
                 },
                 "cap",
-            ),
-            (
-                SpawnSpec {
-                    plain_log: Some("log.txt".into()),
-                    ..spec(Exec::Shell("x".into()))
-                },
-                "plain log",
             ),
             (
                 SpawnSpec {

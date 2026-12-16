@@ -68,7 +68,6 @@ impl Agents for FakeAgents {
             timeout_ms: None,
             max_line_bytes: None,
             labels,
-            plain_log: None,
         })
     }
 }
