@@ -211,6 +211,7 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
         push,
         agents_manifest: Some(settings.agents_manifest.clone()),
         accounts_socket: Some(settings.accounts_socket.clone()),
+        systemctl: Some(settings.systemctl.clone()),
         tuning: Tuning {
             auth_session_ttl: settings.session_ttl,
             ..Tuning::default()

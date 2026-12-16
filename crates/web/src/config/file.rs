@@ -22,6 +22,9 @@ pub struct Config {
     /// The accounts service's models API socket (default
     /// `/run/controlroom-accounts/models.sock`).
     pub accounts_socket: Option<PathBuf>,
+    /// `systemctl`, which starts, stops and restarts the agents' VMs and reports their state
+    /// (default `systemctl`, looked up on `PATH`).
+    pub systemctl: Option<PathBuf>,
     /// How long a login lasts without use, in days (default 30, sliding).
     pub session_ttl_days: Option<u32>,
     /// Authentication.
@@ -118,6 +121,9 @@ pub struct Cli {
     /// The accounts service's models API socket.
     #[arg(long, env = "CONTROLROOM_WEB_ACCOUNTS_SOCKET")]
     pub accounts_socket: Option<PathBuf>,
+    /// `systemctl`.
+    #[arg(long, env = "CONTROLROOM_WEB_SYSTEMCTL")]
+    pub systemctl: Option<PathBuf>,
 }
 
 impl Config {
@@ -138,6 +144,7 @@ impl Config {
         set(&mut self.state_dir, &cli.state_dir);
         set(&mut self.agents_manifest, &cli.agents_manifest);
         set(&mut self.accounts_socket, &cli.accounts_socket);
+        set(&mut self.systemctl, &cli.systemctl);
         if cli.auth_mode.is_some() {
             self.auth.mode = cli.auth_mode;
         }

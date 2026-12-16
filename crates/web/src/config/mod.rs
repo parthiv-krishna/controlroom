@@ -52,6 +52,9 @@ pub const DEFAULT_AGENTS_MANIFEST: &str = "/etc/controlroom/agents.json";
 /// Where the accounts service's models API socket is unless configured.
 pub const DEFAULT_ACCOUNTS_SOCKET: &str = "/run/controlroom-accounts/models.sock";
 
+/// The `systemctl` the agents' lifecycle runs unless configured (on `PATH`).
+pub const DEFAULT_SYSTEMCTL: &str = "systemctl";
+
 /// The process environment that configuration depends on (systemd conventions).
 #[derive(Debug, Clone, Default)]
 pub struct Env {
@@ -107,6 +110,8 @@ pub struct Settings {
     pub agents_manifest: PathBuf,
     /// The accounts service's models API socket.
     pub accounts_socket: PathBuf,
+    /// `systemctl`, for the agents' lifecycle.
+    pub systemctl: PathBuf,
     /// How long a login lasts without use.
     pub session_ttl: Duration,
     /// Authentication.
@@ -280,6 +285,9 @@ impl Config {
             accounts_socket: self
                 .accounts_socket
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_ACCOUNTS_SOCKET)),
+            systemctl: self
+                .systemctl
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_SYSTEMCTL)),
             session_ttl: Duration::from_secs(u64::from(ttl_days) * 24 * 60 * 60),
             auth,
             push,
@@ -483,10 +491,11 @@ mod tests {
     }
 
     #[test]
-    fn the_agents_manifest_and_accounts_socket_default_and_can_be_set() {
+    fn the_agents_manifest_accounts_socket_and_systemctl_default_and_can_be_set() {
         let s = resolve(OIDC).unwrap();
         assert_eq!(s.agents_manifest, PathBuf::from(DEFAULT_AGENTS_MANIFEST));
         assert_eq!(s.accounts_socket, PathBuf::from(DEFAULT_ACCOUNTS_SOCKET));
+        assert_eq!(s.systemctl, PathBuf::from(DEFAULT_SYSTEMCTL));
         let file = format!("agents_manifest = \"/srv/agents.json\"\n{OIDC}");
         assert_eq!(
             resolve(&file).unwrap().agents_manifest,
@@ -495,6 +504,7 @@ mod tests {
         let cli = Cli {
             agents_manifest: Some("/tmp/agents.json".into()),
             accounts_socket: Some("/tmp/models.sock".into()),
+            systemctl: Some("/run/current-system/sw/bin/systemctl".into()),
             ..Cli::default()
         };
         let s = Config::from_toml(&file)
@@ -504,6 +514,10 @@ mod tests {
             .unwrap();
         assert_eq!(s.agents_manifest, PathBuf::from("/tmp/agents.json"));
         assert_eq!(s.accounts_socket, PathBuf::from("/tmp/models.sock"));
+        assert_eq!(
+            s.systemctl,
+            PathBuf::from("/run/current-system/sw/bin/systemctl")
+        );
     }
 
     #[test]
