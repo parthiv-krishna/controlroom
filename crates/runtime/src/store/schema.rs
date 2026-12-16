@@ -1,6 +1,7 @@
-//! The `agent.sqlite` schema. Edited in place until the first release, like the controller's
-//! client store: bump [`VERSION`] on every change. An existing database with another version
-//! is refused (delete the agent daemon's state to start over); there are no upgrades.
+//! The `agent.sqlite` schema. Edited in place until the first release: [`VERSION`] stays 1
+//! until then, and versions start counting at the first release, after which every change
+//! bumps it. An existing database with another version is refused (delete the agent daemon's
+//! state to start over); there are no upgrades.
 
 use rusqlite::Connection;
 

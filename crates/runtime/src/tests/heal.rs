@@ -23,6 +23,7 @@ use controlroom_protocol::timeline::{ItemBody, RunTrigger};
 
 use super::agent::{answer, ask};
 use super::{Harness, text};
+use crate::heal::HEAL_MIN_AGE_MS;
 
 const MINUTE: i64 = 60 * 1000;
 const UNREACHABLE: &str = "Connection error.";
@@ -368,8 +369,10 @@ async fn reply(h: &mut Harness, id: SessionId) {
 }
 
 /// The egress answered a model request with its credential problem (an expired sign-in that
-/// can't be refreshed): pi's error names it. Its text even says "fetch failed", but nothing is
-/// restarted: the session shows the problem until a run completes.
+/// can't be refreshed): pi's error names it. Its text even says "fetch failed", and the agent is
+/// old enough for a heal restart ([`HEAL_MIN_AGE_MS`]), but nothing is restarted: the session
+/// shows the problem until a run completes. (The VM end-to-end test's session is too young for
+/// a restart, so this is the check that a credential problem never causes one.)
 #[tokio::test]
 async fn a_credential_problem_shows_without_a_restart_until_a_run_completes() {
     let error = "503 {\"error\":{\"type\":\"credential_problem\",\"message\":\"controlroom egress: \
@@ -382,7 +385,7 @@ async fn a_credential_problem_shows_without_a_restart_until_a_run_completes() {
     )
     .await;
     let id = h.create().await;
-    h.clock.advance(6 * MINUTE);
+    h.clock.advance(HEAL_MIN_AGE_MS + MINUTE);
     let ends = h.summary(id).last_turn_end_seq;
     h.prompt(id, "go").await;
     settled(&mut h, id, ends).await;
@@ -391,6 +394,9 @@ async fn a_credential_problem_shows_without_a_restart_until_a_run_completes() {
             s.credential_problem.is_some()
         })
         .await;
+    for _ in 0..3 {
+        h.rt.tick();
+    }
     let problem = s.credential_problem.unwrap();
     assert_eq!(
         (
