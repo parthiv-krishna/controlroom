@@ -1,12 +1,14 @@
 # AGENTS.md
 
-controlroom is a self-hosted web app for supervising pi coding-agent sessions on many Linux machines over SSH.
+controlroom is a self-hosted web app for supervising pi coding-agent sessions, run on one server.
 **The build spec is `docs/architecture.html`.** Read the sections relevant to your workstream before writing code.
 
 ## Scope decisions
 
-- **pi only.** ACP is out of the design: no AcpDriver, no `controlroomd mcp`, no pi-acp, no ACP fixtures or fake-agent ACP mode.
+- **pi only.** ACP is out of the design: no AcpDriver, no pi-acp, no ACP fixtures or fake-agent ACP mode.
   The `Driver` trait stays (PiDriver plus FakeDriver for tests).
+- **pi runs with its builtin tools in the agent daemon.** **Temporary:** unconfined, in the session's own directory,
+  until each agent runs in a microVM of its own (the next lanes: VM runtime, credential proxy, agents).
 - **The UI reimplements the functionality of the design mockup** (`controlroom-artifacts/design/mockup-src`), not its code.
   The mockup and its fake backend contain shortcuts; write clean, idiomatic code.
 - **No use-case terminology.** How someone deploys controlroom is a usage detail, not a design input. Code, tests,
@@ -23,16 +25,14 @@ crates/protocol      wire types, tolerant decoding, TS export (owns web/src/lib/
 crates/transcript    record format, writer, reader/tail, seq index
 crates/supervisor    detached per-process pipe and its socket protocol
 crates/drivers       Driver trait, PiDriver, FakeDriver
-crates/runtime       session runtime library (no sockets; IO via traits, hosts via the hostops bridge)
-crates/sandbox       nono profiles, per-session agent dir, credential helpers, webhook types
-crates/daemon        bin controlroomd (execution hosts)
+crates/runtime       session runtime library (no sockets; IO via traits)
+crates/credentials   per-session agent dir, credential manifest and helpers, credential routes
 crates/agentd        bin controlroom-agentd (pi sessions on the server)
-crates/client-core   russh, keys, bootstrap, daemon client
-crates/controller    client store, machine manager, hub, UI API, attention, broker
+crates/controller    client store, hub, UI API, attention, broker, agent daemon client
 crates/web           bin controlroom-web (axum shell)
 crates/fake-agent    scriptable fake pi-RPC agent
 crates/fixture-tool  records and sanitizes pi-RPC transcripts
-crates/e2e           end-to-end tests: controller, agentd and two host daemons (test-only)
+crates/e2e           end-to-end tests: the controller with the real agent daemon (test-only)
 web/                 Svelte 5 SPA
 fixtures/            sanitized recordings (committed)
 nix/                 rust.nix, web.nix (more later)
@@ -52,7 +52,7 @@ nix/                 rust.nix, web.nix (more later)
 - Full aria-labels, even where the visible label is short or an icon.
 - Never chain facts with " · ". Drop what isn't needed; show the rest as separate elements, a real phrase, or a tooltip.
 - Show each state once, in the place it is acted on.
-- Text the system writes for the agent (schedule prompts, job wakes, notices) is not text for the user:
+- Text the system writes for the agent (schedule prompts, answers, notices) is not text for the user:
   render it as a one-line event naming its source, with the full text on expand.
 
 ## UI layout
@@ -61,10 +61,9 @@ nix/                 rust.nix, web.nix (more later)
   viewport (the space-budget smoke tests in `web/e2e/space.spec.ts` enforce it on desktop and on a 390×844 phone).
   Above the transcript there is at most the session head (title, one chip row) and **one attention line**.
 - **Each fact appears once, in one place.** An agent notice lives in the transcript (one line, "more", Dismiss); the
-  notifications panel links to it. Machine reachability shows in the rail's machine status and on the workspace
-  (its dot, and Retry in its popover); a session names a machine only while it is blocked on it (a tool call waits there).
+  notifications panel links to it.
 - **One attention line per session** aggregates what needs the user (open requests, notices, the session problem,
-  a machine it is blocked on, a state that needs a hand): the most urgent item, its first
+  a state that needs a hand): the most urgent item, its first
   action and "+N"; a click lists every item with its actions. Requests act in the timeline where they occur; the line
   points to them. Nothing is pinned above the transcript.
 - **Panels default to folded and stay out of prime space:** todo and schedules are one-line summaries below the
@@ -79,13 +78,13 @@ nix/                 rust.nix, web.nix (more later)
 - Work only in your assigned worktree and branch. Commit to your own branch; the supervisor rebases and merges.
 - **Never `git commit -a`** and never `git add -A`/`git add .`. Stage files by name.
 - **`README.md` is human-only:** never edit or commit it. Planning files stay uncommitted.
-- The root `Cargo.toml` is integrator-owned. Put dependencies in your crate's `Cargo.toml`; you may add a
-  `[workspace.dependencies]` entry only when several crates share it, and say so in your report.
-- Don't bump the workspace version; the supervisor does it at merge (every daemon change bumps it).
+- The root `Cargo.toml` is integrator-owned. Put dependencies in your crate's `Cargo.toml`; you may add a shared
+  dependency to the root manifest only when several crates use it, and say so in your report.
+- Don't bump the version; the supervisor does it at merge (every daemon change bumps it).
 - Contract changes go through `crates/protocol`. Generated TypeScript in `web/src/lib/protocol` is read-only for the UI.
 - Tests are offline and deterministic: gate steps, not sleeps. Integration tests kill every process they spawn, even on failure.
-- Never use `nix profile add/install`. Never modify `~/.pi/agent`, home-manager-managed files or `~/.ssh`.
-  Run pi and nono experiments with isolated `HOME`/XDG dirs. **Never use nono registry packs** (`nono pull`, `ns/name` profiles).
+- Never install packages into your user environment with Nix. Never modify `~/.pi/agent`, home-manager-managed files
+  or your keys. Run pi experiments with isolated `HOME`/XDG dirs.
 - Keep a GC root (`nix build -o <path>`) for any binary you run as a server, and start servers only after their build finishes.
 - **Privacy:** no real hostnames, usernames, domains, provider URLs, model ids or secrets in code, docs, fixtures or commit messages.
   Use `example.com`, `alice`, `devbox`. Sanitize recordings.
