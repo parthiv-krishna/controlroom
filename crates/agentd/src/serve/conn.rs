@@ -22,9 +22,7 @@ use controlroom_protocol::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
-use tokio::net::unix::OwnedWriteHalf;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::task::AbortHandle;
 
@@ -98,9 +96,13 @@ impl Conn {
     }
 }
 
-/// Serves `stream` until the client goes away or the connection is closed.
-pub async fn serve(shared: Arc<Shared>, id: u64, stream: UnixStream) {
-    let (read, write) = stream.into_split();
+/// Serves `stream` (the controller's vsock connection, or a local client's unix socket) until
+/// the client goes away or the connection is closed.
+pub async fn serve<S>(shared: Arc<Shared>, id: u64, stream: S)
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    let (read, write) = tokio::io::split(stream);
     let (out, out_rx) = mpsc::channel(OUT_QUEUE);
     let writer = tokio::spawn(write_lines(write, out_rx));
     let (close, mut closed) = watch::channel(false);
@@ -221,7 +223,7 @@ fn hello(conn: &Conn, request: RpcRequest<Value>) -> Result<Value, RpcError> {
 }
 
 /// Writes queued lines until the queue closes or the client goes away.
-async fn write_lines(mut write: OwnedWriteHalf, mut lines: mpsc::Receiver<String>) {
+async fn write_lines(mut write: impl AsyncWrite + Unpin, mut lines: mpsc::Receiver<String>) {
     while let Some(line) = lines.recv().await {
         if write.write_all(line.as_bytes()).await.is_err() {
             return;

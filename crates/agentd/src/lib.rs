@@ -1,28 +1,26 @@
-//! controlroom-agentd: the agent daemon on the server (spec §3), as a library behind the
-//! `controlroom-agentd` binary's subcommands. It runs the session runtime behind a local unix
-//! socket (the agent daemon API, served to the controller), launches pi locally through
-//! detached supervisors, and serves each session's agent socket (@controlroom/pi).
+//! controlroom-agentd: the agent daemon in an agent's VM (spec §3, §6, §11.1), as a library
+//! behind the `controlroom-agentd` binary's subcommands. It runs the session runtime behind the
+//! agent daemon API (vsock port 1024 for the controller, a local unix socket for debugging),
+//! launches pi as the agent's user through detached supervisors, serves each session's agent
+//! socket (@controlroom/pi), and writes pi's agent dir from the controller's `models.configure`.
 //!
 //! - [`dirs`], [`config`], [`version`], [`shell`], [`token`]: paths, configuration and helpers;
-//! - [`environment`]: the inherited provider keys removed at startup;
+//! - [`agent_user`]: the user pi runs as;
 //! - [`instance`], [`serve`]: the single instance and the APIs it serves;
-//! - [`launch`]: pi launch glue (session dirs, supervisor spawn spec);
-//! - [`login`], [`credential`], [`broker`]: model credentials (OAuth sign-in, the credential
-//!   command, the token broker that keeps sign-ins fresh and serves them);
+//! - [`launch`]: pi launch glue (the supervisor's spawn spec);
+//! - [`models`], [`pi_dir`]: pi's agent dir and the models it offers;
 //! - [`doctor`], [`ctl`]: environment checks and the debug client;
 //! - [`supervise`]: the supervisor entry point.
 
-pub mod broker;
+pub mod agent_user;
 pub mod config;
-pub mod credential;
 pub mod ctl;
 pub mod dirs;
 pub mod doctor;
-pub mod environment;
 pub mod instance;
 pub mod launch;
-pub mod login;
 pub mod models;
+pub mod pi_dir;
 pub mod serve;
 pub mod shell;
 pub mod supervise;

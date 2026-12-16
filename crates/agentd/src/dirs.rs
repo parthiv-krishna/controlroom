@@ -1,26 +1,26 @@
-//! Where `controlroom-agentd` keeps its files (spec §14).
+//! Where `controlroom-agentd` keeps its files (spec §6, §11.1). In an agent's VM the state dir
+//! is `/var/lib/controlroom` (its own volume, 0700, the daemon's user `controlroom`) and the
+//! runtime dir `/run/controlroom`.
 //!
 //! ```text
 //! <state>/                                   the state dir ($STATE_DIRECTORY under systemd)
 //!     agent.sqlite                           sessions, queue, timeline, ...
-//!     agent/                                 pi's agent dir: auth.json (sign-ins),
-//!                                            models.json, settings.json, npm/
-//!     models/                                Settings › Models: providers.json, keys.json (0600)
+//!     pi.json                                pi's agent dir as last written (models.configure)
+//!     catalog/                               a copy of it, for pi's model list
 //!     run/agentd.lock                        the instance lock
 //!     run/<id>.sock                          supervisor sockets
-//!     run/<id>.agent.sock                    agent sockets (@controlroom/pi)
-//!     run/credentials.sock                   the token broker (`controlroom-agentd credential`)
-//!     sessions/<id>/                         transcript, supervisor files, the agent's dirs
-//!     sessions/<id>/work/                    the agent's working directory
-//!     sessions/<id>/agent.token              the running launch's agent token
-//! <config>/{agents.toml,credentials.toml}    configuration ($CONFIGURATION_DIRECTORY)
-//! <socket>                                   the agent daemon API ($RUNTIME_DIRECTORY/agentd.sock)
+//!     sessions/<id>/                         transcript, supervisor files, launch.env, agent.token
+//! <socket>                                   the local agent daemon API ($RUNTIME_DIRECTORY/agentd.sock)
+//! <socket dir>/agent/<id>.sock               agent sockets (@controlroom/pi), reachable by the
+//!                                            agent's user
+//! <socket dir>/exports/<id>/                 history exports (start fresh), readable by it
+//! <config>/agents.toml                       configuration ($CONFIGURATION_DIRECTORY)
 //! ```
 //!
 //! Each location comes from, in order: its flag (`--state-dir`, `--config-dir`, `--socket`),
 //! the systemd variable of the service, the installed locations file
-//! [`INSTALLED`] (`/etc/controlroom-agent/agentd.toml`, written by the NixOS module, so the CLI
-//! run as the service user finds the daemon's files), and only then `$HOME`
+//! [`INSTALLED`] (`/etc/controlroom-agentd/agentd.toml`, written by the guest's NixOS module, so
+//! the CLI run as the service user finds the daemon's files), and only then `$HOME`
 //! (`~/.local/state/controlroom-agent`, `~/.config/controlroom-agent`, the socket at
 //! `<state>/run/agentd.sock`; development and tests). An unreadable or invalid locations file,
 //! or one that contradicts the systemd variables, is an error: a CLI never silently works on
@@ -33,7 +33,7 @@ use controlroom_credentials::AbsPath;
 use serde::Deserialize;
 
 /// The installed locations file. `CONTROLROOM_AGENTD_DIRS` names another one (tests).
-pub const INSTALLED: &str = "/etc/controlroom-agent/agentd.toml";
+pub const INSTALLED: &str = "/etc/controlroom-agentd/agentd.toml";
 
 /// The variable naming another installed locations file.
 pub const INSTALLED_VAR: &str = "CONTROLROOM_AGENTD_DIRS";
@@ -262,19 +262,14 @@ impl Dirs {
         self.config.join("agents.toml")
     }
 
-    /// `<config>/credentials.toml`.
-    pub fn credentials_toml(&self) -> AbsPath {
-        self.config.join("credentials.toml")
+    /// `<state>/pi.json`: pi's agent dir as last written.
+    pub fn pi_config(&self) -> AbsPath {
+        self.state.join("pi.json")
     }
 
-    /// `<state>/agent`: pi's agent dir (credentials, models, settings).
-    pub fn pi_agent_dir(&self) -> AbsPath {
-        self.state.join("agent")
-    }
-
-    /// `<state>/models`: what Settings › Models manages (providers, keys).
-    pub fn models(&self) -> AbsPath {
-        self.state.join("models")
+    /// `<state>/catalog`: a copy of pi's agent dir its model list is asked from.
+    pub fn catalog(&self) -> AbsPath {
+        self.state.join("catalog")
     }
 
     /// `<state>/agent.sqlite`.
@@ -297,24 +292,37 @@ impl Dirs {
         self.run().join(&format!("{id}.sock"))
     }
 
-    /// `<state>/run/credentials.sock`: the token broker.
-    pub fn credentials_socket(&self) -> AbsPath {
-        credentials_socket(&self.state)
+    /// `<socket dir>/agent`: the agent sockets, next to the API socket (in the runtime dir,
+    /// which the agent's user can reach; the state dir is the daemon's alone).
+    pub fn agent_sockets(&self) -> AbsPath {
+        self.socket
+            .parent()
+            .unwrap_or_else(|| self.run())
+            .join("agent")
     }
 
-    /// `<state>/run/<id>.agent.sock`: the session's agent socket.
+    /// `<socket dir>/exports`: history exports, for the agent to read (next to the agent
+    /// sockets, where the agent's user can reach them).
+    pub fn exports(&self) -> AbsPath {
+        self.agent_sockets()
+            .parent()
+            .unwrap_or_else(|| self.run())
+            .join("exports")
+    }
+
+    /// `<socket dir>/agent/<id>.sock`: the session's agent socket.
     pub fn agent_socket(&self, id: &str) -> AbsPath {
-        self.run().join(&format!("{id}.agent.sock"))
+        self.agent_sockets().join(&format!("{id}.sock"))
+    }
+
+    /// `<state>/sessions/<id>`: the session's transcript, supervisor files and launch.
+    pub fn session(&self, id: &str) -> AbsPath {
+        self.state.join("sessions").join(id)
     }
 
     /// `<state>/sessions/<id>/agent.token`: the agent token of the session's current launch.
     pub fn agent_token(&self, id: &str) -> AbsPath {
-        self.state.join("sessions").join(id).join("agent.token")
-    }
-
-    /// `<state>/sessions/<id>/work`: the agent's working directory.
-    pub fn workdir(&self, id: &str) -> AbsPath {
-        self.state.join("sessions").join(id).join("work")
+        self.session(id).join("agent.token")
     }
 }
 
@@ -363,11 +371,6 @@ pub fn write_private_file(path: &AbsPath, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path.as_path())
 }
 
-/// The token broker's socket of the agent daemon with state dir `state`.
-pub fn credentials_socket(state: &AbsPath) -> AbsPath {
-    state.join("run/credentials.sock")
-}
-
 /// Creates `dir` and its missing parents with mode 0700.
 pub fn create_private_dir(dir: &AbsPath) -> std::io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
@@ -375,23 +378,6 @@ pub fn create_private_dir(dir: &AbsPath) -> std::io::Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(dir.as_path())
-}
-
-/// Expands a leading `~/` (or a lone `~`) against `home` and checks the result is absolute.
-pub fn expand_home(path: &str, home: Option<&AbsPath>) -> Result<AbsPath, DirsError> {
-    let expanded = match (path.strip_prefix('~'), home) {
-        (Some(""), Some(home)) => return Ok(home.clone()),
-        (Some(rest), Some(home)) if rest.starts_with('/') => format!("{home}{rest}"),
-        _ => path.to_owned(),
-    };
-    Ok(AbsPath::new(&expanded)?)
-}
-
-/// `$HOME`, when set.
-pub fn home() -> Option<AbsPath> {
-    std::env::var("HOME")
-        .ok()
-        .and_then(|h| AbsPath::new(&h).ok())
 }
 
 #[cfg(test)]
@@ -404,58 +390,56 @@ mod tests {
 
     #[test]
     fn layout() {
-        let d = Dirs::under(p("/var/lib/controlroom-agent"));
-        assert_eq!(
-            d.database().as_str(),
-            "/var/lib/controlroom-agent/agent.sqlite"
-        );
-        assert_eq!(
-            d.pi_agent_dir().as_str(),
-            "/var/lib/controlroom-agent/agent"
-        );
+        let d = Dirs::under(p("/var/lib/controlroom"));
+        assert_eq!(d.database().as_str(), "/var/lib/controlroom/agent.sqlite");
+        assert_eq!(d.pi_config().as_str(), "/var/lib/controlroom/pi.json");
         assert_eq!(
             d.agents_toml().as_str(),
-            "/var/lib/controlroom-agent/config/agents.toml"
+            "/var/lib/controlroom/config/agents.toml"
         );
         let id = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
         assert!(d.supervisor_socket(id).as_str().len() < controlroom_supervisor::SUN_PATH_MAX);
-        assert!(d.agent_socket(id).as_str().len() < controlroom_supervisor::SUN_PATH_MAX);
         assert_eq!(
-            d.workdir(id).as_str(),
-            format!("/var/lib/controlroom-agent/sessions/{id}/work")
+            d.agent_socket(id).as_str(),
+            format!("/var/lib/controlroom/run/agent/{id}.sock")
+        );
+        assert_eq!(
+            d.agent_token(id).as_str(),
+            format!("/var/lib/controlroom/sessions/{id}/agent.token")
         );
         assert_eq!(first("/a:/b"), "/a");
     }
 
     fn env(installed: Option<&str>) -> Env {
         Env {
-            home: Some("/var/lib/controlroom-agent".into()),
+            home: Some("/var/lib/controlroom".into()),
             installed: installed
-                .map(|t| ("/etc/controlroom-agent/agentd.toml".into(), Ok(t.into()))),
+                .map(|t| ("/etc/controlroom-agentd/agentd.toml".into(), Ok(t.into()))),
             ..Env::default()
         }
     }
 
-    const INSTALLED_TOML: &str = "state_dir = \"/var/lib/controlroom-agent\"\nconfig_dir = \"/etc/controlroom-agent\"\nsocket = \"/run/controlroom-agent/agentd.sock\"\n";
+    const INSTALLED_TOML: &str = "state_dir = \"/var/lib/controlroom\"\nconfig_dir = \"/etc/controlroom-agentd\"\nsocket = \"/run/controlroom/agentd.sock\"\n";
 
     #[test]
     fn the_cli_finds_the_installed_locations() {
-        // `sudo -u controlroom-agent -i controlroom-agentd login`: no systemd variables, HOME
-        // is the service user's, and the installed file names the daemon's directories.
+        // `sudo -u controlroom controlroom-agentd ctl`: no systemd variables, HOME is the
+        // service user's, and the installed file names the daemon's directories.
         let d = Dirs::resolve(Overrides::default(), &env(Some(INSTALLED_TOML))).unwrap();
-        assert_eq!(d.state().as_str(), "/var/lib/controlroom-agent");
-        assert_eq!(d.config().as_str(), "/etc/controlroom-agent");
-        assert_eq!(d.socket().as_str(), "/run/controlroom-agent/agentd.sock");
+        assert_eq!(d.state().as_str(), "/var/lib/controlroom");
+        assert_eq!(d.config().as_str(), "/etc/controlroom-agentd");
+        assert_eq!(d.socket().as_str(), "/run/controlroom/agentd.sock");
+        let id = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
         assert_eq!(
-            d.pi_agent_dir().as_str(),
-            "/var/lib/controlroom-agent/agent"
+            d.agent_socket(id).as_str(),
+            format!("/run/controlroom/agent/{id}.sock")
         );
 
         // Without it, HOME (development).
         let d = Dirs::resolve(Overrides::default(), &env(None)).unwrap();
         assert_eq!(
             d.state().as_str(),
-            "/var/lib/controlroom-agent/.local/state/controlroom-agent"
+            "/var/lib/controlroom/.local/state/controlroom-agent"
         );
 
         // Flags still win.
@@ -488,9 +472,9 @@ mod tests {
 
         // The service and the file must agree.
         let service = Env {
-            state: Some("/var/lib/controlroom-agent".into()),
-            config: Some("/etc/controlroom-agent".into()),
-            runtime: Some("/run/controlroom-agent".into()),
+            state: Some("/var/lib/controlroom".into()),
+            config: Some("/etc/controlroom-agentd".into()),
+            runtime: Some("/run/controlroom".into()),
             ..env(Some(INSTALLED_TOML))
         };
         assert!(Dirs::resolve(Overrides::default(), &service).is_ok());
@@ -500,17 +484,5 @@ mod tests {
         };
         let err = Dirs::resolve(Overrides::default(), &moved).unwrap_err();
         assert!(err.to_string().contains("STATE_DIRECTORY"), "{err}");
-    }
-
-    #[test]
-    fn home_expansion() {
-        let home = p("/home/alice");
-        assert_eq!(expand_home("~", Some(&home)).unwrap(), home);
-        assert_eq!(
-            expand_home("~/.pi/agent", Some(&home)).unwrap().as_str(),
-            "/home/alice/.pi/agent"
-        );
-        assert!(expand_home("~/x", None).is_err());
-        assert!(expand_home("relative", Some(&home)).is_err());
     }
 }

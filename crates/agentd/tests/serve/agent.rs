@@ -19,7 +19,7 @@ fn say(text: &str) -> Value {
 }
 
 fn agent_socket(env: &Env, session: &str) -> PathBuf {
-    env.state().join(format!("run/{session}.agent.sock"))
+    env.state().join(format!("run/agent/{session}.sock"))
 }
 
 fn agent_token(env: &Env, session: &str) -> String {

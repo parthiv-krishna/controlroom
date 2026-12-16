@@ -1,11 +1,11 @@
-//! controlroom-agentd: serve, login, ctl, doctor, credential, supervise.
+//! controlroom-agentd: serve, ctl, doctor, supervise, pi-config.
 
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use controlroom_agentd::{credential, ctl, doctor, environment, login, serve, supervise};
+use controlroom_agentd::{ctl, doctor, pi_dir, serve, supervise};
 
-/// The controlroom agent daemon: runs every pi session on the server.
+/// The controlroom agent daemon: runs the pi sessions of one agent.
 #[derive(Parser)]
 #[command(name = "controlroom-agentd", version = controlroom_agentd::version::VERSION)]
 struct Cli {
@@ -17,27 +17,23 @@ struct Cli {
 enum Command {
     /// Run the agent daemon.
     Serve(serve::Args),
-    /// Sign in to an OAuth subscription for the sessions (one time).
-    Login(login::Args),
     /// Debug client: talk to the agent daemon, render a session's timeline.
     Ctl(ctl::Args),
-    /// Check the server: agents, configuration.
+    /// Check the agent: its pi command, its configuration.
     Doctor(doctor::Args),
-    /// Print a provider's credential for a session (served by the token broker).
-    Credential(credential::Args),
     /// Run one detached supervisor (an agent and its transcript).
     Supervise(supervise::Args),
+    /// Write pi's agent dir from the JSON on stdin (the daemon runs it as the agent's user).
+    #[command(hide = true)]
+    PiConfig(pi_dir::Args),
 }
 
 fn main() -> ExitCode {
-    // Provider keys never reach what the daemon starts.
-    environment::strip_inherited();
     match Cli::parse().command {
         Command::Serve(args) => serve::run(args),
-        Command::Login(args) => login::run(args),
         Command::Ctl(args) => ctl::run(args),
         Command::Doctor(args) => doctor::run(args),
-        Command::Credential(args) => credential::run(args),
         Command::Supervise(args) => supervise::run(args),
+        Command::PiConfig(args) => pi_dir::run(args),
     }
 }

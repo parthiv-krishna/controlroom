@@ -1,5 +1,7 @@
 //! The agent sockets (spec §9, `docs/protocol.md` §9): one unix socket per session,
-//! `run/<id>.agent.sock`, served for `@controlroom/pi` running inside that session's agent.
+//! `<socket dir>/agent/<id>.sock`, served for `@controlroom/pi` running inside that session's
+//! agent. pi runs as the agent's user, so the directory is traversable (0711, never listable)
+//! and the sockets are 0666: the token is what keeps other processes out.
 //!
 //! - **Isolation.** A socket serves only its own session: the agent can't name another
 //!   session anywhere in the API.
@@ -21,7 +23,10 @@ use tokio::net::UnixListener;
 use tokio::sync::Semaphore;
 use tokio::task::AbortHandle;
 
-use crate::dirs::{Dirs, create_private_dir};
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+
+use crate::dirs::Dirs;
 
 /// Connections served at once per session (pi reloads reconnect; nothing needs more).
 const MAX_CONNECTIONS: usize = 8;
@@ -72,12 +77,15 @@ impl AgentSockets {
             return Ok(());
         }
         let path = self.dirs.agent_socket(&id.to_string());
-        create_private_dir(&self.dirs.run())?;
+        let dir = self.dirs.agent_sockets();
+        std::fs::create_dir_all(dir.as_path())?;
+        std::fs::set_permissions(dir.as_path(), Permissions::from_mode(0o711))?;
         match std::fs::remove_file(path.as_path()) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
         let listener = std::os::unix::net::UnixListener::bind(path.as_path())?;
+        std::fs::set_permissions(path.as_path(), Permissions::from_mode(0o666))?;
         listener.set_nonblocking(true)?;
         let _guard = self.handle.enter();
         let listener = UnixListener::from_std(listener)?;

@@ -1,5 +1,5 @@
-//! `controlroom-agentd doctor`: the server's checks (spec §14): the agents' dependencies
-//! (resolved through the login shell, each in a `PATH` directory) and the configuration files.
+//! `controlroom-agentd doctor`: the agent's checks (spec §14): the agents' dependencies
+//! (resolved through the login shell, each in a `PATH` directory) and the configuration file.
 //!
 //! The default output is the protocol's [`DoctorReport`] as JSON (what `doctor.report`
 //! returns); `--human` prints a short table. Checks never fail the command.
@@ -13,7 +13,7 @@ use controlroom_protocol::agentd::DoctorReport;
 
 pub use agents::check_agents;
 
-use crate::config::{agents as agents_config, credentials as credentials_config};
+use crate::config::agents as agents_config;
 use crate::dirs::Dirs;
 use crate::serve::Location;
 use crate::shell::login_shell;
@@ -34,12 +34,11 @@ pub struct Args {
 pub fn diagnose(dirs: &Dirs) -> DoctorReport {
     let shell = login_shell();
     let agents = agents_config::load(dirs);
-    let credentials = credentials_config::load(dirs);
     DoctorReport {
         daemon_version: VERSION.to_owned(),
         user: std::env::var("USER").ok(),
         agents_config: agents.path.as_ref().map(|p| p.as_str().into()),
-        agents_config_error: agents.error.or(credentials.error),
+        agents_config_error: agents.error,
         agents: check_agents(&shell, &agents.value),
         checked_at: UnixMillis::now(),
     }

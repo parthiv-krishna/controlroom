@@ -1,8 +1,8 @@
 //! Routes one request (after `hello`) to the runtime or to the agent daemon's own handlers.
 //!
 //! Session, queue, request, todo and settings commands go to the runtime. `agents.list` and
-//! `doctor.report` run here on blocking threads. `models.*` go to Settings › Models
-//! ([`crate::models`]).
+//! `doctor.report` run here on blocking threads. `models.configure` and `models.catalog` go to
+//! [`crate::models`].
 
 use std::sync::Arc;
 
@@ -116,20 +116,8 @@ pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
         AgentdRequest::SettingsGet(_) => json(Ok(runtime.settings())),
         AgentdRequest::SettingsSet(p) => json(runtime.set_settings(p).await),
 
-        AgentdRequest::ModelsList(_) => json(models.list().await),
-        AgentdRequest::ModelsSetKey(p) => json(models.set_key(p).await),
-        AgentdRequest::ModelsSetGateway(p) => json(models.set_gateway(p).await),
-        AgentdRequest::ModelsRemove(p) => json(models.remove(p).await),
-        AgentdRequest::ModelsSignOut(p) => json(models.sign_out(p).await),
-        AgentdRequest::ModelsTest(p) => json(models.test(p).await),
-        AgentdRequest::ModelsSetDefaults(p) => json(models.set_defaults(p).await),
-        AgentdRequest::ModelsLoginStart(p) => json(models.login_start(p).await),
-        AgentdRequest::ModelsLoginInput(p) => json(models.login_input(p).await),
-        AgentdRequest::ModelsLoginWait(p) => json(models.login_wait(p).await),
-        AgentdRequest::ModelsLoginCancel(p) => json(models.login_cancel(p).await),
-        AgentdRequest::ModelsAddAccount(p) => json(models.add_account(p).await),
-        AgentdRequest::ModelsRenameAccount(p) => json(models.rename_account(p).await),
-        AgentdRequest::ModelsAccountsList(_) => json(models.accounts()),
+        AgentdRequest::ModelsConfigure(p) => ack(models.configure(p).await),
+        AgentdRequest::ModelsCatalogGet(_) => json(Ok(models.catalog().await)),
     };
     conn.respond(id, result).await;
 }

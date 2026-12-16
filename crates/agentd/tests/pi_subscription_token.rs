@@ -1,19 +1,20 @@
-//! The real pi request path of an Anthropic subscription token pasted in Settings › Models: the
-//! launch merge and the credentials crate build the session's agent dir, and pi 1.2.0 (the
-//! `controlroom-pi` bundle) runs one prompt on it against a local mock of Anthropic's Messages
-//! API (the session's `models.json` points `anthropic` there, as the VM test's `pi-mock` does
-//! for its mock). pi must take its subscription path with the stand-in alone: `Authorization:
-//! Bearer sk-ant-oat01-controlroom-placeholder` (which the injection replaces with the real token)
-//! and Claude Code's `anthropic-beta`, never `x-api-key`. With named accounts, each account is a
-//! provider of its own (defined with pi's model definitions from the bundle's models helper),
-//! and pi sends each account's stand-in: an API key's, a subscription token's, and a ChatGPT
-//! sign-in's synthetic token with that account's id.
+//! The real pi request path of the stand-ins `models.configure` gives an agent's pi: the
+//! credentials crate builds pi's agent dir (`pi_config`), and pi 1.2.0 (the `controlroom-pi`
+//! bundle) runs one prompt on it against local mocks standing in for the accounts' routes. pi
+//! must take the code path of the real credential with the stand-in alone: for an Anthropic
+//! subscription token, `Authorization: Bearer sk-ant-oat01-controlroom-placeholder` (which the
+//! egress replaces with the real token) and Claude Code's `anthropic-beta`, never `x-api-key`.
+//! With named accounts, each account is a provider of its own (defined with pi's model
+//! definitions from the bundle's models helper), and pi sends each account's stand-in: an API
+//! key's, a subscription token's, and a ChatGPT sign-in's synthetic token with that account's
+//! id.
 //!
 //! Needs the bundle, so it is `#[ignore]`d; the flake check `agentd-pi-subscription-token` runs
 //! it with `CR_TEST_PI_BUNDLE` set (or: `nix build -o /tmp/pi .#controlroom-pi` and
 //! `CR_TEST_PI_BUNDLE=/tmp/pi cargo test -p controlroom-agentd --test pi_subscription_token --
 //! --ignored`). pi is killed at the end, pass or fail.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
@@ -21,15 +22,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use controlroom_agentd::config::credentials as credentials_config;
-use controlroom_agentd::dirs::Dirs;
-use controlroom_agentd::models::merge;
-use controlroom_credentials::agent_dir::{PLACEHOLDER, build_session_dirs};
-use controlroom_credentials::credential::KeyStore;
-use controlroom_credentials::{AbsPath, SessionId, SessionLayout};
+use controlroom_credentials::AbsPath;
+use controlroom_credentials::pi_config::{PiBase, pi_files};
+use controlroom_credentials::stand_ins::{PLACEHOLDER, stand_in, synthetic_access, unsigned_jwt};
+use controlroom_protocol::agentd::{ConfiguredProvider, ModelsConfigureParams};
 use serde_json::json;
 
-const SESSION: &str = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
 const TOKEN: &str = "sk-ant-oat01-test-secret-abcd";
 
 /// How long pi may take for one prompt.
@@ -143,42 +141,76 @@ impl Drop for KillOnDrop {
     }
 }
 
-/// The session's agent dir as a launch builds it with `TOKEN` stored for Anthropic.
-fn session_agent_dir(root: &AbsPath) -> AbsPath {
-    let dirs = Dirs::under(root.join("state"));
-    std::fs::create_dir_all(dirs.models().as_path()).expect("mkdir");
-    let mut keys = KeyStore::default();
-    keys.insert("anthropic", TOKEN);
-    keys.save(&dirs.models().join("keys.json"))
-        .expect("save keys");
-    let mut settings = credentials_config::CredentialsConfig::default()
-        .resolve(None, &dirs.pi_agent_dir())
-        .expect("credential settings");
-    merge::apply(&dirs, &mut settings);
-    let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
-    layout.agent()
+/// An account as `models.configure` gives it to pi, at `base_url`.
+fn provider(id: &str, base_url: &str, stand_in: String) -> ConfiguredProvider {
+    ConfiguredProvider {
+        id: id.into(),
+        label: id.into(),
+        sign_in: false,
+        api: None,
+        base_url: base_url.into(),
+        models: Vec::new(),
+        headers: BTreeMap::new(),
+        stand_in,
+    }
 }
 
-/// Points the session's `anthropic` at `origin`, with one mock model to pick.
-fn point_anthropic_at(agent: &AbsPath, origin: &str) {
-    let path = agent.join("models.json");
+/// pi's agent dir with `providers`, written under `root`.
+fn agent_dir(root: &AbsPath, providers: Vec<ConfiguredProvider>) -> AbsPath {
+    let agent = root.join("home/.pi/agent");
+    let configured = ModelsConfigureParams {
+        providers,
+        defaults: Default::default(),
+    };
+    pi_files(&PiBase::default(), &configured)
+        .write(&agent)
+        .expect("write the agent dir");
+    agent
+}
+
+/// pi's model definitions of `providers` from the bundle's models helper, as the accounts
+/// service fetches them for added accounts.
+fn definitions(bundle: &Path, root: &AbsPath, providers: &[&str]) -> serde_json::Value {
+    let dir = root.join("catalog");
+    std::fs::create_dir_all(dir.as_path()).expect("mkdir catalog");
+    let mut command = Command::new(bundle.join("bin/controlroom-pi-models"));
+    command.args(["list", "--agent-dir", dir.as_str()]);
+    for provider in providers {
+        command.args(["--definitions", provider]);
+    }
+    let out = command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", root.as_str())
+        .env("PI_CODING_AGENT_DIR", dir.as_str())
+        .env("PI_OFFLINE", "1")
+        .output()
+        .expect("run controlroom-pi-models");
     assert!(
-        !path.as_path().exists(),
-        "no other models.json entries here"
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
     );
-    let models = json!({"providers": {"anthropic": {
-        "baseUrl": origin,
-        "models": [{"id": "mock-model", "name": "Mock", "input": ["text"],
-                    "contextWindow": 100000, "maxTokens": 1000,
-                    "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}}]
-    }}});
-    std::fs::write(path.as_path(), models.to_string()).expect("write models.json");
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).expect("list JSON");
+    list["definitions"].clone()
 }
 
-/// Runs one prompt with the bundle's launcher on `agent`, in an isolated home.
-fn run_pi(bundle: &Path, agent: &AbsPath, root: &Path) -> std::process::Output {
-    run_pi_with(bundle, agent, root, "anthropic", "mock-model")
+/// A provider's definitions as an account's models: at the account's base URL.
+fn account_models(defs: &serde_json::Value, provider: &str) -> Vec<serde_json::Value> {
+    defs[provider]
+        .as_array()
+        .expect("definitions")
+        .iter()
+        .map(|model| {
+            let mut model = model.clone();
+            model.as_object_mut().expect("model").remove("baseUrl");
+            model
+        })
+        .collect()
+}
+
+fn first_id(models: &[serde_json::Value]) -> String {
+    models[0]["id"].as_str().expect("id").to_owned()
 }
 
 /// Runs one prompt with `provider`'s `model`.
@@ -235,16 +267,24 @@ fn run_pi_with(
 fn pi_sends_the_stand_in_as_a_subscription_token() {
     let bundle = std::env::var_os("CR_TEST_PI_BUNDLE")
         .expect("CR_TEST_PI_BUNDLE is the controlroom-pi bundle");
+    let bundle = Path::new(&bundle);
     let t = tempfile::tempdir().expect("tempdir");
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
-    let agent = session_agent_dir(&root);
-    let stand_in = format!("sk-ant-oat01-{PLACEHOLDER}");
+    let model = first_id(&account_models(
+        &definitions(bundle, &root, &["anthropic"]),
+        "anthropic",
+    ));
+    let (origin, requests) = mock_anthropic();
+    let stand_in = stand_in(TOKEN);
+    assert_eq!(stand_in, format!("sk-ant-oat01-{PLACEHOLDER}"));
+    let agent = agent_dir(
+        &root,
+        vec![provider("anthropic", &origin, stand_in.clone())],
+    );
     let auth = std::fs::read_to_string(agent.join("auth.json").as_path()).expect("auth.json");
     assert!(auth.contains(&stand_in) && !auth.contains(TOKEN), "{auth}");
 
-    let (origin, requests) = mock_anthropic();
-    point_anthropic_at(&agent, &origin);
-    let out = run_pi(Path::new(&bundle), &agent, t.path());
+    let out = run_pi_with(bundle, &agent, t.path(), "anthropic", &model);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "pi failed: {stderr}");
     assert_eq!(
@@ -279,127 +319,58 @@ fn pi_sends_the_stand_in_as_a_subscription_token() {
     assert_eq!(request.header("x-app"), Some("cli"));
 }
 
-/// pi's model definitions of `providers` from the bundle's models helper, as Settings › Models
-/// fetches them for providers with added accounts.
-fn definitions(bundle: &Path, root: &AbsPath, providers: &[&str]) -> serde_json::Value {
-    let dir = root.join("catalog");
-    std::fs::create_dir_all(dir.as_path()).expect("mkdir catalog");
-    let mut command = Command::new(bundle.join("bin/controlroom-pi-models"));
-    command.args(["list", "--agent-dir", dir.as_str()]);
-    for provider in providers {
-        command.args(["--definitions", provider]);
-    }
-    let out = command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("HOME", root.as_str())
-        .env("PI_CODING_AGENT_DIR", dir.as_str())
-        .env("PI_OFFLINE", "1")
-        .output()
-        .expect("run controlroom-pi-models");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let list: serde_json::Value = serde_json::from_slice(&out.stdout).expect("list JSON");
-    list["definitions"].clone()
-}
-
 /// Two accounts of Anthropic (the first with an API key, `work` with a pasted subscription
-/// token) and a signed-in ChatGPT account `work`, as a launch sets them up from Settings ›
-/// Models with pi's own model definitions: each account is a provider of its own for pi, which
-/// sends that account's stand-in (the injection swaps in its credential on its route).
+/// token) and a signed-in ChatGPT account `work`, as `models.configure` gives them to pi with
+/// pi's own model definitions: each account is a provider of its own for pi, which sends that
+/// account's stand-in (the egress swaps in its credential on its route).
 #[test]
 #[ignore = "needs the controlroom-pi bundle (CR_TEST_PI_BUNDLE); run by the flake check agentd-pi-subscription-token"]
 fn pi_sends_each_accounts_stand_in() {
-    use controlroom_agentd::models::store::{Store, StoredProvider};
-
     let bundle = std::env::var_os("CR_TEST_PI_BUNDLE")
         .expect("CR_TEST_PI_BUNDLE is the controlroom-pi bundle");
     let bundle = Path::new(&bundle);
     let t = tempfile::tempdir().expect("tempdir");
     let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
-    let dirs = Dirs::under(root.join("state"));
-    let store = Store::new(dirs.models());
-    let mut keys = KeyStore::default();
-    keys.insert("anthropic", "sk-ant-api03-test-personal");
-    keys.insert("anthropic-work", TOKEN);
-    store.save_keys(&keys).expect("save keys");
-    let mut stored = store.load().expect("load");
-    for (id, base) in [
-        ("anthropic-work", "anthropic"),
-        ("openai-codex-work", "openai-codex"),
-    ] {
-        stored.providers.insert(
-            id.into(),
-            StoredProvider {
-                account_of: Some(base.into()),
-                name: Some("work".into()),
-                ..StoredProvider::default()
-            },
-        );
-    }
-    store.save(&stored).expect("save");
     let defs = definitions(bundle, &root, &["anthropic", "openai-codex"]);
-    let as_list = |provider: &str| defs[provider].as_array().cloned().expect("definitions");
-    let (anthropic, codex) = (as_list("anthropic"), as_list("openai-codex"));
+    let (anthropic, codex) = (
+        account_models(&defs, "anthropic"),
+        account_models(&defs, "openai-codex"),
+    );
     assert!(!anthropic.is_empty() && !codex.is_empty());
-    store
-        .save_definitions(
-            &[
-                ("anthropic".to_owned(), anthropic.clone()),
-                ("openai-codex".to_owned(), codex.clone()),
-            ]
-            .into(),
-        )
-        .expect("definitions");
-    let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": "acct-work"}});
-    let access = controlroom_credentials::agent_dir::unsigned_jwt(claims.as_object().expect("obj"));
-    let account_dir = store
-        .create_account_dir("openai-codex-work")
-        .expect("account dir");
-    std::fs::write(
-        account_dir.join("auth.json").as_path(),
-        json!({"openai-codex": {"type": "oauth", "access": access, "refresh": "r", "expires": 1}})
-            .to_string(),
-    )
-    .expect("account auth");
+    let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": "acct-work"},
+                        "email": "alice@example.com"});
+    let access = unsigned_jwt(claims.as_object().expect("obj"));
 
-    let mut settings = credentials_config::CredentialsConfig::default()
-        .resolve(None, &dirs.pi_agent_dir())
-        .expect("credential settings");
-    merge::apply(&dirs, &mut settings);
-    let layout = SessionLayout::new(dirs.state(), &SessionId::new(SESSION).expect("id"));
-    build_session_dirs(&layout, &settings.agent_dir).expect("build session dirs");
-    let agent = layout.agent();
-
-    // Point each provider at a mock of its own (a stand-in for its route's upstream).
+    // Each provider at a mock of its own (a stand-in for its route).
     let (personal_origin, personal) = mock_anthropic();
     let (work_origin, work) = mock_anthropic();
     let (codex_origin, codex_requests) = mock_anthropic();
-    let models_path = agent.join("models.json");
-    let mut models: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(models_path.as_path()).expect("models.json"))
-            .expect("models JSON");
-    let providers = models["providers"].as_object_mut().expect("providers");
-    providers.insert("anthropic".into(), json!({"baseUrl": personal_origin}));
-    for (id, origin) in [
-        ("anthropic-work", &work_origin),
-        ("openai-codex-work", &format!("{codex_origin}/backend-api")),
-    ] {
-        for model in providers[id]["models"].as_array_mut().expect("models") {
-            model["baseUrl"] = json!(origin);
-        }
-    }
-    std::fs::write(models_path.as_path(), models.to_string()).expect("write models.json");
+    let agent = agent_dir(
+        &root,
+        vec![
+            provider(
+                "anthropic",
+                &personal_origin,
+                stand_in("sk-ant-api03-test-personal"),
+            ),
+            ConfiguredProvider {
+                models: anthropic.clone(),
+                ..provider("anthropic-work", &work_origin, stand_in(TOKEN))
+            },
+            ConfiguredProvider {
+                models: codex.clone(),
+                sign_in: true,
+                ..provider(
+                    "openai-codex-work",
+                    &format!("{codex_origin}/backend-api"),
+                    synthetic_access(&access, &["https://api.openai.com/auth".to_owned()]),
+                )
+            },
+        ],
+    );
 
-    let model = |defs: &[serde_json::Value]| defs[0]["id"].as_str().expect("id").to_owned();
-    for (provider, model) in [
-        ("anthropic", model(&anthropic)),
-        ("anthropic-work", model(&anthropic)),
-    ] {
-        let out = run_pi_with(bundle, &agent, t.path(), provider, &model);
+    for provider in ["anthropic", "anthropic-work"] {
+        let out = run_pi_with(bundle, &agent, t.path(), provider, &first_id(&anthropic));
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{provider}: {stderr}");
     }
@@ -426,7 +397,7 @@ fn pi_sends_each_accounts_stand_in() {
         &agent,
         t.path(),
         "openai-codex-work",
-        &model(&codex),
+        &first_id(&codex),
     );
     let request = codex_requests
         .try_recv()
@@ -440,8 +411,97 @@ fn pi_sends_each_accounts_stand_in() {
     );
     let auth = request.header("authorization").unwrap_or_default();
     assert!(
-        auth.starts_with("Bearer ") && !auth.contains(&access),
+        auth.starts_with("Bearer ") && !auth.contains(&access) && !auth.contains("alice"),
         "{auth}"
     );
     assert_eq!(request.header("chatgpt-account-id"), Some("acct-work"));
+}
+
+/// Sign-ins on pi's own provider ids (Anthropic's and ChatGPT's first accounts), as
+/// `models.configure` gives them: pi offers their models (pi takes a ChatGPT sign-in only as an
+/// OAuth credential) and sends their stand-ins, never refreshing them.
+#[test]
+#[ignore = "needs the controlroom-pi bundle (CR_TEST_PI_BUNDLE); run by the flake check agentd-pi-subscription-token"]
+fn pi_takes_its_own_providers_sign_ins() {
+    let bundle = std::env::var_os("CR_TEST_PI_BUNDLE")
+        .expect("CR_TEST_PI_BUNDLE is the controlroom-pi bundle");
+    let bundle = Path::new(&bundle);
+    let t = tempfile::tempdir().expect("tempdir");
+    let root = AbsPath::from_path(t.path()).expect("utf-8 tempdir");
+    let claims = json!({"https://api.openai.com/auth": {"chatgpt_account_id": "acct-own"}});
+    let access = unsigned_jwt(claims.as_object().expect("obj"));
+
+    let (anthropic_origin, anthropic) = mock_anthropic();
+    let (codex_origin, codex) = mock_anthropic();
+    let agent = agent_dir(
+        &root,
+        vec![
+            ConfiguredProvider {
+                sign_in: true,
+                ..provider("anthropic", &anthropic_origin, stand_in(TOKEN))
+            },
+            ConfiguredProvider {
+                sign_in: true,
+                ..provider(
+                    "openai-codex",
+                    &format!("{codex_origin}/backend-api"),
+                    synthetic_access(&access, &["https://api.openai.com/auth".to_owned()]),
+                )
+            },
+        ],
+    );
+
+    let written = std::fs::read_to_string(agent.join("auth.json").as_path()).expect("auth.json");
+
+    // pi offers both providers' models with these credentials.
+    let out = Command::new(bundle.join("bin/controlroom-pi-models"))
+        .args(["list", "--agent-dir", agent.as_str()])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", root.as_str())
+        .env("PI_CODING_AGENT_DIR", agent.as_str())
+        .env("PI_OFFLINE", "1")
+        .output()
+        .expect("run controlroom-pi-models");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let list: serde_json::Value = serde_json::from_slice(&out.stdout).expect("list JSON");
+    let first = |provider: &str| {
+        list["models"]
+            .as_array()
+            .expect("models")
+            .iter()
+            .find(|m| m["provider"] == provider)
+            .and_then(|m| m["id"].as_str())
+            .unwrap_or_else(|| panic!("pi offers no {provider} model: {list}"))
+            .to_owned()
+    };
+    let (anthropic_model, codex_model) = (first("anthropic"), first("openai-codex"));
+
+    let out = run_pi_with(bundle, &agent, t.path(), "anthropic", &anthropic_model);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "anthropic: {stderr}");
+    let request = anthropic.try_recv().expect("pi called Anthropic's mock");
+    assert_eq!(
+        request.header("authorization"),
+        Some(format!("Bearer sk-ant-oat01-{PLACEHOLDER}").as_str())
+    );
+    assert_eq!(request.header("x-api-key"), None);
+
+    // The mock doesn't speak the Responses API, so only the request counts.
+    let _ = run_pi_with(bundle, &agent, t.path(), "openai-codex", &codex_model);
+    let request = codex.try_recv().expect("pi called ChatGPT's mock");
+    assert!(
+        request
+            .request_line
+            .starts_with("POST /backend-api/codex/responses"),
+        "{}",
+        request.request_line
+    );
+    assert_eq!(request.header("chatgpt-account-id"), Some("acct-own"));
+    let auth = std::fs::read_to_string(agent.join("auth.json").as_path()).expect("auth.json");
+    assert_eq!(auth, written, "pi rewrote its credentials");
 }

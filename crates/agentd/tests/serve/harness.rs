@@ -35,6 +35,19 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// print into transcripts.
 const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
 
+/// A stand-in for the bundle's models helper: one model per provider with a credential in the
+/// agent dir's `auth.json`.
+const MODELS_HELPER: &str = r#"#!/bin/sh
+[ "$1 $2" = "list --agent-dir" ] || exit 2
+printf '{"models": ['
+sep=""
+for p in $(grep -o '^  "[a-z0-9-]*"' "$3/auth.json" | cut -d'"' -f2); do
+  printf '%s{"provider": "%s", "id": "%s-model", "name": "M", "reasoning": false}' "$sep" "$p" "$p"
+  sep=","
+done
+printf ']}'
+"#;
+
 /// The fake agent binary; see the module docs.
 pub fn fake_agent() -> &'static Path {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -102,6 +115,11 @@ impl Env {
             .unwrap();
         let shell = dir.path().join("login-shell");
         write_executable(&shell, LOGIN_SHELL);
+        write_executable(&dir.path().join("models-helper"), MODELS_HELPER);
+        let pi = dir.path().join("pi");
+        std::fs::create_dir_all(&pi).unwrap();
+        std::fs::write(pi.join("settings.json"), r#"{"quietStartup": true}"#).unwrap();
+        std::fs::write(pi.join("AGENTS.md"), "Work in ~/work.").unwrap();
         std::fs::create_dir_all(dir.path().join("state/config")).unwrap();
         std::fs::create_dir_all(dir.path().join("gates")).unwrap();
         Env {
@@ -205,6 +223,10 @@ impl Env {
             .command_of(bin)
             .args(["serve", "--state-dir"])
             .arg(self.state())
+            .arg("--pi-config")
+            .arg(self.path().join("pi"))
+            .arg("--models-helper")
+            .arg(self.path().join("models-helper"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

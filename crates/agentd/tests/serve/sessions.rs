@@ -210,9 +210,9 @@ fn start_fresh_with_history() {
         json!({"op_id": op(), "id": id, "include_history": true}),
     );
     let path = result["history_path"].as_str().unwrap().to_owned();
-    // In the session's HOME.
+    // Where the agent's user can read it.
     assert!(
-        path.ends_with(&format!("/sessions/{id}/home/history-1.md")),
+        path.ends_with(&format!("/run/exports/{id}/history-1.md")),
         "{path}"
     );
     assert!(

@@ -1,90 +1,55 @@
-//! Agent launch glue: from "start pi for this session" to a running, detached supervisor
-//! (spec §6.1, §11). The runtime's agents port calls [`prepare`].
+//! Agent launch glue: from "start pi for this session" to a detached supervisor's spawn spec
+//! (spec §6.1, §11.1). The runtime's agents port calls [`prepare`].
 //!
-//! pi runs on the server, in the session's working directory (`sessions/<id>/work`), with its
-//! builtin tools. **Temporary:** it runs directly as the agent daemon's user, unconfined, until
-//! each agent runs in a VM of its own. [`prepare`]:
+//! pi runs as the agent's user ([`AgentUser`]), with its builtin tools, in the session's working
+//! directory, which the launch creates if it is missing; its agent dir is the user's
+//! `~/.pi/agent` (written from `models.configure`, see `crate::models`). The supervisor runs as
+//! the daemon and keeps the transcript in the daemon's state; it runs
 //!
-//! 1. builds the session dirs from the agent daemon's pi agent dir (`agent/` with stand-in
-//!    credentials, `home/`, `tmp/`) and finds the API-key and OAuth providers; the model
-//!    defaults of the launch go on top of the server's;
-//! 2. builds `$SHELL -lc 'exec <command> <args>'` and an env file pointing pi at its session
-//!    dirs (`HOME`, `TMPDIR`, `PI_CODING_AGENT_DIR`);
-//! 3. returns the supervisor [`LaunchRequest`]: the session dir holds the transcript, the
-//!    socket is `<state>/run/<id>.sock`.
+//! ```text
+//! [setpriv … --] <shell> -lc 'mkdir -p -- <dir> && cd -- <dir> && exec <command> <args> [--model p/m] [--thinking t]'
+//! ```
 //!
-//! So pi never uses the agent daemon's own agent dir: its agent dir holds stand-ins, and the
-//! real credentials are resolved by the agent daemon (see `controlroom_credentials::credential`).
-//! Until the VM lane, pi runs unconfined as the agent daemon's user and can read its
-//! credentials.
-//!
-//! The env file also carries what @controlroom/pi needs to reach its session
-//! (`CONTROLROOM_SESSION_ID`, `CONTROLROOM_AGENT_SOCKET`, and a fresh `CONTROLROOM_AGENT_TOKEN`
-//! that the agent socket's listener checks against `<session>/agent.token`).
+//! from `/`, with an env file naming the user's home and pi's agent dir, and what
+//! @controlroom/pi needs to reach its session (`CONTROLROOM_SESSION_ID`,
+//! `CONTROLROOM_AGENT_SOCKET`, and a fresh `CONTROLROOM_AGENT_TOKEN` that the agent socket's
+//! listener checks against `<session>/agent.token`). A replaced agent's model and thinking level
+//! go on pi's command line.
 //!
 //! Signals: the supervisor runs in its own session and ignores SIGHUP, and the agent is the
 //! leader of its own process group, so no HUP ever reaches pi (which exits on HUP).
 
 use std::collections::BTreeMap;
 
-use controlroom_credentials::agent_dir::{AgentDirError, BuiltAgentDir, build_session_dirs};
-use controlroom_credentials::{AbsPath, SessionId, SessionLayout};
-use controlroom_protocol::agentd::ModelDefaults;
+use controlroom_credentials::{AbsPath, SessionId};
 use controlroom_protocol::session::DriverKind;
-use controlroom_supervisor::{LaunchRequest, Paths, SpawnSpec};
+use controlroom_runtime::ports::AgentLaunch;
+use controlroom_supervisor::{Paths, SpawnSpec};
 use controlroom_transcript::ProcessKind;
 
+use crate::agent_user::AgentUser;
 use crate::config::agents::AgentEntry;
-use crate::config::credentials::CredentialSettings;
 use crate::dirs::{Dirs, create_private_dir, write_private_file};
-use crate::models::merge::apply_defaults;
 use crate::shell::shell_quote;
 use crate::token::AgentToken;
 
-/// Server-level inputs of every launch.
+/// What every launch shares.
 #[derive(Debug, Clone)]
-pub struct Host {
+pub struct Launcher {
     /// The agent daemon's directories.
     pub dirs: Dirs,
-    /// The login shell agents run in.
-    pub shell: AbsPath,
-    /// `credentials.toml`, resolved.
-    pub credentials: CredentialSettings,
-    /// The OAuth helper (`credentials.toml` `oauth_helper`), when found. Without it, OAuth
-    /// providers' tokens can't be refreshed.
-    pub oauth_helper: Option<AbsPath>,
-}
-
-/// One agent start.
-#[derive(Debug, Clone)]
-pub struct AgentLaunch {
-    /// The controlroom session.
-    pub session: SessionId,
-    /// The `agents.toml` key, recorded in the transcript's meta labels.
-    pub agent_name: String,
-    /// The agent entry.
-    pub agent: AgentEntry,
-    /// The driver's arguments for this start (`Driver::launch_args`).
-    pub args: Vec<String>,
-    /// Model defaults on top of the server's and Settings › Models'.
-    pub model_defaults: ModelDefaults,
-}
-
-/// A launch ready to start.
-#[derive(Debug, Clone)]
-pub struct PreparedLaunch {
-    /// What the supervisor runs.
-    pub request: LaunchRequest,
-    /// What the agent dir build found.
-    pub built: BuiltAgentDir,
+    /// pi's user.
+    pub agent: AgentUser,
+    /// `setpriv`, which switches to the agent's user.
+    pub setpriv: String,
 }
 
 /// Why a launch could not be prepared.
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {
-    /// Building the session dirs failed.
-    #[error("session dirs: {0}")]
-    AgentDir(#[from] AgentDirError),
+    /// The working directory can't be resolved.
+    #[error("the working directory {0} is neither absolute nor under ~/")]
+    Workdir(String),
     /// Generating the agent token failed.
     #[error("agent token: {0}")]
     Token(String),
@@ -99,53 +64,65 @@ pub enum LaunchError {
     },
 }
 
-/// Prepares everything on disk for `launch`; see the module docs.
-pub fn prepare(host: &Host, launch: &AgentLaunch) -> Result<PreparedLaunch, LaunchError> {
-    let command = agent_command(&launch.agent, &launch.args);
-    let layout = SessionLayout::new(host.dirs.state(), &launch.session);
-    let workdir = host.dirs.workdir(launch.session.as_str());
-    create_private_dir(&workdir).map_err(|source| LaunchError::Io {
-        path: workdir.to_string(),
-        source,
-    })?;
-    let mut env = agent_env(&host.dirs, &launch.session)?;
-    let mut agent_dir = host.credentials.agent_dir.clone();
-    agent_dir.oauth_helper = host.oauth_helper.clone();
-    apply_defaults(&mut agent_dir.managed.settings, &launch.model_defaults);
-    let built = build_session_dirs(&layout, &agent_dir)?;
+/// Prepares the session's launch files and returns what its supervisor runs (`agent_name` is
+/// the `agents.toml` entry, recorded in the transcript's meta labels).
+pub fn prepare(
+    launcher: &Launcher,
+    session: &SessionId,
+    agent_name: &str,
+    agent: &AgentEntry,
+    launch: &AgentLaunch,
+) -> Result<SpawnSpec, LaunchError> {
+    let user = &launcher.agent;
+    let workdir = user
+        .expand(&launch.workdir)
+        .ok_or_else(|| LaunchError::Workdir(launch.workdir.as_str().to_owned()))?;
+    let mut env = agent_env(&launcher.dirs, session)?;
     env.extend([
-        ("HOME".to_owned(), layout.home().to_string()),
-        ("TMPDIR".to_owned(), layout.tmp().to_string()),
-        ("PI_CODING_AGENT_DIR".to_owned(), layout.agent().to_string()),
+        ("HOME".to_owned(), user.home.to_string()),
+        ("USER".to_owned(), user.name.clone()),
+        ("LOGNAME".to_owned(), user.name.clone()),
+        ("SHELL".to_owned(), user.shell.to_string()),
+        (
+            "PI_CODING_AGENT_DIR".to_owned(),
+            user.pi_agent_dir().to_string(),
+        ),
     ]);
-    let env_file = layout.root().join("launch.env");
+    let env_file = launcher.dirs.session(session.as_str()).join("launch.env");
     write_env_file(&env_file, &env)?;
-    let run = host.dirs.run();
+    let run = launcher.dirs.run();
     create_private_dir(&run).map_err(|source| LaunchError::Io {
         path: run.to_string(),
         source,
     })?;
+    let mut args = launch.args.clone();
+    let defaults = &launch.model_defaults;
+    if let (Some(provider), Some(model)) = (&defaults.provider, &defaults.model) {
+        args.extend(["--model".to_owned(), format!("{provider}/{model}")]);
+    }
+    if let Some(thinking) = &defaults.thinking {
+        args.extend(["--thinking".to_owned(), thinking.clone()]);
+    }
+    let dir = shell_quote(workdir.as_str());
+    let script = format!(
+        "mkdir -p -- {dir} && cd -- {dir} && {}",
+        agent_command(agent, &args)
+    );
+    let argv = user.command(
+        &launcher.setpriv,
+        vec![user.shell.to_string(), "-lc".to_owned(), script],
+    );
     let labels = BTreeMap::from([
-        ("agent".to_owned(), launch.agent_name.clone()),
-        (
-            "driver".to_owned(),
-            driver_label(launch.agent.driver).to_owned(),
-        ),
+        ("agent".to_owned(), agent_name.to_owned()),
+        ("driver".to_owned(), driver_label(agent.driver).to_owned()),
     ]);
-    Ok(PreparedLaunch {
-        request: LaunchRequest {
-            paths: supervisor_paths(&host.dirs, &launch.session),
-            id: launch.session.as_str().to_owned(),
-            spec: SpawnSpec {
-                kind: ProcessKind::Agent,
-                argv: vec![host.shell.to_string(), "-lc".to_owned(), command],
-                cwd: workdir.as_path().to_owned(),
-                env_file: Some(env_file.as_path().to_owned()),
-                max_line_bytes: None,
-                labels,
-            },
-        },
-        built,
+    Ok(SpawnSpec {
+        kind: ProcessKind::Agent,
+        argv,
+        cwd: "/".into(),
+        env_file: Some(env_file.as_path().to_owned()),
+        max_line_bytes: None,
+        labels,
     })
 }
 
@@ -153,10 +130,7 @@ pub fn prepare(host: &Host, launch: &AgentLaunch) -> Result<PreparedLaunch, Laun
 /// supervisor files) and the short socket path `<state>/run/<id>.sock`.
 pub fn supervisor_paths(dirs: &Dirs, id: &SessionId) -> Paths {
     Paths {
-        dir: SessionLayout::new(dirs.state(), id)
-            .root()
-            .as_path()
-            .to_owned(),
+        dir: dirs.session(id.as_str()).as_path().to_owned(),
         socket: dirs.supervisor_socket(id.as_str()).as_path().to_owned(),
     }
 }
@@ -188,8 +162,7 @@ fn agent_env(dirs: &Dirs, session: &SessionId) -> Result<Vec<(String, String)>, 
         path: path.to_string(),
         source,
     };
-    let root = SessionLayout::new(dirs.state(), session).root().clone();
-    create_private_dir(&root).map_err(io)?;
+    create_private_dir(&dirs.session(session.as_str())).map_err(io)?;
     write_private_file(&path, token.as_str().as_bytes()).map_err(io)?;
     Ok(vec![
         (
@@ -223,20 +196,6 @@ fn write_env_file(path: &AbsPath, vars: &[(String, String)]) -> Result<(), Launc
         path: path.to_string(),
         source,
     })
-}
-
-/// Finds a program from a setting (`oauth_helper`, an agent command): an absolute path as is, a
-/// program name through the login shell; then canonicalized (store paths, not symlinks).
-pub fn find_program(shell: &AbsPath, setting: &str) -> Result<AbsPath, String> {
-    let path = if setting.starts_with('/') {
-        setting.to_owned()
-    } else {
-        crate::shell::resolve_program(shell, setting)
-            .map_err(|e| e.describe(shell.as_str()))?
-            .ok_or_else(|| format!("`{setting}` not found by the login shell ({shell} -lc)"))?
-    };
-    let real = std::fs::canonicalize(&path).map_err(|e| format!("{path}: {e}"))?;
-    AbsPath::from_path(&real).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

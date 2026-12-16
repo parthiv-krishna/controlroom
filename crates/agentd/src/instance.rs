@@ -1,9 +1,9 @@
-//! The single agent daemon instance: its lock and its socket.
+//! The single agent daemon instance: its lock and its local socket.
 //!
 //! [`claim`] takes `<state>/run/agentd.lock` (an exclusive `flock`, released by the kernel when
-//! the daemon exits however it exits), replaces a stale socket, and binds the agent daemon API
-//! socket (mode 0660: the controller reaches it through a shared group). A second daemon finds
-//! the lock held and fails.
+//! the daemon exits however it exits), replaces a stale socket, and binds the local agent daemon
+//! API socket (mode 0600: debugging clients run as the daemon's user; the controller comes in
+//! over vsock). A second daemon finds the lock held and fails.
 
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -53,7 +53,7 @@ pub fn claim(dirs: &Dirs) -> anyhow::Result<Instance> {
     }
     let listener =
         UnixListener::bind(socket.as_path()).with_context(|| format!("binding {socket}"))?;
-    std::fs::set_permissions(socket.as_path(), std::fs::Permissions::from_mode(0o660))
+    std::fs::set_permissions(socket.as_path(), std::fs::Permissions::from_mode(0o600))
         .with_context(|| format!("restricting {socket}"))?;
     Ok(Instance {
         _lock: lock,
@@ -75,7 +75,7 @@ mod tests {
             .unwrap()
             .permissions()
             .mode();
-        assert_eq!(mode & 0o777, 0o660);
+        assert_eq!(mode & 0o777, 0o600);
         drop(first);
     }
 }

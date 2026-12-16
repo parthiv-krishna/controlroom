@@ -10,8 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-# Decoding sign-in tokens' claims (the account shown in Settings › Models).
-base64 = "0.22"
 clap.workspace = true
 controlroom-drivers.workspace = true
 controlroom-protocol.workspace = true
@@ -22,8 +20,6 @@ controlroom-transcript.workspace = true
 futures.workspace = true
 # The agent token, from the OS random source.
 getrandom = "0.4"
-# Provider tests (Settings › Models): one request to the provider over rustls.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 # flock() without unsafe.
 rustix = { version = "1.1", features = ["fs", "process"] }
 serde.workspace = true
@@ -31,11 +27,12 @@ serde_json.workspace = true
 thiserror.workspace = true
 toml = "0.9"
 tokio.workspace = true
+# The agent daemon API on vsock, in an agent's VM.
+tokio-vsock = "0.7"
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
-controlroom-fixture-tool = { path = "../fixture-tool" }
 tempfile.workspace = true
 ulid.workspace = true
 

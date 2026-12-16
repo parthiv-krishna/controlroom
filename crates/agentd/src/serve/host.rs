@@ -1,17 +1,17 @@
-//! The runtime's [`Host`] port on the server: detached supervisors over their sockets,
-//! transcripts and session files under the state dir.
+//! The runtime's [`Host`] port: detached supervisors over their sockets, transcripts and
+//! session files under the state dir.
 //!
 //! Each [`SupervisorConn`] holds one writer connection (`write`, `barrier`, `terminate`) and
 //! opens a separate reader connection per `read`, so a record stream that isn't drained never
 //! stalls a barrier on the writer connection.
 
+use std::fs::Permissions;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use controlroom_credentials::SessionLayout;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId};
 use controlroom_runtime::ports::{Host, HostError, RecordStream, SupervisorConn};
 use controlroom_supervisor::{Client, ClientError, ErrorCode, LaunchRequest, SpawnSpec};
@@ -109,15 +109,24 @@ impl Host for ServerHost {
                 return Err(HostError(format!("invalid file name {name:?}")));
             }
             let id = Self::session_id(session)?;
-            // The agent reads these (history exports): they go into its HOME.
-            let dir = SessionLayout::new(self.dirs.state(), &id)
-                .home()
-                .as_path()
-                .to_owned();
-            tokio::fs::create_dir_all(&dir).await.map_err(host_error)?;
-            let path = dir.join(&name);
-            tokio::fs::write(&path, contents)
+            // The agent reads these (history exports): traversable directories, a readable file.
+            let root = self.dirs.exports();
+            let dir = root.join(id.as_str());
+            let path = dir.as_path().join(&name);
+            let write = {
+                let path = path.clone();
+                move || -> std::io::Result<()> {
+                    for dir in [&root, &dir] {
+                        std::fs::create_dir_all(dir.as_path())?;
+                        std::fs::set_permissions(dir.as_path(), Permissions::from_mode(0o711))?;
+                    }
+                    std::fs::write(&path, contents)?;
+                    std::fs::set_permissions(&path, Permissions::from_mode(0o644))
+                }
+            };
+            tokio::task::spawn_blocking(write)
                 .await
+                .map_err(host_error)?
                 .map_err(host_error)?;
             Ok(RemotePath::from(path.to_string_lossy().as_ref()))
         })
@@ -129,9 +138,15 @@ impl Host for ServerHost {
             let id = Self::session_id(session)?;
             let paths = supervisor_paths(&self.dirs, &id);
             let dir = paths.dir.clone();
-            let removed = tokio::task::spawn_blocking(move || remove_tree(&dir))
-                .await
-                .map_err(|e| HostError(e.to_string()))?;
+            let exports = self.dirs.exports().join(id.as_str());
+            let removed = tokio::task::spawn_blocking(move || {
+                remove_tree(&dir).and(match remove_tree(exports.as_path()) {
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                    result => result,
+                })
+            })
+            .await
+            .map_err(|e| HostError(e.to_string()))?;
             for result in [removed, tokio::fs::remove_file(&paths.socket).await] {
                 match result {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => {

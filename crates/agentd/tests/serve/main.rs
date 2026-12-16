@@ -6,6 +6,7 @@ mod agent;
 mod clients;
 mod controller;
 mod harness;
+mod models;
 mod queue;
 mod recovery;
 mod requests;

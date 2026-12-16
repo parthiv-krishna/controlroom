@@ -1,14 +1,10 @@
-//! The agent daemon's configuration files in its configuration dir.
+//! The agent daemon's configuration file in its configuration dir: [`agents`], `agents.toml`,
+//! the agent registry.
 //!
-//! - [`agents`]: `agents.toml`, the agent registry;
-//! - [`credentials`]: `credentials.toml`, what the agents' model credentials depend on (the pi
-//!   agent dir, the keep-list, credential routes).
-//!
-//! Both files are optional. A file that exists but can't be read or parsed is reported (by
+//! The file is optional. A file that exists but can't be read or parsed is reported (by
 //! `doctor`) and its defaults apply, so a typo never takes the daemon down.
 
 pub mod agents;
-pub mod credentials;
 
 use serde::de::DeserializeOwned;
 

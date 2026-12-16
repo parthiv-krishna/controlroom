@@ -1,48 +1,46 @@
+use controlroom_protocol::accounts::ModelDefaults;
+use controlroom_protocol::ids::RemotePath;
 use controlroom_protocol::session::DriverKind;
-use serde_json::Value;
+use controlroom_runtime::ports::AgentLaunch;
 
 use super::*;
-use crate::config::credentials::CredentialsConfig;
 
 const SESSION: &str = "01HZY3K4M5N6P7Q8R9S0T1V2W3";
 
 struct Fixture {
     _tmp: tempfile::TempDir,
-    host: Host,
+    launcher: Launcher,
 }
 
-fn fixture(credentials_toml: &str) -> Fixture {
+/// A daemon whose agent's user is `agent` (home `/home/agent`).
+fn fixture() -> Fixture {
     let tmp = tempfile::tempdir().unwrap();
     let state = AbsPath::from_path(tmp.path()).unwrap().join("state");
-    let dirs = Dirs::under(state);
-    let agent_dir = dirs.pi_agent_dir();
-    std::fs::create_dir_all(agent_dir.as_path()).unwrap();
-    std::fs::write(
-        agent_dir.join("models.json").as_path(),
-        serde_json::json!({"providers": {"mock": {
-            "baseUrl": "http://127.0.0.1:4000/v1", "api": "openai-completions",
-            "apiKey": "sk-test-key", "models": [{"id": "m"}]
-        }}})
-        .to_string(),
-    )
-    .unwrap();
-    let config: CredentialsConfig = toml::from_str(credentials_toml).unwrap();
-    let host = Host {
-        credentials: config.resolve(None, &agent_dir).unwrap(),
-        dirs,
-        shell: AbsPath::new("/bin/sh").unwrap(),
-        oauth_helper: None,
-    };
-    Fixture { _tmp: tmp, host }
+    let passwd = tmp.path().join("passwd");
+    std::fs::write(&passwd, "agent:x:1000:100::/home/agent:/bin/bash\n").unwrap();
+    Fixture {
+        launcher: Launcher {
+            dirs: Dirs::under(state),
+            agent: AgentUser::named(&passwd, "agent").unwrap(),
+            setpriv: "setpriv".into(),
+        },
+        _tmp: tmp,
+    }
 }
 
-fn launch() -> AgentLaunch {
+fn entry() -> AgentEntry {
+    AgentEntry {
+        command: "controlroom-pi".into(),
+        driver: DriverKind::Pi,
+    }
+}
+
+fn launch(workdir: &str, model_defaults: ModelDefaults) -> AgentLaunch {
     AgentLaunch {
-        session: SessionId::new(SESSION).unwrap(),
-        agent_name: "pi".into(),
-        agent: AgentEntry {
-            command: "controlroom-pi".into(),
-            driver: DriverKind::Pi,
+        session: SESSION.parse().unwrap(),
+        workdir: RemotePath::new(workdir),
+        mode: controlroom_drivers::StartMode::New {
+            native_id: "n".into(),
         },
         args: vec![
             "--mode".into(),
@@ -50,118 +48,116 @@ fn launch() -> AgentLaunch {
             "--session-id".into(),
             "a b".into(),
         ],
-        model_defaults: ModelDefaults::default(),
+        model_defaults,
     }
 }
 
-fn env(prepared: &PreparedLaunch) -> Vec<(String, String)> {
-    let env = std::fs::read_to_string(prepared.request.spec.env_file.as_ref().unwrap()).unwrap();
+fn session() -> SessionId {
+    SessionId::new(SESSION).unwrap()
+}
+
+fn env(spec: &SpawnSpec) -> Vec<(String, String)> {
+    let env = std::fs::read_to_string(spec.env_file.as_ref().unwrap()).unwrap();
     controlroom_supervisor::parse_env(&env).unwrap()
 }
 
 #[test]
-fn pi_runs_in_its_workdir_with_its_session_dirs_and_builtin_tools() {
-    let f = fixture("");
-    let prepared = prepare(&f.host, &launch()).unwrap();
-    let state = f.host.dirs.state();
-    let session_dir = state.join("sessions").join(SESSION);
-
+fn pi_runs_as_the_agent_in_its_workdir_without_capabilities() {
+    let f = fixture();
+    let spec = prepare(
+        &f.launcher,
+        &session(),
+        "pi",
+        &entry(),
+        &launch("~/work/fix-the-build-s0t1v2w3", ModelDefaults::default()),
+    )
+    .unwrap();
     assert_eq!(
-        prepared.request.spec.argv,
+        spec.argv,
         [
-            "/bin/sh",
+            "setpriv",
+            "--reuid=1000",
+            "--regid=100",
+            "--init-groups",
+            "--inh-caps=-all",
+            "--ambient-caps=-all",
+            "--",
+            "/bin/bash",
             "-lc",
-            "exec controlroom-pi --mode rpc --session-id 'a b'"
+            "mkdir -p -- /home/agent/work/fix-the-build-s0t1v2w3 \
+             && cd -- /home/agent/work/fix-the-build-s0t1v2w3 \
+             && exec controlroom-pi --mode rpc --session-id 'a b'"
         ]
     );
+    spec.validate().unwrap();
+    assert_eq!(spec.cwd, std::path::Path::new("/"));
+    assert_eq!(spec.labels["driver"], "pi");
+    let paths = supervisor_paths(&f.launcher.dirs, &session());
+    paths.validate().unwrap();
+    assert_eq!(paths.dir, f.launcher.dirs.session(SESSION).as_path());
 
-    let request = &prepared.request;
-    assert_eq!(request.id, SESSION);
-    assert_eq!(request.paths.dir, session_dir.as_path());
-    request.paths.validate().unwrap();
-    request.spec.validate().unwrap();
-    let workdir = session_dir.join("work");
-    assert_eq!(request.spec.cwd, workdir.as_path());
-    assert_eq!(request.spec.labels["driver"], "pi");
-
-    let env = env(&prepared);
+    let env = env(&spec);
     let get = |k: &str| {
         env.iter()
             .find(|(key, _)| key == k)
             .map(|(_, v)| v.as_str())
     };
-    let agent_socket = state.join(&format!("run/{SESSION}.agent.sock"));
+    let agent_socket = f.launcher.dirs.agent_socket(SESSION);
     assert_eq!(get("CONTROLROOM_SESSION_ID"), Some(SESSION));
     assert_eq!(get("CONTROLROOM_AGENT_SOCKET"), Some(agent_socket.as_str()));
-    let token = load_agent_token(&f.host.dirs, SESSION).unwrap();
+    let token = load_agent_token(&f.launcher.dirs, SESSION).unwrap();
     assert_eq!(get("CONTROLROOM_AGENT_TOKEN"), Some(token.as_str()));
-    assert_eq!(
-        get("PI_CODING_AGENT_DIR"),
-        Some(session_dir.join("agent").as_str())
-    );
-    assert_eq!(get("HOME"), Some(session_dir.join("home").as_str()));
-    assert_eq!(get("TMPDIR"), Some(session_dir.join("tmp").as_str()));
-
-    // The session's agent dir holds stand-ins only.
-    let models = std::fs::read_to_string(session_dir.join("agent/models.json").as_path()).unwrap();
-    assert!(!models.contains("sk-test-key"));
-    assert_eq!(prepared.built.api_key_providers, ["mock"]);
+    assert_eq!(get("PI_CODING_AGENT_DIR"), Some("/home/agent/.pi/agent"));
+    assert_eq!(get("HOME"), Some("/home/agent"));
+    assert_eq!(get("USER"), Some("agent"));
 
     // Every launch gets a fresh agent token.
-    prepare(&f.host, &launch()).unwrap();
+    prepare(
+        &f.launcher,
+        &session(),
+        "pi",
+        &entry(),
+        &launch("/srv/repo", ModelDefaults::default()),
+    )
+    .unwrap();
     assert!(
-        !load_agent_token(&f.host.dirs, SESSION)
+        !load_agent_token(&f.launcher.dirs, SESSION)
             .unwrap()
             .matches(&token)
     );
 }
 
 #[test]
-fn stored_keys_reach_the_credential_manifest() {
-    use controlroom_credentials::agent_dir::ManagedProviders;
-    let mut f = fixture("");
-    let store = f.host.dirs.models().join("keys.json");
-    f.host.credentials.agent_dir.managed = ManagedProviders {
-        key_providers: vec!["paid".into()],
-        key_store: Some(store.clone()),
-        ..ManagedProviders::default()
+fn a_replaced_agents_model_goes_on_pis_command_line() {
+    let f = fixture();
+    let defaults = ModelDefaults {
+        provider: Some("mock".into()),
+        model: Some("m2".into()),
+        thinking: Some("low".into()),
     };
-    let prepared = prepare(&f.host, &launch()).unwrap();
-    assert_eq!(prepared.built.stored_key_providers, ["paid"]);
-    let layout = SessionLayout::new(f.host.dirs.state(), &SessionId::new(SESSION).unwrap());
-    let manifest = controlroom_credentials::credential::load_manifest(&layout).unwrap();
-    assert_eq!(manifest.stored_keys.unwrap().path, store);
-}
-
-#[test]
-fn the_launch_model_defaults_go_on_top() {
-    let f = fixture("");
-    std::fs::write(
-        f.host.dirs.pi_agent_dir().join("settings.json").as_path(),
-        r#"{"defaultProvider": "mock", "defaultModel": "m", "defaultThinkingLevel": "low"}"#,
+    let spec = prepare(
+        &f.launcher,
+        &session(),
+        "pi",
+        &entry(),
+        &launch("/srv/my repo", defaults),
     )
     .unwrap();
-    let with_defaults = AgentLaunch {
-        model_defaults: ModelDefaults {
-            provider: Some("mock".into()),
-            model: Some("m2".into()),
-            thinking: None,
-        },
-        ..launch()
-    };
-    prepare(&f.host, &with_defaults).unwrap();
-    let path = f
-        .host
-        .dirs
-        .state()
-        .join(&format!("sessions/{SESSION}/agent/settings.json"));
-    let s: Value = serde_json::from_str(&std::fs::read_to_string(path.as_path()).unwrap()).unwrap();
-    assert_eq!(
-        (
-            &s["defaultProvider"],
-            &s["defaultModel"],
-            &s["defaultThinkingLevel"]
+    assert!(
+        spec.argv.last().unwrap().ends_with(
+            "cd -- '/srv/my repo' && exec controlroom-pi --mode rpc --session-id 'a b' \
+             --model mock/m2 --thinking low"
         ),
-        (&"mock".into(), &"m2".into(), &"low".into())
+        "{:?}",
+        spec.argv
     );
+    let err = prepare(
+        &f.launcher,
+        &session(),
+        "pi",
+        &entry(),
+        &launch("relative", ModelDefaults::default()),
+    )
+    .unwrap_err();
+    assert!(matches!(err, LaunchError::Workdir(_)));
 }

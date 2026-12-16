@@ -28,7 +28,7 @@ use controlroom_protocol::agentd::{
     InitialPrompt, PromptResult, RequestRespondParams, SessionCreateParams, SessionEventsParams,
     SessionOpParams, SessionPromptParams, SessionSubscribeParams, methods,
 };
-use controlroom_protocol::ids::{OpId, RequestId, SessionId};
+use controlroom_protocol::ids::{OpId, RemotePath, RequestId, SessionId};
 use controlroom_protocol::session::{ContentPart, Response};
 use controlroom_protocol::timeline::TimelineOp;
 use controlroom_protocol::{NotificationMethod, Seq};
@@ -72,6 +72,9 @@ enum Cmd {
         /// A name for the session.
         #[arg(long)]
         name: Option<String>,
+        /// pi's working directory (absolute or ~/…) [default: ~/work/<name>-<id8>].
+        #[arg(long)]
+        workdir: Option<String>,
         /// A first prompt.
         prompt: Vec<String>,
     },
@@ -138,7 +141,11 @@ fn online(socket: &std::path::Path, command: Cmd) -> anyhow::Result<()> {
             print_json(&client.call_raw(&method, params).context(method)?)
         }
         Cmd::Watch { session, since } => watch(&mut client, session, since),
-        Cmd::Create { name, prompt } => create(&mut client, name, &prompt),
+        Cmd::Create {
+            name,
+            workdir,
+            prompt,
+        } => create(&mut client, name, workdir, &prompt),
         Cmd::Prompt { session, text } => {
             print_json(&serde_json::to_value(prompt(&mut client, session, &text)?)?)
         }
@@ -174,12 +181,14 @@ fn online(socket: &std::path::Path, command: Cmd) -> anyhow::Result<()> {
 fn create(
     client: &mut DaemonClient,
     name: Option<String>,
+    workdir: Option<String>,
     first_prompt: &[String],
 ) -> anyhow::Result<()> {
     let created = client.call::<methods::SessionCreate>(SessionCreateParams {
         op_id: OpId::generate(),
         name,
         parent_id: None,
+        workdir: workdir.map(RemotePath::new),
         prompt: (!first_prompt.is_empty()).then(|| InitialPrompt {
             content: vec![ContentPart::text(first_prompt.join(" "))],
             origin: Default::default(),
