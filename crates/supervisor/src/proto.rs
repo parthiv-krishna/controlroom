@@ -213,8 +213,6 @@ pub enum ErrorCode {
     NotWriter,
     /// The child has exited; nothing more can be written.
     ChildExited,
-    /// The child's stdin is `/dev/null`.
-    NoStdin,
     /// The line exceeds the spawn spec's `max_line_bytes`.
     LineTooLong,
     /// The transcript could not be written or fsynced.

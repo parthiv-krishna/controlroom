@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use controlroom_transcript::{
-    FORMAT_VERSION, MAX_RECORD_BYTES, Meta, ProcessKind, Record, StdinMode, read_all,
+    FORMAT_VERSION, MAX_RECORD_BYTES, Meta, ProcessKind, Record, read_all,
 };
 use serde::{Deserialize, Serialize};
 
@@ -62,7 +62,6 @@ pub fn recorder_meta(id: &str, root: &str, base_url: &str) -> Meta {
         format: FORMAT_VERSION,
         id: id.to_owned(),
         kind: ProcessKind::Agent,
-        stdin: StdinMode::Pipe,
         max_line_bytes: MAX_RECORD_BYTES as u64,
         labels: BTreeMap::from([
             (LABEL_ROOT.to_owned(), root.to_owned()),

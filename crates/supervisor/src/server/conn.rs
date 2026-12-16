@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
-use controlroom_transcript::{ReadError, Reader, Record, StdinMode, StopCause};
+use controlroom_transcript::{ReadError, Reader, Record, StopCause};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -306,12 +306,6 @@ impl Conn {
     }
 
     async fn write(&mut self, id: Value, params: WriteParams) -> Result<(), ErrorBody> {
-        if self.shared.stdin != StdinMode::Pipe {
-            return Err(ErrorBody::new(
-                ErrorCode::NoStdin,
-                "the child's stdin is not a pipe",
-            ));
-        }
         if params.line.contains('\n') {
             return Err(ErrorBody::new(
                 ErrorCode::InvalidParams,

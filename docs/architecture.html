@@ -223,7 +223,7 @@ nix/             rust.nix web.nix pi.nix module.nix agent-module.nix tests/ (Nix
 <h3>6.1 Supervisor</h3>
 <ul>
 <li>flock single writer, log-then-fsync-then-write, partial-tail recovery, one writer role, exit drain, setsid re-exec, SIGHUP ignored, <code>meta</code> record, <code>sync</code>.</li>
-<li>A <b>spawn spec</b> <code>{kind: agent, argv|shell, env-file, cwd, stdin: pipe|null, timeout, labels}</code>; a <b>barrier</b> operation that confirms all earlier writes are logged; fsync on a blocking thread, not the async worker; a line-length cap; a seq→offset index; the process group is killed on exit.</li>
+<li>A <b>spawn spec</b> <code>{kind: agent, argv, env-file, cwd, labels}</code> (the child's stdin is a pipe); a <b>barrier</b> operation that confirms all earlier writes are logged; fsync on a blocking thread, not the async worker; a line-length cap; a seq→offset index; the process group is killed on exit.</li>
 <li><b>Launch:</b> <code>$SHELL -lc 'exec &lt;command&gt; &lt;args&gt;'</code> for PATH, with an env file pointing pi at its session dirs. Login-shell noise on stdout is non-JSON and the drivers ignore it.</li>
 </ul>
 <h3>6.2 Driver trait</h3>

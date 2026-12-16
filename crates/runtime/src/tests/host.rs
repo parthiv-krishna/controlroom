@@ -13,7 +13,7 @@ use controlroom_protocol::RpcError;
 use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::ids::{RemotePath, Seq, SessionId, UnixMillis};
 use controlroom_protocol::session::DriverKind;
-use controlroom_supervisor::{Exec, SpawnSpec};
+use controlroom_supervisor::SpawnSpec;
 use controlroom_transcript::{Body, ExitInfo, Line, Meta, Record, StopCause};
 use futures::future::BoxFuture;
 use tokio::sync::{oneshot, watch};
@@ -61,11 +61,9 @@ impl Agents for FakeAgents {
         .into();
         Ok(SpawnSpec {
             kind: controlroom_transcript::ProcessKind::Agent,
-            exec: Exec::Argv(argv),
+            argv,
             cwd: format!("/srv/agent/sessions/{}/work", launch.session).into(),
             env_file: None,
-            stdin: controlroom_transcript::StdinMode::Pipe,
-            timeout_ms: None,
             max_line_bytes: None,
             labels,
         })
@@ -383,9 +381,7 @@ impl Host for FakeHost {
                 if proc.supervisor {
                     return Err(HostError("a supervisor is already running".into()));
                 }
-                let Exec::Argv(argv) = &spec.exec else {
-                    return Err(HostError("expected an argv".into()));
-                };
+                let argv = &spec.argv;
                 proc.agent = Some(FakeAgent::launch(script, &argv[1..]));
                 proc.supervisor = true;
                 proc.append(

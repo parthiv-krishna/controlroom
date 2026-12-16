@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use controlroom_transcript::{ProcessKind, StdinMode};
+use controlroom_transcript::ProcessKind;
 use serde::{Deserialize, Serialize};
 
 /// Default for [`SpawnSpec::max_line_bytes`].
@@ -18,20 +18,16 @@ pub const MAX_LINE_BYTES: u64 = 16 << 20;
 pub struct SpawnSpec {
     /// What kind of process this is.
     pub kind: ProcessKind,
-    /// The program to execute.
-    pub exec: Exec,
+    /// The program to execute, directly (`argv[0]` is looked up in `PATH`). Wrappers such
+    /// as `$SHELL -lc 'exec <cmd>'` are passed this way. The child's stdin is a pipe the
+    /// supervisor keeps open.
+    pub argv: Vec<String>,
     /// Absolute working directory of the child.
     pub cwd: PathBuf,
     /// File of `KEY=VALUE` lines added to the child's environment (see [`parse_env`]).
     /// Secrets go here, never into argv (which other processes can read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env_file: Option<PathBuf>,
-    /// What the child's stdin is connected to.
-    #[serde(default)]
-    pub stdin: StdinMode,
-    /// Stop the child (SIGTERM, then SIGKILL after a grace period) after this long.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
     /// Longest stdout/stderr line logged in full (default [`DEFAULT_MAX_LINE_BYTES`]);
     /// longer lines are cut and marked `truncated`. Also the longest accepted `write`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,39 +37,21 @@ pub struct SpawnSpec {
     pub labels: BTreeMap<String, String>,
 }
 
-/// The program a supervisor executes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Exec {
-    /// A plain argv, executed directly (`argv[0]` is looked up in `PATH`). Wrappers
-    /// such as `$SHELL -lc 'exec <cmd>'` are passed this way.
-    Argv(Vec<String>),
-    /// A command line run as `$SHELL -lc '<command>'` (`/bin/sh` if `SHELL` is unset),
-    /// so the login environment sets up `PATH`.
-    Shell(String),
-}
-
 /// Why a spawn spec is unusable.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SpecError {
     /// The kind is unknown.
     #[error("unsupported process kind {0:?}")]
     UnsupportedKind(ProcessKind),
-    /// `exec` is empty or contains NUL bytes.
-    #[error("invalid exec: {0}")]
-    InvalidExec(&'static str),
+    /// `argv` is empty or contains NUL bytes.
+    #[error("invalid argv: {0}")]
+    InvalidArgv(&'static str),
     /// `cwd` is not absolute.
     #[error("cwd {0:?} is not absolute")]
     RelativeCwd(PathBuf),
     /// `env_file` is not absolute.
     #[error("env file {0:?} is not absolute")]
     RelativeEnvFile(PathBuf),
-    /// The stdin mode is unknown.
-    #[error("unsupported stdin mode")]
-    UnsupportedStdin,
-    /// `timeout_ms` is 0.
-    #[error("timeout_ms must be positive")]
-    ZeroTimeout,
     /// `max_line_bytes` is 0 or above [`MAX_LINE_BYTES`].
     #[error("max_line_bytes must be between 1 and {MAX_LINE_BYTES}")]
     LineCap,
@@ -88,20 +66,11 @@ impl SpawnSpec {
                 return Err(SpecError::UnsupportedKind(kind));
             }
         }
-        match &self.exec {
-            Exec::Argv(argv) if argv.is_empty() || argv[0].is_empty() => {
-                return Err(SpecError::InvalidExec("empty argv"));
-            }
-            Exec::Argv(argv) if argv.iter().any(|a| a.contains('\0')) => {
-                return Err(SpecError::InvalidExec("NUL in argv"));
-            }
-            Exec::Shell(command) if command.trim().is_empty() => {
-                return Err(SpecError::InvalidExec("empty shell command"));
-            }
-            Exec::Shell(command) if command.contains('\0') => {
-                return Err(SpecError::InvalidExec("NUL in shell command"));
-            }
-            Exec::Argv(_) | Exec::Shell(_) => {}
+        if self.argv.first().is_none_or(String::is_empty) {
+            return Err(SpecError::InvalidArgv("empty argv"));
+        }
+        if self.argv.iter().any(|a| a.contains('\0')) {
+            return Err(SpecError::InvalidArgv("NUL in argv"));
         }
         if !self.cwd.is_absolute() {
             return Err(SpecError::RelativeCwd(self.cwd.clone()));
@@ -110,12 +79,6 @@ impl SpawnSpec {
             && !env_file.is_absolute()
         {
             return Err(SpecError::RelativeEnvFile(env_file.clone()));
-        }
-        if self.stdin == StdinMode::Unknown {
-            return Err(SpecError::UnsupportedStdin);
-        }
-        if self.timeout_ms == Some(0) {
-            return Err(SpecError::ZeroTimeout);
         }
         if let Some(max) = self.max_line_bytes
             && !(1..=MAX_LINE_BYTES).contains(&max)
@@ -128,17 +91,6 @@ impl SpawnSpec {
     /// The line cap in effect.
     pub fn line_cap(&self) -> u64 {
         self.max_line_bytes.unwrap_or(DEFAULT_MAX_LINE_BYTES)
-    }
-
-    /// The argv to execute, with `shell` resolved against `$SHELL`.
-    pub fn argv(&self, shell: Option<&str>) -> Vec<String> {
-        match &self.exec {
-            Exec::Argv(argv) => argv.clone(),
-            Exec::Shell(command) => {
-                let shell = shell.filter(|s| !s.is_empty()).unwrap_or("/bin/sh");
-                vec![shell.to_owned(), "-lc".to_owned(), command.clone()]
-            }
-        }
     }
 }
 
@@ -176,14 +128,12 @@ pub fn parse_env(content: &str) -> anyhow::Result<Vec<(String, String)>> {
 mod tests {
     use super::*;
 
-    fn spec(exec: Exec) -> SpawnSpec {
+    fn spec(argv: &[&str]) -> SpawnSpec {
         SpawnSpec {
             kind: ProcessKind::Agent,
-            exec,
+            argv: argv.iter().map(|&a| a.to_owned()).collect(),
             cwd: "/home/alice".into(),
             env_file: None,
-            stdin: StdinMode::Pipe,
-            timeout_ms: None,
             max_line_bytes: None,
             labels: BTreeMap::new(),
         }
@@ -191,69 +141,42 @@ mod tests {
 
     #[test]
     fn json_shape() {
-        let json = r#"{"kind":"agent","exec":{"argv":["make","test"]},"cwd":"/src","stdin":"null","timeout_ms":5000}"#;
+        let json = r#"{"kind":"agent","argv":["sh","-lc","exec cat"],"cwd":"/src"}"#;
         let parsed: SpawnSpec = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.kind, ProcessKind::Agent);
-        assert_eq!(parsed.exec, Exec::Argv(vec!["make".into(), "test".into()]));
-        assert_eq!(parsed.stdin, StdinMode::Null);
+        assert_eq!(parsed.argv, ["sh", "-lc", "exec cat"]);
         assert_eq!(parsed.line_cap(), DEFAULT_MAX_LINE_BYTES);
         assert_eq!(serde_json::to_string(&parsed).unwrap(), json);
-
-        let shell: SpawnSpec =
-            serde_json::from_str(r#"{"kind":"agent","exec":{"shell":"pi --mode rpc"},"cwd":"/"}"#)
-                .unwrap();
-        assert_eq!(shell.stdin, StdinMode::Pipe);
-        assert_eq!(
-            shell.argv(Some("/bin/zsh")),
-            ["/bin/zsh", "-lc", "pi --mode rpc"]
-        );
-        assert_eq!(shell.argv(None), ["/bin/sh", "-lc", "pi --mode rpc"]);
     }
 
     #[test]
     fn validation() {
-        spec(Exec::Shell("cat".into())).validate().unwrap();
-        let wrapper = Exec::Argv(vec!["sh".into(), "-lc".into(), "exec cat".into()]);
-        spec(wrapper).validate().unwrap();
+        spec(&["sh", "-lc", "exec cat"]).validate().unwrap();
 
         let bad = [
-            (spec(Exec::Argv(vec![])), "empty argv"),
-            (spec(Exec::Shell(" ".into())), "empty shell"),
-            (spec(Exec::Argv(vec!["a\0".into()])), "nul"),
+            (spec(&[]), "empty argv"),
+            (spec(&[""]), "empty program"),
+            (spec(&["a\0"]), "nul"),
             (
                 SpawnSpec {
                     kind: ProcessKind::Unknown,
-                    ..spec(Exec::Shell("x".into()))
+                    ..spec(&["x"])
                 },
                 "unknown kind",
             ),
             (
                 SpawnSpec {
                     cwd: "rel".into(),
-                    ..spec(Exec::Shell("x".into()))
+                    ..spec(&["x"])
                 },
                 "cwd",
             ),
             (
                 SpawnSpec {
-                    timeout_ms: Some(0),
-                    ..spec(Exec::Shell("x".into()))
-                },
-                "timeout",
-            ),
-            (
-                SpawnSpec {
                     max_line_bytes: Some(MAX_LINE_BYTES + 1),
-                    ..spec(Exec::Shell("x".into()))
+                    ..spec(&["x"])
                 },
                 "cap",
-            ),
-            (
-                SpawnSpec {
-                    stdin: StdinMode::Unknown,
-                    ..spec(Exec::Shell("x".into()))
-                },
-                "stdin",
             ),
         ];
         for (spec, what) in bad {

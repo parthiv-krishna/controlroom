@@ -7,14 +7,13 @@ use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::sync::{Mutex, PoisonError};
 
-use controlroom_transcript::StdinMode;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 /// A spawned child and its stdio pipes.
 pub(crate) struct Spawned {
     pub child: Child,
-    pub stdin: Option<ChildStdin>,
+    pub stdin: ChildStdin,
     pub stdout: ChildStdout,
     pub stderr: ChildStderr,
 }
@@ -24,28 +23,24 @@ pub(crate) fn spawn(
     argv: &[String],
     cwd: &Path,
     env: Vec<(String, String)>,
-    stdin: StdinMode,
 ) -> io::Result<Spawned> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty argv"))?;
-    let stdin_cfg = match stdin {
-        StdinMode::Null => Stdio::null(),
-        StdinMode::Pipe | StdinMode::Unknown => Stdio::piped(),
-    };
     let mut child = Command::new(program)
         .args(args)
         .current_dir(cwd)
         .envs(env)
-        .stdin(stdin_cfg)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()?;
+    let stdin = child.stdin.take().ok_or_else(|| missing("stdin"))?;
     let stdout = child.stdout.take().ok_or_else(|| missing("stdout"))?;
     let stderr = child.stderr.take().ok_or_else(|| missing("stderr"))?;
     Ok(Spawned {
-        stdin: child.stdin.take(),
+        stdin,
         stdout,
         stderr,
         child,

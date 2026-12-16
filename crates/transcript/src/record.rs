@@ -79,8 +79,6 @@ pub struct ExitInfo {
 pub enum StopCause {
     /// A client sent `terminate`.
     Terminate,
-    /// The spawn spec's timeout elapsed.
-    Timeout,
     /// The supervisor itself received SIGTERM or SIGINT.
     Signal,
     /// A cause this version doesn't know.
@@ -96,20 +94,6 @@ pub enum ProcessKind {
     Agent,
     /// A kind this version doesn't know.
     #[default]
-    #[serde(other)]
-    Unknown,
-}
-
-/// What the child's stdin is connected to.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StdinMode {
-    /// A pipe the supervisor keeps open; clients write lines to it.
-    #[default]
-    Pipe,
-    /// `/dev/null`.
-    Null,
-    /// A mode this version doesn't know.
     #[serde(other)]
     Unknown,
 }
@@ -130,11 +114,6 @@ pub struct Meta {
     pub argv: Vec<String>,
     /// The child's working directory.
     pub cwd: String,
-    /// What the child's stdin is connected to.
-    pub stdin: StdinMode,
-    /// The run timeout, if any.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub timeout_ms: Option<u64>,
     /// Longest stdio line logged in full; longer lines are truncated.
     pub max_line_bytes: u64,
     /// Opaque labels from the spawn spec (for example the driver name).
@@ -321,18 +300,18 @@ mod tests {
             r#"{"seq":4,"ts":11,"dir":"exit","code":null,"signal":9}"#,
         );
 
-        let timed_out = Record {
+        let terminated = Record {
             seq: 5,
             ts: 12,
             body: Body::Exit(ExitInfo {
                 code: None,
                 signal: Some(15),
-                cause: Some(StopCause::Timeout),
+                cause: Some(StopCause::Terminate),
             }),
         };
         round_trip(
-            &timed_out,
-            r#"{"seq":5,"ts":12,"dir":"exit","code":null,"signal":15,"cause":"timeout"}"#,
+            &terminated,
+            r#"{"seq":5,"ts":12,"dir":"exit","code":null,"signal":15,"cause":"terminate"}"#,
         );
     }
 
@@ -347,8 +326,6 @@ mod tests {
                 kind: ProcessKind::Agent,
                 argv: vec!["sh".into(), "-c".into(), "true".into()],
                 cwd: "/home/alice".into(),
-                stdin: StdinMode::Null,
-                timeout_ms: Some(1000),
                 max_line_bytes: 64,
                 labels: BTreeMap::from([("driver".into(), "pi".into())]),
                 child_pid: 2,
@@ -368,7 +345,6 @@ mod tests {
         };
         assert_eq!(meta.format, 9);
         assert_eq!(meta.kind, ProcessKind::Unknown);
-        assert_eq!(meta.stdin, StdinMode::Unknown);
     }
 
     #[test]

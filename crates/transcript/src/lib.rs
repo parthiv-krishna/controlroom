@@ -8,7 +8,7 @@
 //! {"seq":2,"ts":1700000000001,"dir":"in","raw":"{\"id\":\"1\",\"type\":\"get_state\"}"}
 //! {"seq":3,"ts":1700000000005,"dir":"out","raw":"{\"id\":\"1\",\"type\":\"response\",...}"}
 //! {"seq":4,"ts":1700000000006,"dir":"stderr","raw":"a very long li","truncated":81234}
-//! {"seq":5,"ts":1700000000100,"dir":"exit","code":null,"signal":15,"cause":"timeout"}
+//! {"seq":5,"ts":1700000000100,"dir":"exit","code":null,"signal":15,"cause":"terminate"}
 //! ```
 //!
 //! - `seq` is monotonic from 1 across the whole file. A later supervisor for the same
@@ -42,8 +42,8 @@ mod writer;
 pub use index::index_path;
 pub use reader::{PartialTail, ReadAll, ReadError, Reader, read_all};
 pub use record::{
-    Body, ExitInfo, FORMAT_VERSION, Line, Meta, ProcessKind, Record, StdinMode, StopCause,
-    UnknownBody, unix_ms_now,
+    Body, ExitInfo, FORMAT_VERSION, Line, Meta, ProcessKind, Record, StopCause, UnknownBody,
+    unix_ms_now,
 };
 pub use scan::MAX_RECORD_BYTES;
 pub use writer::{OpenReport, Syncer, Writer};

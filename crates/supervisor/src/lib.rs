@@ -15,9 +15,9 @@
 //!
 //! # API (for the daemon)
 //!
-//! - [`SpawnSpec`]: `{kind: agent, exec: {argv}|{shell}, cwd, env_file?, stdin: pipe|null,
-//!   timeout_ms?, max_line_bytes?, labels}`. A wrapped launch is a plain argv such as
-//!   `$SHELL -lc 'exec <cmd>'`.
+//! - [`SpawnSpec`]: `{kind: agent, argv, cwd, env_file?, max_line_bytes?, labels}`. A
+//!   wrapped launch is a plain argv such as `$SHELL -lc 'exec <cmd>'`. The child's stdin
+//!   is a pipe.
 //! - [`Paths`]: the process directory and the socket path (mind [`SUN_PATH_MAX`]).
 //! - [`launch`] starts a detached supervisor and returns its [`SupervisorInfo`];
 //!   [`read_info`] finds the one a running supervisor left in its directory.
@@ -64,8 +64,8 @@
 //! - `write {line}` (writer only): queues the line; the logger appends an `in`
 //!   record, fsyncs, answers `{seq}`, then hands `line + "\n"` to the child's stdin.
 //!   Writes from all connections apply in arrival order. Refused with
-//!   `line_too_long` above `max_line_bytes`, `no_stdin` for `stdin: null`, and
-//!   `child_exited` once the child is reaped, so no `in` record follows `exit`.
+//!   `line_too_long` above `max_line_bytes` and `child_exited` once the child is
+//!   reaped, so no `in` record follows `exit`.
 //! - `barrier`: answers `{durable_seq}` once every write accepted before it is
 //!   logged and fsynced. A daemon that just took over the writer role uses it to
 //!   end its in-doubt state.
@@ -85,8 +85,6 @@
 //! - fsyncs run on blocking threads, never on the async worker; pumps, the stdin
 //!   logger and writer, and the reaper are plain threads.
 //! - Output lines longer than `max_line_bytes` are cut and marked `truncated`.
-//! - `timeout_ms` terminates the group like `terminate` and records
-//!   `cause: "timeout"`.
 //! - When the child exits, the rest of its process group is SIGKILLed before the
 //!   exit record is written (processes that left the group are not tracked).
 //! - SIGHUP is ignored (pi exits on HUP, so it is never forwarded). SIGTERM/SIGINT
@@ -114,5 +112,5 @@ pub use proto::{
     SupervisorInfo, VERSION,
 };
 pub use spec::{
-    DEFAULT_MAX_LINE_BYTES, Exec, MAX_LINE_BYTES, SpawnSpec, SpecError, parse_env, read_env_file,
+    DEFAULT_MAX_LINE_BYTES, MAX_LINE_BYTES, SpawnSpec, SpecError, parse_env, read_env_file,
 };

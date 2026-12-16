@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use controlroom_transcript::{
-    Body, ExitInfo, FORMAT_VERSION, Meta, StdinMode, StopCause, Writer, unix_ms_now,
+    Body, ExitInfo, FORMAT_VERSION, Meta, StopCause, Writer, unix_ms_now,
 };
 use rustix::process::Signal;
 use tokio::net::UnixListener;
@@ -92,7 +92,6 @@ pub(crate) struct Shared {
     pub info: SupervisorInfo,
     pub log: Arc<Log>,
     pub group: Arc<Group>,
-    pub stdin: StdinMode,
     pub max_line_bytes: u64,
     pub ops: mpsc::Sender<LogOp>,
     /// Connection id holding the writer role.
@@ -171,7 +170,7 @@ async fn start(config: Config) -> anyhow::Result<Running> {
     spec.validate()?;
     paths.validate()?;
     let pid = std::process::id();
-    let argv = spec.argv(std::env::var("SHELL").ok().as_deref());
+    let argv = spec.argv.clone();
 
     // Before anything can send us one.
     let signals = Signals {
@@ -212,7 +211,7 @@ async fn start(config: Config) -> anyhow::Result<Running> {
         Some(path) => read_env_file(path)?,
         None => Vec::new(),
     };
-    let spawned = child::spawn(&argv, &spec.cwd, env, spec.stdin)
+    let spawned = child::spawn(&argv, &spec.cwd, env)
         .with_context(|| format!("spawning {argv:?} in {}", spec.cwd.display()))?;
     let child_pid = spawned.child.id();
     let group = Arc::new(Group::new(child_pid));
@@ -226,8 +225,6 @@ async fn start(config: Config) -> anyhow::Result<Running> {
         kind: spec.kind,
         argv,
         cwd: spec.cwd.to_string_lossy().into_owned(),
-        stdin: spec.stdin,
-        timeout_ms: spec.timeout_ms,
         max_line_bytes,
         labels: spec.labels.clone(),
         child_pid,
@@ -255,7 +252,6 @@ async fn start(config: Config) -> anyhow::Result<Running> {
         info: info.clone(),
         log: log.clone(),
         group: group.clone(),
-        stdin: spec.stdin,
         max_line_bytes,
         ops: ops_tx,
         writer_conn: Mutex::new(None),
@@ -266,14 +262,9 @@ async fn start(config: Config) -> anyhow::Result<Running> {
     });
 
     let pumps_done = started.pumps_done;
-    let stdin_tx = match started.stdin {
-        Some(pipe) => {
-            let (tx, rx) = std::sync::mpsc::sync_channel(STDIN_QUEUE);
-            spawn_thread("stdin", move || stdin::stdin_writer(pipe, rx))?;
-            Some(tx)
-        }
-        None => None,
-    };
+    let (stdin_tx, stdin_rx) = std::sync::mpsc::sync_channel(STDIN_QUEUE);
+    let pipe = started.stdin;
+    spawn_thread("stdin", move || stdin::stdin_writer(pipe, stdin_rx))?;
     let logger_log = log.clone();
     spawn_thread("logger", move || {
         stdin::logger(logger_log, ops_rx, stdin_tx)
@@ -288,12 +279,6 @@ async fn start(config: Config) -> anyhow::Result<Running> {
 
     tokio::spawn(handle_signals(shared.clone(), signals));
     tokio::spawn(periodic_sync(shared.clone()));
-    if let Some(timeout_ms) = spec.timeout_ms {
-        tokio::spawn(enforce_timeout(
-            shared.clone(),
-            Duration::from_millis(timeout_ms),
-        ));
-    }
     let (conns_done_tx, conns_done) = mpsc::channel(1);
     tokio::spawn(conn::accept_loop(
         shared.clone(),
@@ -344,7 +329,7 @@ struct StartedIo {
     /// Resolve when an output pump has logged everything.
     pumps_done: Vec<oneshot::Receiver<()>>,
     /// The stdin pipe, for the stdin writer.
-    stdin: Option<std::process::ChildStdin>,
+    stdin: std::process::ChildStdin,
 }
 
 /// Starts the output pumps.
@@ -528,17 +513,6 @@ async fn periodic_sync(shared: Arc<Shared>) {
                 diag!("fsync: {e}");
             }
         }
-    }
-}
-
-async fn enforce_timeout(shared: Arc<Shared>, timeout: Duration) {
-    let mut exit = shared.exit.subscribe();
-    tokio::select! {
-        () = tokio::time::sleep(timeout) => {
-            diag!("timeout of {timeout:?} reached, terminating the child");
-            shared.terminate(DEFAULT_GRACE, StopCause::Timeout);
-        }
-        () = until_exited(&mut exit) => {}
     }
 }
 

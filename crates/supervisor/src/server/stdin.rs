@@ -37,11 +37,7 @@ pub(crate) enum LogOp {
 }
 
 /// The logger thread; ends when every [`LogOp`] sender is gone.
-pub(crate) fn logger(
-    log: Arc<Log>,
-    mut ops: mpsc::Receiver<LogOp>,
-    stdin: Option<SyncSender<Vec<u8>>>,
-) {
+pub(crate) fn logger(log: Arc<Log>, mut ops: mpsc::Receiver<LogOp>, stdin: SyncSender<Vec<u8>>) {
     let mut batch = Vec::with_capacity(BATCH);
     while let Some(first) = ops.blocking_recv() {
         batch.push(first);
@@ -51,15 +47,11 @@ pub(crate) fn logger(
                 Err(_) => break,
             }
         }
-        handle_batch(&log, batch.drain(..), stdin.as_ref());
+        handle_batch(&log, batch.drain(..), &stdin);
     }
 }
 
-fn handle_batch(
-    log: &Log,
-    batch: impl Iterator<Item = LogOp>,
-    stdin: Option<&SyncSender<Vec<u8>>>,
-) {
+fn handle_batch(log: &Log, batch: impl Iterator<Item = LogOp>, stdin: &SyncSender<Vec<u8>>) {
     let mut writes = Vec::new();
     let mut barriers = Vec::new();
     for op in batch {
@@ -80,9 +72,7 @@ fn handle_batch(
                 bytes.push(b'\n');
                 // A closed channel means the child's stdin is gone; the line is
                 // logged but undeliverable, and the exit record follows.
-                if let Some(stdin) = stdin {
-                    let _ = stdin.send(bytes);
-                }
+                let _ = stdin.send(bytes);
                 let _ = reply.send(Ok(seq));
             }
             for reply in barriers {

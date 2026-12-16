@@ -66,12 +66,9 @@ fn pi_runs_in_its_workdir_with_its_session_dirs_and_builtin_tools() {
     let state = f.host.dirs.state();
     let session_dir = state.join("sessions").join(SESSION);
 
-    let Exec::Argv(argv) = &prepared.request.spec.exec else {
-        panic!("expected an argv");
-    };
     assert_eq!(
-        argv,
-        &[
+        prepared.request.spec.argv,
+        [
             "/bin/sh",
             "-lc",
             "exec controlroom-pi --mode rpc --session-id 'a b'"

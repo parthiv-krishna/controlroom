@@ -29,8 +29,8 @@ use controlroom_credentials::agent_dir::{AgentDirError, BuiltAgentDir, build_ses
 use controlroom_credentials::{AbsPath, SessionId, SessionLayout};
 use controlroom_protocol::agentd::ModelDefaults;
 use controlroom_protocol::session::DriverKind;
-use controlroom_supervisor::{Exec, LaunchRequest, Paths, SpawnSpec};
-use controlroom_transcript::{ProcessKind, StdinMode};
+use controlroom_supervisor::{LaunchRequest, Paths, SpawnSpec};
+use controlroom_transcript::ProcessKind;
 
 use crate::config::agents::AgentEntry;
 use crate::config::credentials::CredentialSettings;
@@ -136,11 +136,9 @@ pub fn prepare(host: &Host, launch: &AgentLaunch) -> Result<PreparedLaunch, Laun
             id: launch.session.as_str().to_owned(),
             spec: SpawnSpec {
                 kind: ProcessKind::Agent,
-                exec: Exec::Argv(vec![host.shell.to_string(), "-lc".to_owned(), command]),
+                argv: vec![host.shell.to_string(), "-lc".to_owned(), command],
                 cwd: workdir.as_path().to_owned(),
                 env_file: Some(env_file.as_path().to_owned()),
-                stdin: StdinMode::Pipe,
-                timeout_ms: None,
                 max_line_bytes: None,
                 labels,
             },
