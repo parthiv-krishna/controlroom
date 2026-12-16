@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use controlroom_credentials::credentials_socket::{
     AccountRoute, AccountToken, Problem, ProblemKind,
 };
+use controlroom_credentials::fsutil::create_private_dir;
 use controlroom_credentials::presets::{self, CACHE_TTL_SECS, GATEWAY_API, PRESETS, Preset, Probe};
 use controlroom_credentials::route::{Endpoint, RoutePath};
 use controlroom_credentials::stand_ins::{PLACEHOLDER, jwt_payload, stand_in, synthetic_access};
@@ -52,7 +53,6 @@ use self::store::{Store, Stored, StoredProvider};
 use crate::broker::{Broker, Health};
 use crate::credential::{KeyStore, OAuthSource, Secret, capture_validity_secs, read_stored_token};
 use crate::dirs::Dirs;
-use crate::fsutil::create_private_dir;
 
 /// pi's thinking levels.
 pub const THINKING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -542,7 +542,8 @@ impl Models {
             }
             match self.configured(&ctx, id).await {
                 Ok(provider) => providers.push(provider),
-                Err(why) => tracing::info!(account = %id, "not configured for the agent: {why}"),
+                // The controller asks every minute: an info line would flood the journal.
+                Err(why) => tracing::debug!(account = %id, "not configured for the agent: {why}"),
             }
         }
         let mut defaults = ctx.stored.defaults.clone();

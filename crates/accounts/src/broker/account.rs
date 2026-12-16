@@ -232,17 +232,20 @@ impl Account {
             return;
         };
         let mut state = self.lock();
+        let now = UnixMillis::now();
+        // Only a new token that hasn't expired is a refresh (or a sign-in); an expired one
+        // leaves the refresh time, the problem and the backoff as they are.
         let fresh = token.as_ref().is_some_and(|new| {
-            state
-                .token
-                .as_ref()
-                .is_none_or(|old| old.expires_ms != new.expires_ms || old.access != new.access)
+            new.expires_ms > now.0
+                && state
+                    .token
+                    .as_ref()
+                    .is_none_or(|old| old.expires_ms != new.expires_ms || old.access != new.access)
         });
         if let (true, Some(new)) = (fresh, &token) {
             // A token seen when it appears is as old as the polling; one found at startup is
             // dated by its file, which other providers' changes also touch, so its lifetime is
             // unknown.
-            let now = UnixMillis::now();
             let first = state.stamp.is_none();
             state.refreshed_at = Some(if first {
                 UnixMillis(unix_ms(stamp.modified))

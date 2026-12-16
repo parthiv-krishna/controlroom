@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use controlroom_credentials::AbsPath;
+use controlroom_credentials::fsutil::create_private_dir;
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::broker::{self, Broker, BrokerConfig, Timing};
 use crate::credentials_socket::CredentialsSocket;
 use crate::dirs::Dirs;
-use crate::fsutil::create_private_dir;
 use crate::models::Models;
 use crate::users::group_id;
 

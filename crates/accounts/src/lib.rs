@@ -4,7 +4,7 @@
 //! gets) and the credentials socket for the egress processes (an account's route and token, to
 //! the agents that declare it). No agent ever sees a real credential.
 //!
-//! - [`dirs`], [`fsutil`], [`users`]: files and host names;
+//! - [`dirs`], [`users`]: files and host names;
 //! - [`credential`], [`broker`]: where credentials come from, and the token broker;
 //! - [`models`]: Settings › Models and the accounts as the agents see them;
 //! - [`api`], [`credentials_socket`], [`serve`]: the two sockets and the service;
@@ -15,7 +15,6 @@ pub mod broker;
 pub mod credential;
 pub mod credentials_socket;
 pub mod dirs;
-pub mod fsutil;
 pub mod login;
 pub mod models;
 pub mod serve;

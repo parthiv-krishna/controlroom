@@ -11,10 +11,10 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context, bail};
+use controlroom_credentials::fsutil::create_private_dir;
 use serde_json::Value;
 
 use crate::dirs::Dirs;
-use crate::fsutil::create_private_dir;
 
 /// Arguments of `controlroom-accounts login`.
 #[derive(Debug, clap::Args)]

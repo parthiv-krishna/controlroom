@@ -11,12 +11,12 @@
 use std::collections::BTreeMap;
 
 use controlroom_credentials::AbsPath;
+use controlroom_credentials::fsutil::{create_private_dir, write_private};
 use controlroom_credentials::presets;
 use controlroom_protocol::accounts::{Gateway, ModelDefaults, ProviderTest, StoredKey};
 use serde::{Deserialize, Serialize};
 
 use crate::credential::KeyStore;
-use crate::fsutil::{create_private_dir, write_private};
 
 /// One provider's entry in `providers.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -249,7 +249,7 @@ async fn a_failing_refresh_is_surfaced_until_a_new_sign_in() {
         refreshed_at,
         problem,
     } = w.broker.health(&source);
-    assert!(refreshed_at.is_some(), "the sign-in's own time");
+    assert_eq!(refreshed_at, None, "an expired sign-in is no refresh");
     assert_eq!(problem.as_deref(), Some(err.as_str()));
 
     // While it backs off, requests fail at once and start no refresh.
@@ -258,6 +258,20 @@ async fn a_failing_refresh_is_surfaced_until_a_new_sign_in() {
         assert!(w.token(&source, 600).await.is_err());
     }
     assert_eq!(refreshes(&source).len(), runs);
+
+    // Another expired token is no refresh either: the problem and the backoff stay.
+    write_token(
+        &source.agent_dir,
+        "auth.json",
+        "openai-codex",
+        "expired-too",
+        -2 * MINUTE,
+    );
+    let health = w.broker.health(&source);
+    assert_eq!(health.refreshed_at, None);
+    assert_eq!(health.problem.as_deref(), Some(err.as_str()));
+    assert!(w.token(&source, 600).await.is_err());
+    assert_eq!(refreshes(&source).len(), runs, "still backing off");
 
     // A new sign-in (Settings › Models, `controlroom-accounts login`) ends the problem.
     write_token(

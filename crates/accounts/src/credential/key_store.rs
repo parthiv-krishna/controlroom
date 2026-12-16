@@ -6,11 +6,11 @@
 
 use std::collections::BTreeMap;
 
+use controlroom_credentials::fsutil::write_private;
 use controlroom_credentials::{AbsPath, PathIoError};
 use serde::{Deserialize, Serialize};
 
 use super::{CredentialError, Secret};
-use crate::fsutil::write_private;
 
 /// The keys of a key store file. `Debug` doesn't print them.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
