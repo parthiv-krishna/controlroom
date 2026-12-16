@@ -32,8 +32,28 @@ pub struct ManifestAgent {
     pub vsock_socket: String,
     /// The user its egress runs as: the credentials socket names the agent by it.
     pub egress_user: String,
+    /// Its egress's request log (JSON lines; `<path>.1` and on are the rotated files, newest
+    /// first).
+    pub egress_log: String,
     /// The model accounts the agent may use (`models.accounts`).
     pub accounts: Vec<String>,
+    /// The VM's memory in MiB.
+    pub memory: u32,
+    /// The VM's virtual CPUs.
+    pub vcpus: u32,
+    /// Its file routes: names and hosts only.
+    pub routes: Vec<ManifestRoute>,
+    /// Its egress's CONNECT allowlist.
+    pub egress_allow: Vec<String>,
+}
+
+/// A file route of an agent, as the manifest names it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ManifestRoute {
+    /// The route's name.
+    pub name: String,
+    /// The host the guest reaches it at.
+    pub host: String,
 }
 
 /// Why a manifest can't be used.
@@ -79,12 +99,15 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const ALPHA: &str = r#"{"name": "agent-alpha", "memory": 2048,
+    const ALPHA: &str = r#"{"name": "agent-alpha", "memory": 2048, "vcpus": 2,
         "vm_unit": "microvm@agent-alpha.service",
         "vm_state_dir": "/var/lib/microvms/agent-alpha",
         "vsock_socket": "/run/controlroom-agents/agent-alpha/vsock.sock",
+        "egress_unit": "controlroom-egress-agent-alpha.service",
         "egress_user": "cr-egress-agent-alpha", "accounts": ["work"],
-        "routes": [{"name": "forge", "host": "forge.internal"}]}"#;
+        "egress_log": "/var/log/controlroom-egress/agent-alpha/egress.jsonl",
+        "routes": [{"name": "forge", "host": "forge.internal"}],
+        "egress_allow": ["*.example.org"]}"#;
 
     #[test]
     fn version_1_with_unknown_fields() {
@@ -96,6 +119,15 @@ mod tests {
             ("agent-alpha", &["work".to_owned()][..])
         );
         assert_eq!(alpha.vm_unit, "microvm@agent-alpha.service");
+        assert_eq!((alpha.memory, alpha.vcpus), (2048, 2));
+        assert_eq!(
+            alpha.routes,
+            [ManifestRoute {
+                name: "forge".into(),
+                host: "forge.internal".into()
+            }]
+        );
+        assert_eq!(alpha.egress_allow, ["*.example.org"]);
         assert!(manifest.by_egress_user("nobody").is_none());
         assert!(matches!(
             Manifest::parse(r#"{"version": 2, "agents": []}"#),

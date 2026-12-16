@@ -12,6 +12,7 @@
 //! pass-through command fails with `timeout` and is never queued by the server.
 
 mod agents;
+mod egress;
 mod hello;
 mod people;
 mod push;
@@ -21,6 +22,7 @@ mod state;
 mod tasks;
 
 pub use agents::*;
+pub use egress::*;
 pub use hello::*;
 pub use people::*;
 pub use push::*;
@@ -160,6 +162,8 @@ pub mod methods {
         AgentStop = "agent.stop" (AgentRef) -> Ack;
         /// Restart an agent's VM, which boots its declared configuration.
         AgentRestart = "agent.restart" (AgentRef) -> Ack;
+        /// A page of an agent's egress log, newest first.
+        AgentEgressLog = "agent.egress_log" (EgressLogParams) -> EgressLogPage;
         /// To the agent's daemon: the harnesses it can run.
         AgentsList = "agents.list" (AgentRef) -> AgentsListResult;
         /// To the agent's daemon: its settings.

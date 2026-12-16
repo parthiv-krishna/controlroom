@@ -128,17 +128,26 @@ fn summary() -> SessionSummary {
             children: 1,
             asks: 0,
         },
-        options: vec![SessionOption {
-            id: "thinking".into(),
-            label: "Thinking".into(),
-            control: OptionControl::Select {
-                value: "medium".into(),
-                choices: vec![OptionChoice {
-                    value: "medium".into(),
-                    label: "Medium".into(),
-                }],
+        options: vec![
+            SessionOption {
+                id: "model".into(),
+                label: "Model".into(),
+                control: OptionControl::Model {
+                    value: "work/m1".into(),
+                },
             },
-        }],
+            SessionOption {
+                id: "thinking".into(),
+                label: "Thinking".into(),
+                control: OptionControl::Select {
+                    value: "medium".into(),
+                    choices: vec![OptionChoice {
+                        value: "medium".into(),
+                        label: "Medium".into(),
+                    }],
+                },
+            },
+        ],
         agent_live: true,
         resumable: true,
         model_unreachable: None,
@@ -197,7 +206,7 @@ fn summary_json() -> Value {
         }],
         "todo": {"done": 2, "total": 5, "auto_continue": "on"},
         "live_work": {"children": 1, "asks": 0},
-        "options": [{
+        "options": [{"id": "model", "label": "Model", "kind": "model", "value": "work/m1"}, {
             "id": "thinking",
             "label": "Thinking",
             "kind": "select",
@@ -1036,11 +1045,72 @@ fn the_agents_model_configuration() {
                 state: AgentState::Failed,
                 config_changed: true,
                 error: Some("its agent daemon speaks protocol 2.0, this controller 1.0".into()),
+                declaration: AgentDeclaration {
+                    memory: 2048,
+                    vcpus: 2,
+                    accounts: vec!["work".into()],
+                    routes: vec![AgentRoute {
+                        name: "forge".into(),
+                        host: "forge.internal".into(),
+                    }],
+                    egress_allow: vec!["*.example.org".into()],
+                },
             },
         },
         json!({"kind": "agent_changed", "agent": {"name": "agent-alpha", "state": "failed",
                "config_changed": true,
-               "error": "its agent daemon speaks protocol 2.0, this controller 1.0"}}),
+               "error": "its agent daemon speaks protocol 2.0, this controller 1.0",
+               "declaration": {"memory": 2048, "vcpus": 2, "accounts": ["work"],
+                   "routes": [{"name": "forge", "host": "forge.internal"}],
+                   "egress_allow": ["*.example.org"]}}}),
+    );
+    // An agent's egress log, a page at a time.
+    let call = UiRequest::from_parts(
+        "agent.egress_log",
+        json!({"agent": "agent-alpha", "limit": 50, "filter": "denied"}),
+    )
+    .unwrap();
+    assert_eq!(
+        call,
+        UiRequest::AgentEgressLog(EgressLogParams {
+            agent: AgentId::new("agent-alpha"),
+            before: None,
+            limit: 50,
+            filter: EgressLogFilter::Denied,
+        })
+    );
+    golden(
+        &EgressLogPage {
+            entries: vec![EgressLogEntry {
+                ts: UnixMillis(5),
+                kind: EgressKind::Connect,
+                method: Some("CONNECT".into()),
+                host: Some("example.net".into()),
+                port: Some(443),
+                route: None,
+                path: None,
+                status: Some(403),
+                decision: EgressDecision::Denied,
+                reason: Some("not on the allowlist".into()),
+                suppressed: None,
+            }],
+            next_before: Some(UnixMillis(5)),
+        },
+        json!({"entries": [{"ts": 5, "kind": "connect", "method": "CONNECT", "host": "example.net",
+               "port": 443, "route": null, "path": null, "status": 403, "decision": "denied",
+               "reason": "not on the allowlist", "suppressed": null}], "next_before": 5}),
+    );
+    // With two agents, a push names the agent.
+    golden(
+        &PushPayload {
+            session_id: sid(),
+            name: "Fix tests".into(),
+            agent: Some(AgentId::new("agent-beta")),
+            state: PushState::Approval,
+            url: format!("#/s/{SID}"),
+        },
+        json!({"session_id": SID, "name": "Fix tests", "agent": "agent-beta", "state": "approval",
+               "url": format!("#/s/{SID}")}),
     );
     golden(
         &StateEvent::AgentRemoved {

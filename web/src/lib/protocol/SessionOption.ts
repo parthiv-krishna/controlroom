@@ -21,7 +21,11 @@ value: string,
 /**
  * The available choices.
  */
-choices: Array<OptionChoice>, } | { "kind": "bool", 
+choices: Array<OptionChoice>, } | { "kind": "model", 
+/**
+ * The current model.
+ */
+value: string, } | { "kind": "bool", 
 /**
  * The current value.
  */

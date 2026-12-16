@@ -216,6 +216,13 @@ pub enum OptionControl {
         /// The available choices.
         choices: Vec<OptionChoice>,
     },
+    /// Pick one of the agent's models (`<provider>/<model id>`). The choices aren't in the
+    /// summary: they are the agent's catalog (`models.catalog`; in the UI API, the models of
+    /// `models.list` on the agent's declared accounts).
+    Model {
+        /// The current model.
+        value: String,
+    },
     /// On or off.
     Bool {
         /// The current value.

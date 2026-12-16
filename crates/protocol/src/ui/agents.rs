@@ -38,6 +38,32 @@ pub struct Agent {
     pub config_changed: bool,
     /// Why it is `failed`.
     pub error: Option<String>,
+    /// What its Nix file declares (from the agent manifest).
+    pub declaration: AgentDeclaration,
+}
+
+/// What an agent's Nix file declares, as far as the UI shows it: no secrets, no upstreams.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AgentDeclaration {
+    /// The VM's memory in MiB.
+    pub memory: u32,
+    /// The VM's virtual CPUs.
+    pub vcpus: u32,
+    /// The model accounts it may use (account ids, as in Settings › Models).
+    pub accounts: Vec<String>,
+    /// Its file routes (forge, declared HTTP APIs, binary caches).
+    pub routes: Vec<AgentRoute>,
+    /// The hosts a CONNECT may reach (`host[:port]`, `*.domain`).
+    pub egress_allow: Vec<String>,
+}
+
+/// A file route of an agent's egress.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AgentRoute {
+    /// The route's name.
+    pub name: String,
+    /// The host the guest reaches it at.
+    pub host: String,
 }
 
 /// Params of the calls addressed to one agent: `agent.start`, `agent.stop`, `agent.restart`,

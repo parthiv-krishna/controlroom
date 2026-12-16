@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::SessionId;
+use crate::ids::{AgentId, SessionId};
 
 /// What a pushed session needs from the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -32,6 +32,8 @@ pub struct PushPayload {
     pub session_id: SessionId,
     /// The session's display name, the notification's title.
     pub name: String,
+    /// The session's agent, when two or more agents are declared (the notification names it).
+    pub agent: Option<AgentId>,
     /// What the session needs.
     pub state: PushState,
     /// The deep link, relative to the app root (`#/s/<id>`).

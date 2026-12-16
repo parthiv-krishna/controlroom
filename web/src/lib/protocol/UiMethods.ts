@@ -13,6 +13,8 @@ import type { DeviceRefParams } from "./DeviceRefParams";
 import type { DevicesRegisterParams } from "./DevicesRegisterParams";
 import type { DevicesRenameParams } from "./DevicesRenameParams";
 import type { DoctorReport } from "./DoctorReport";
+import type { EgressLogPage } from "./EgressLogPage";
+import type { EgressLogParams } from "./EgressLogParams";
 import type { LoginCancelParams } from "./LoginCancelParams";
 import type { LoginInputParams } from "./LoginInputParams";
 import type { LoginStartParams } from "./LoginStartParams";
@@ -303,6 +305,10 @@ export type UiMethods = {
    * Restart an agent's VM, which boots its declared configuration.
    */
   "agent.restart": { params: AgentRef, result: Ack },
+  /**
+   * A page of an agent's egress log, newest first.
+   */
+  "agent.egress_log": { params: EgressLogParams, result: EgressLogPage },
   /**
    * To the agent's daemon: the harnesses it can run.
    */
