@@ -3,4 +3,4 @@
 /**
  * Where a provider's configuration comes from.
  */
-export type ProviderSource = "none" | "ui" | "server" | "unknown";
+export type ProviderSource = "none" | "ui" | "unknown";

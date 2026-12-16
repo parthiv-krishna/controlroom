@@ -41,6 +41,18 @@ pub struct StateSnapshot {
     pub schedules: Vec<Schedule>,
     /// Every device of the user.
     pub devices: Vec<Device>,
+    /// The agent sessions run on.
+    pub agent: AgentLink,
+}
+
+/// The agent the controller runs sessions on (the manifest's), and whether it is reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AgentLink {
+    /// The agent's name; `null` when no agent is declared, so no session can run.
+    pub name: Option<String>,
+    /// The controller is connected to the agent's daemon. While it isn't (the agent is
+    /// stopped or starting), session commands fail with `timeout`.
+    pub reachable: bool,
 }
 
 /// Result of `state.subscribe`. With a `snapshot` (fresh start, another epoch, or a cursor too
@@ -109,6 +121,11 @@ pub enum StateEvent {
     DeviceRemoved {
         /// The device.
         device_id: DeviceId,
+    },
+    /// The agent link changed (the agent's daemon connected or went away).
+    AgentChanged {
+        /// The link now.
+        agent: AgentLink,
     },
     /// An event this build doesn't know; ignore it (the rev still counts).
     #[serde(other)]

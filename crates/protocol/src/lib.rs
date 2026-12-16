@@ -1,11 +1,15 @@
 //! Wire types for controlroom's JSON-RPC APIs, and the source of the generated TypeScript in
 //! `web/src/lib/protocol/` (UI API) and `extensions/pi/src/protocol/` (agent API). See `docs/protocol.md` for the overview.
 //!
-//! pi runs on the server, in the agent daemon (`controlroom-agentd`). The APIs:
+//! pi runs in an agent's VM, under its agent daemon (`controlroom-agentd`). The APIs:
 //!
-//! - [`agentd`]: controller ↔ `controlroom-agentd` (sessions, settings, models);
+//! - [`agentd`]: controller ↔ `controlroom-agentd` (sessions, settings, the agent's models);
+//! - [`accounts`]: controller ↔ `controlroom-accounts` (Settings › Models);
 //! - [`agent`]: the agent's extension (`@controlroom/pi`) ↔ the agent daemon, per session;
 //! - [`ui`]: browser ↔ controller.
+//!
+//! [`manifest`] is the agent manifest the host module writes (agents, their sockets and
+//! accounts).
 //!
 //! Areas:
 //! - [`ids`]: ULID and string ids, `RemotePath`, `UnixMillis`, `Seq`, `Rev`;
@@ -31,11 +35,13 @@
 #[macro_use]
 mod macros;
 
+pub mod accounts;
 pub mod agent;
 pub mod agentd;
 pub mod error;
 pub mod ids;
 pub mod jsonrpc;
+pub mod manifest;
 pub mod session;
 pub mod timeline;
 pub mod typescript;

@@ -2,7 +2,7 @@
 import type { UsageTotals } from "./UsageTotals";
 
 /**
- * An account's usage by the agent daemon's sessions (deleted sessions no longer count), in
+ * An account's usage by the agent's sessions (deleted sessions no longer count), in
  * hourly buckets: the last 24 hours, the last 7 days, and all time.
  */
 export type AccountUsage = { 

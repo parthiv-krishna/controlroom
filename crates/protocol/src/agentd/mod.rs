@@ -1,15 +1,16 @@
-//! The agent daemon API: controller ↔ `controlroom-agentd`, over the local unix socket
-//! `/run/controlroom-agent/agentd.sock`.
+//! The agent daemon API: controller ↔ `controlroom-agentd` in an agent's VM, over vsock port
+//! 1024 (the controller reaches it through cloud-hypervisor's hybrid vsock socket; a local
+//! debugging client through the daemon's unix socket in the VM).
 //!
-//! The agent daemon runs every pi session on the server and delivers mailbox messages between
+//! The agent daemon runs every pi session of its agent and delivers mailbox messages between
 //! them itself, so it never calls the controller.
 //!
 //! **Connection lifecycle:**
 //! 1. `hello` first (`hello_required` otherwise), with the single-controller rule
 //!    ([`ClientRole`]; `controlroom-agentd ctl` uses the debug role).
-//! 2. The controller subscribes with `sessions.subscribe {since_rev}` and
-//!    `session.subscribe {id, since_seq}` per open session. After a reconnect it resubscribes
-//!    with the last `rev` / `head_seq`.
+//! 2. The controller pushes the agent's model accounts (`models.configure`), then subscribes
+//!    with `sessions.subscribe {since_rev}` and `session.subscribe {id, since_seq}` per open
+//!    session. After a reconnect it does the same, from the last `rev` / `head_seq`.
 //! 3. Mutating commands carry an `op_id`; repeating one returns the original result.
 //!
 //! The session-scoped command types, the `hello` types and the settings live here; the UI API
@@ -117,34 +118,11 @@ pub mod methods {
         /// Change the settings.
         SettingsSet = "settings.set" (SettingsSetParams) -> DaemonSettings;
 
-        /// Settings › Models: every provider, the models and the defaults.
-        ModelsList = "models.list" (NoParams) -> ModelsState;
-        /// Add or replace a provider's API key.
-        ModelsSetKey = "models.set_key" (ModelsSetKeyParams) -> ModelsState;
-        /// Add or edit a custom gateway.
-        ModelsSetGateway = "models.set_gateway" (ModelsSetGatewayParams) -> ModelsState;
-        /// Remove a provider's API key, or a gateway.
-        ModelsRemove = "models.remove" (ModelsProviderParams) -> ModelsState;
-        /// Sign out of a subscription.
-        ModelsSignOut = "models.sign_out" (ModelsProviderParams) -> ModelsState;
-        /// Test a provider with one cheap request.
-        ModelsTest = "models.test" (ModelsProviderParams) -> ModelsState;
-        /// Set the defaults of new sessions.
-        ModelsSetDefaults = "models.set_defaults" (ModelsSetDefaultsParams) -> ModelsState;
-        /// Start signing in to a subscription.
-        ModelsLoginStart = "models.login_start" (LoginStartParams) -> LoginState;
-        /// Answer a sign-in step.
-        ModelsLoginInput = "models.login_input" (LoginInputParams) -> LoginState;
-        /// Wait for a sign-in's next step.
-        ModelsLoginWait = "models.login_wait" (LoginWaitParams) -> LoginState;
-        /// Cancel a sign-in.
-        ModelsLoginCancel = "models.login_cancel" (LoginCancelParams) -> LoginState;
-        /// Add a named account to a provider.
-        ModelsAddAccount = "models.add_account" (ModelsAddAccountParams) -> ModelsState;
-        /// Rename an account.
-        ModelsRenameAccount = "models.rename_account" (ModelsRenameAccountParams) -> ModelsState;
-        /// The accounts of providers with several (cheap; for labeling models).
-        ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
+        /// The agent's model accounts as its pi sees them (idempotent: an unchanged agent dir
+        /// changes nothing).
+        ModelsConfigure = "models.configure" (ModelsConfigureParams) -> Ack;
+        /// The models the agent's pi offers with its accounts, and their usage.
+        ModelsCatalogGet = "models.catalog" (NoParams) -> ModelsCatalog;
     }
 }
 

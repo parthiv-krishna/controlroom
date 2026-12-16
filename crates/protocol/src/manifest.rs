@@ -1,0 +1,87 @@
+//! The agent manifest, version 1 (spec §14.2): `/etc/controlroom/agents.json`, written by the
+//! host module from the agents' declarations. It is how the controller finds its agents and how
+//! the accounts service tells which agent an egress process serves. Unknown fields are ignored;
+//! a manifest of another version is refused.
+
+use serde::Deserialize;
+
+/// The only manifest version this build reads.
+pub const MANIFEST_VERSION: u32 = 1;
+
+/// The manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Manifest {
+    /// Every declared agent.
+    pub agents: Vec<ManifestAgent>,
+}
+
+/// One declared agent (the fields this build reads).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ManifestAgent {
+    /// The agent's name, its id everywhere.
+    pub name: String,
+    /// The host side of the agent VM's vsock (cloud-hypervisor's hybrid vsock socket).
+    pub vsock_socket: String,
+    /// The user its egress runs as: the credentials socket names the agent by it.
+    pub egress_user: String,
+    /// The model accounts the agent may use (`models.accounts`).
+    pub accounts: Vec<String>,
+}
+
+/// Why a manifest can't be used.
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    /// Not valid JSON of the manifest's shape.
+    #[error("invalid agent manifest: {0}")]
+    Invalid(#[from] serde_json::Error),
+    /// Another version.
+    #[error("agent manifest version {0} (this build reads version {MANIFEST_VERSION})")]
+    Version(u32),
+}
+
+impl Manifest {
+    /// Parses a manifest.
+    pub fn parse(text: &str) -> Result<Self, ManifestError> {
+        #[derive(Deserialize)]
+        struct Versioned {
+            version: u32,
+        }
+        let Versioned { version } = serde_json::from_str(text)?;
+        if version != MANIFEST_VERSION {
+            return Err(ManifestError::Version(version));
+        }
+        Ok(serde_json::from_str(text)?)
+    }
+
+    /// The agent whose egress runs as `user`.
+    pub fn by_egress_user(&self, user: &str) -> Option<&ManifestAgent> {
+        self.agents.iter().find(|a| a.egress_user == user)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_1_with_unknown_fields() {
+        let manifest = Manifest::parse(
+            r#"{"version": 1, "agents": [{"name": "agent-alpha", "memory": 2048,
+                "vsock_socket": "/run/controlroom-agents/agent-alpha/vsock.sock",
+                "egress_user": "cr-egress-agent-alpha", "accounts": ["work"],
+                "routes": [{"name": "forge", "host": "forge.internal"}]}]}"#,
+        )
+        .unwrap();
+        let alpha = manifest.by_egress_user("cr-egress-agent-alpha").unwrap();
+        assert_eq!(
+            (alpha.name.as_str(), &alpha.accounts[..]),
+            ("agent-alpha", &["work".to_owned()][..])
+        );
+        assert!(manifest.by_egress_user("nobody").is_none());
+        assert!(matches!(
+            Manifest::parse(r#"{"version": 2, "agents": []}"#),
+            Err(ManifestError::Version(2))
+        ));
+        assert!(Manifest::parse(r#"{"version": 1}"#).is_err());
+    }
+}

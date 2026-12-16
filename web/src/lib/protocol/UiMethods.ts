@@ -291,7 +291,7 @@ export type UiMethods = {
    */
   "todo.reorder": { params: TodoReorderParams, result: Ack },
   /**
-   * Pass-through: the agents the server can run.
+   * Pass-through: the agents the agent daemon can run.
    */
   "agents.list": { params: NoParams, result: AgentsListResult },
   /**
@@ -303,59 +303,59 @@ export type UiMethods = {
    */
   "settings.set": { params: SettingsSetParams, result: DaemonSettings },
   /**
-   * Pass-through: Settings › Models.
+   * To the accounts service: Settings › Models (the agent's catalog filled in).
    */
   "models.list": { params: NoParams, result: ModelsState },
   /**
-   * Pass-through: add or replace an API key.
+   * To the accounts service: add or replace an API key.
    */
   "models.set_key": { params: ModelsSetKeyParams, result: ModelsState },
   /**
-   * Pass-through: add or edit a custom gateway.
+   * To the accounts service: add or edit a custom gateway.
    */
   "models.set_gateway": { params: ModelsSetGatewayParams, result: ModelsState },
   /**
-   * Pass-through: remove an API key or a gateway.
+   * To the accounts service: remove an API key or a gateway.
    */
   "models.remove": { params: ModelsProviderParams, result: ModelsState },
   /**
-   * Pass-through: sign out of a subscription.
+   * To the accounts service: sign out of a subscription.
    */
   "models.sign_out": { params: ModelsProviderParams, result: ModelsState },
   /**
-   * Pass-through: test a provider.
+   * To the accounts service: test a provider.
    */
   "models.test": { params: ModelsProviderParams, result: ModelsState },
   /**
-   * Pass-through: set the defaults of new sessions.
+   * To the accounts service: set the defaults of new sessions.
    */
   "models.set_defaults": { params: ModelsSetDefaultsParams, result: ModelsState },
   /**
-   * Pass-through: start signing in to a subscription.
+   * To the accounts service: start signing in to a subscription.
    */
   "models.login_start": { params: LoginStartParams, result: LoginState },
   /**
-   * Pass-through: answer a sign-in step.
+   * To the accounts service: answer a sign-in step.
    */
   "models.login_input": { params: LoginInputParams, result: LoginState },
   /**
-   * Pass-through: wait for a sign-in's next step.
+   * To the accounts service: wait for a sign-in's next step.
    */
   "models.login_wait": { params: LoginWaitParams, result: LoginState },
   /**
-   * Pass-through: cancel a sign-in.
+   * To the accounts service: cancel a sign-in.
    */
   "models.login_cancel": { params: LoginCancelParams, result: LoginState },
   /**
-   * Pass-through: add a named account to a provider.
+   * To the accounts service: add a named account to a provider.
    */
   "models.add_account": { params: ModelsAddAccountParams, result: ModelsState },
   /**
-   * Pass-through: rename an account.
+   * To the accounts service: rename an account.
    */
   "models.rename_account": { params: ModelsRenameAccountParams, result: ModelsState },
   /**
-   * Pass-through: the accounts of providers with several.
+   * To the accounts service: the accounts of providers with several.
    */
   "models.accounts": { params: NoParams, result: ModelsAccounts },
   /**

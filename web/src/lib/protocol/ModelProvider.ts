@@ -52,11 +52,6 @@ gateway: Gateway | null,
  */
 test: ProviderTest | null, 
 /**
- * Set when the server's configuration also defines this provider: it wins, and what is
- * stored here is ignored until removed.
- */
-clash: string | null, 
-/**
  * The account's name, for a provider that can have several accounts (the first is named
  * `default` until renamed).
  */
@@ -70,6 +65,6 @@ account_of: string | null,
  */
 can_add_account: boolean, 
 /**
- * What sessions on this server used through this provider (this account).
+ * What the agent's sessions used through this provider (this account).
  */
 usage: AccountUsage | null, };

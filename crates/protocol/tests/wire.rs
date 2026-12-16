@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use controlroom_protocol::accounts::*;
 use controlroom_protocol::agentd::methods as dm;
 use controlroom_protocol::agentd::*;
 use controlroom_protocol::ids::*;
@@ -456,6 +457,7 @@ fn golden_session_create_with_a_first_prompt() {
         op_id: OpId::new("op-3"),
         name: None,
         parent_id: None,
+        workdir: None,
         prompt: Some(InitialPrompt {
             content: vec![ContentPart::text("fix the flaky test")],
             origin: PromptOrigin::User { device: None },
@@ -933,8 +935,7 @@ fn models_wire_shapes() {
     // A provider row from before accounts decodes without them.
     let old: ModelProvider = serde_json::from_value(json!({
         "id": "anthropic", "label": "Anthropic", "source": "ui", "takes_key": true,
-        "can_sign_in": true, "key": null, "signed_in": null, "gateway": null, "test": null,
-        "clash": null
+        "can_sign_in": true, "key": null, "signed_in": null, "gateway": null, "test": null
     }))
     .unwrap();
     assert_eq!(
@@ -947,13 +948,15 @@ fn models_wire_shapes() {
     assert!(!step.is_final() && LoginStep::TimedOut.is_final());
     let source: ProviderSource = serde_json::from_value(json!("vault")).unwrap();
     assert_eq!(source, ProviderSource::Unknown);
-    // The UI API passes every models.* method through to the agent daemon with the same params.
-    for method in AgentdRequest::METHODS
+    // The UI API passes every models.* method of the accounts service through with the same
+    // params, except the controller's own `models.configuration`.
+    for method in AccountsRequest::METHODS
         .iter()
-        .filter(|m| m.starts_with("models."))
+        .filter(|m| **m != "models.configuration")
     {
         assert!(UiRequest::METHODS.contains(method), "{method}");
     }
+    assert!(!UiRequest::METHODS.contains(&"models.configuration"));
     let call =
         UiRequest::from_parts("models.set_key", json!({"provider": "openai", "key": "k"})).unwrap();
     assert_eq!(call.method(), "models.set_key");
@@ -967,4 +970,72 @@ fn a_summary_without_notices_decodes_with_none_open() {
     let decoded: SessionSummary = serde_json::from_value(older).unwrap();
     assert!(decoded.notices.is_empty());
     assert_eq!(decoded.rollup.notices, 0);
+}
+
+#[test]
+fn the_agents_model_configuration() {
+    golden(
+        &ModelsConfigureParams {
+            providers: vec![ConfiguredProvider {
+                id: "anthropic-work".into(),
+                label: "Anthropic (work)".into(),
+                sign_in: false,
+                api: None,
+                base_url: "http://anthropic-work.models.internal".into(),
+                models: vec![json!({"id": "m1", "api": "anthropic-messages"})],
+                headers: Default::default(),
+                stand_in: "sk-ant-oat01-controlroom-placeholder".into(),
+            }],
+            defaults: ModelDefaults {
+                provider: Some("anthropic-work".into()),
+                model: Some("m1".into()),
+                thinking: None,
+            },
+        },
+        json!({
+            "providers": [{
+                "id": "anthropic-work", "label": "Anthropic (work)", "sign_in": false,
+                "api": null, "base_url": "http://anthropic-work.models.internal",
+                "models": [{"id": "m1", "api": "anthropic-messages"}], "headers": {},
+                "stand_in": "sk-ant-oat01-controlroom-placeholder"
+            }],
+            "defaults": {"provider": "anthropic-work", "model": "m1", "thinking": null}
+        }),
+    );
+    let method = AgentdRequest::from_parts(
+        "models.configure",
+        json!({"providers": [], "defaults": {"provider": null, "model": null, "thinking": null}}),
+    )
+    .unwrap();
+    assert_eq!(method.method(), "models.configure");
+    golden(
+        &ModelsCatalog {
+            models: vec![ModelChoice {
+                provider: "anthropic".into(),
+                id: "m1".into(),
+                name: "M1".into(),
+                reasoning: true,
+            }],
+            error: None,
+            usage: Default::default(),
+        },
+        json!({"models": [{"provider": "anthropic", "id": "m1", "name": "M1", "reasoning": true}],
+               "error": null, "usage": {}}),
+    );
+    golden(
+        &ModelsConfigurationParams {
+            accounts: vec!["work".into()],
+        },
+        json!({"accounts": ["work"]}),
+    );
+    // The agent link in the state feed.
+    golden(
+        &StateEvent::AgentChanged {
+            agent: AgentLink {
+                name: Some("agent-alpha".into()),
+                reachable: false,
+            },
+        },
+        json!({"kind": "agent_changed", "agent": {"name": "agent-alpha", "reachable": false}}),
+    );
 }

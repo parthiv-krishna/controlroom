@@ -4,6 +4,7 @@
 export type * from "./AccountUsage";
 export type * from "./Ack";
 export type * from "./AgentInfo";
+export type * from "./AgentLink";
 export type * from "./AgentSession";
 export type * from "./AgentStatus";
 export type * from "./AgentsListResult";

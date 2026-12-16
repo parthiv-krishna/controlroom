@@ -109,9 +109,9 @@ pub struct OpenNotice {
     pub origin_child: Option<SessionId>,
 }
 
-/// A provider whose credential the agent's model requests can't get: the agent daemon's token
-/// broker couldn't produce it (a sign-in that can't be refreshed, a key that can't be read), so
-/// the requests fail before they reach the provider.
+/// An account whose credential the agent's model requests can't get: the egress couldn't produce
+/// it (a sign-in that can't be refreshed, the accounts service unreachable) and answered its
+/// marked 503, so the requests fail before they reach the provider.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct CredentialProblem {
     /// The provider (account) id, as in Settings › Models.

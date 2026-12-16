@@ -3,7 +3,7 @@
 //! Sessions live on the agent daemon, and session commands pass through to it unchanged. The
 //! state feed (`state.subscribe`) aggregates the agent daemon's sessions and the controller's
 //! own data: tasks, contact grants, devices, schedules and push. `doctor.report` goes to the
-//! agent daemon.
+//! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]).
 //!
 //! **Connection lifecycle:** `hello` (with the device id), `devices.register`, then
 //! `state.subscribe {since}` and `session.subscribe {id, since_seq}` per open session. Session
@@ -27,6 +27,7 @@ pub use sessions::*;
 pub use state::*;
 pub use tasks::*;
 
+use crate::accounts::*;
 use crate::agentd::*;
 use crate::jsonrpc::{Ack, NoParams};
 use crate::session::Todo;
@@ -151,39 +152,39 @@ pub mod methods {
         TodoRemove = "todo.remove" (TodoRemoveParams) -> Ack;
         /// Pass-through: move a todo entry.
         TodoReorder = "todo.reorder" (TodoReorderParams) -> Ack;
-        /// Pass-through: the agents the server can run.
+        /// Pass-through: the agents the agent daemon can run.
         AgentsList = "agents.list" (NoParams) -> AgentsListResult;
         /// Pass-through: the agent daemon's settings.
         SettingsGet = "settings.get" (NoParams) -> DaemonSettings;
         /// Pass-through: change the agent daemon's settings.
         SettingsSet = "settings.set" (SettingsSetParams) -> DaemonSettings;
-        /// Pass-through: Settings › Models.
+        /// To the accounts service: Settings › Models (the agent's catalog filled in).
         ModelsList = "models.list" (NoParams) -> ModelsState;
-        /// Pass-through: add or replace an API key.
+        /// To the accounts service: add or replace an API key.
         ModelsSetKey = "models.set_key" (ModelsSetKeyParams) -> ModelsState;
-        /// Pass-through: add or edit a custom gateway.
+        /// To the accounts service: add or edit a custom gateway.
         ModelsSetGateway = "models.set_gateway" (ModelsSetGatewayParams) -> ModelsState;
-        /// Pass-through: remove an API key or a gateway.
+        /// To the accounts service: remove an API key or a gateway.
         ModelsRemove = "models.remove" (ModelsProviderParams) -> ModelsState;
-        /// Pass-through: sign out of a subscription.
+        /// To the accounts service: sign out of a subscription.
         ModelsSignOut = "models.sign_out" (ModelsProviderParams) -> ModelsState;
-        /// Pass-through: test a provider.
+        /// To the accounts service: test a provider.
         ModelsTest = "models.test" (ModelsProviderParams) -> ModelsState;
-        /// Pass-through: set the defaults of new sessions.
+        /// To the accounts service: set the defaults of new sessions.
         ModelsSetDefaults = "models.set_defaults" (ModelsSetDefaultsParams) -> ModelsState;
-        /// Pass-through: start signing in to a subscription.
+        /// To the accounts service: start signing in to a subscription.
         ModelsLoginStart = "models.login_start" (LoginStartParams) -> LoginState;
-        /// Pass-through: answer a sign-in step.
+        /// To the accounts service: answer a sign-in step.
         ModelsLoginInput = "models.login_input" (LoginInputParams) -> LoginState;
-        /// Pass-through: wait for a sign-in's next step.
+        /// To the accounts service: wait for a sign-in's next step.
         ModelsLoginWait = "models.login_wait" (LoginWaitParams) -> LoginState;
-        /// Pass-through: cancel a sign-in.
+        /// To the accounts service: cancel a sign-in.
         ModelsLoginCancel = "models.login_cancel" (LoginCancelParams) -> LoginState;
-        /// Pass-through: add a named account to a provider.
+        /// To the accounts service: add a named account to a provider.
         ModelsAddAccount = "models.add_account" (ModelsAddAccountParams) -> ModelsState;
-        /// Pass-through: rename an account.
+        /// To the accounts service: rename an account.
         ModelsRenameAccount = "models.rename_account" (ModelsRenameAccountParams) -> ModelsState;
-        /// Pass-through: the accounts of providers with several.
+        /// To the accounts service: the accounts of providers with several.
         ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
         /// Re-run the agent daemon's doctor checks.
         DoctorReportMethod = "doctor.report" (NoParams) -> DoctorReport;

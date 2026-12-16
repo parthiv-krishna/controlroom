@@ -2,9 +2,9 @@
 import type { UnixMillis } from "./UnixMillis";
 
 /**
- * A provider whose credential the agent's model requests can't get: the agent daemon's token
- * broker couldn't produce it (a sign-in that can't be refreshed, a key that can't be read), so
- * the requests fail before they reach the provider.
+ * An account whose credential the agent's model requests can't get: the egress couldn't produce
+ * it (a sign-in that can't be refreshed, the accounts service unreachable) and answered its
+ * marked 503, so the requests fail before they reach the provider.
  */
 export type CredentialProblem = { 
 /**

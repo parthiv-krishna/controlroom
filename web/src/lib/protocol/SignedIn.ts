@@ -2,7 +2,7 @@
 import type { UnixMillis } from "./UnixMillis";
 
 /**
- * A subscription sign-in in the server's pi `auth.json`.
+ * A subscription sign-in in the accounts service's pi `auth.json`.
  */
 export type SignedIn = { 
 /**
@@ -10,7 +10,7 @@ export type SignedIn = {
  */
 account: string | null, 
 /**
- * When the agent daemon last saw a fresh token: its own refresh, or a sign-in.
+ * When the accounts service last saw a fresh token: its own refresh, or a sign-in.
  */
 refreshed_at?: UnixMillis | null, 
 /**

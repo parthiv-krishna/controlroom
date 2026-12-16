@@ -8,22 +8,18 @@ import type { ModelProvider } from "./ModelProvider";
  */
 export type ModelsState = { 
 /**
- * The providers: presets, gateways and the server's.
+ * The providers: presets and gateways, each followed by its added accounts.
  */
 providers: Array<ModelProvider>, 
 /**
- * The models pi offers with the configured providers.
+ * The models the agent's pi offers with its accounts (the agent's catalog).
  */
 models: Array<ModelChoice>, 
 /**
- * Why `models` may be incomplete (pi couldn't be asked).
+ * Why `models` may be incomplete (the agent or its pi couldn't be asked).
  */
 models_error: string | null, 
 /**
- * The defaults set here; they win over the server's.
+ * The defaults set here; they win over the agent's pi settings.
  */
-defaults: ModelDefaults, 
-/**
- * The defaults in the server's pi `settings.json`.
- */
-server_defaults: ModelDefaults, };
+defaults: ModelDefaults, };
