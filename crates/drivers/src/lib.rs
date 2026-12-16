@@ -1,6 +1,6 @@
 //! Agent drivers: the only code that understands an agent's wire format (spec §6.2–§6.4).
 //!
-//! A driver is a **pure, deterministic state machine** over one session's transcript:
+//! A driver is a **pure, deterministic fold** over one session's transcript:
 //!
 //! - [`Driver::fold`] consumes transcript records in seq order and produces timeline ops (§7)
 //!   plus [`DriverEvent`]s for the runtime. Re-folding the same records from scratch must give

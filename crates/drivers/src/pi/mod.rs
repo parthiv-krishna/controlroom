@@ -238,7 +238,7 @@ impl Driver for PiDriver {
             }
             StartMode::Resume { native } => match &native.path {
                 Some(path) => args.extend(["--session".to_owned(), path.clone()]),
-                // `--session-id` opens the exact id in this project (never prompts).
+                // `--session-id` opens the exact id in this cwd's sessions (never prompts).
                 None => args.extend(["--session-id".to_owned(), native.id.clone()]),
             },
         }

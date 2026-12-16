@@ -71,7 +71,7 @@ impl Name {
 /// A hostname a credential route may name (`api.example.com`).
 ///
 /// Lowercase LDH labels only: no scheme, port, path or `*` wildcard, so an allowlist entry
-/// grants exactly one host. IPv4 literals and `localhost` are rejected so the proxy never
+/// allows exactly one host. IPv4 literals and `localhost` are rejected so the proxy never
 /// becomes a path to loopback services.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]

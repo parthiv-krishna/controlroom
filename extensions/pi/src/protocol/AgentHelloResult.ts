@@ -8,7 +8,7 @@ import type { SessionId } from "./SessionId";
  */
 export type AgentHelloResult = { 
 /**
- * The `controlroomd` software version.
+ * The agent daemon's software version.
  */
 daemon_version: string, 
 /**

@@ -51,7 +51,7 @@ struct Groups {
 
 impl AdditionalClaims for Groups {}
 
-struct Grant {
+struct CodeGrant {
     nonce: String,
     challenge: String,
     redirect_uri: String,
@@ -64,7 +64,7 @@ struct Idp {
     client_secret: String,
     key: CoreRsaPrivateSigningKey,
     user: Mutex<MockUser>,
-    grants: Mutex<HashMap<String, Grant>>,
+    code_grants: Mutex<HashMap<String, CodeGrant>>,
     access_tokens: Mutex<HashMap<String, MockUser>>,
     counter: AtomicU64,
 }
@@ -101,7 +101,7 @@ impl MockIdp {
             key: CoreRsaPrivateSigningKey::from_pem(RSA_PEM, Some(JsonWebKeyId::new("k1".into())))
                 .unwrap(),
             user: Mutex::new(user),
-            grants: Mutex::default(),
+            code_grants: Mutex::default(),
             access_tokens: Mutex::default(),
             counter: AtomicU64::new(1),
         });
@@ -175,9 +175,9 @@ async fn authorize(
         );
     }
     let code = s.unique("code");
-    s.grants.lock().unwrap().insert(
+    s.code_grants.lock().unwrap().insert(
         code.clone(),
-        Grant {
+        CodeGrant {
             nonce: get("nonce"),
             challenge: get("code_challenge"),
             redirect_uri: get("redirect_uri"),
@@ -214,36 +214,36 @@ async fn token(
     if get("grant_type") != "authorization_code" {
         return bad("unsupported_grant_type", "authorization_code only");
     }
-    let Some(grant) = s.grants.lock().unwrap().remove(&get("code")) else {
+    let Some(code_grant) = s.code_grants.lock().unwrap().remove(&get("code")) else {
         return bad("invalid_grant", "unknown or used code");
     };
-    if get("redirect_uri") != grant.redirect_uri {
+    if get("redirect_uri") != code_grant.redirect_uri {
         return bad("invalid_grant", "redirect_uri mismatch");
     }
     let challenge = BASE64URL_NOPAD.encode(&sha2::Sha256::digest(get("code_verifier").as_bytes()));
-    if challenge != grant.challenge {
+    if challenge != code_grant.challenge {
         return bad("invalid_grant", "PKCE verification failed");
     }
     let access_token = AccessToken::new(s.unique("access"));
     s.access_tokens
         .lock()
         .unwrap()
-        .insert(access_token.secret().clone(), grant.user.clone());
+        .insert(access_token.secret().clone(), code_grant.user.clone());
     let now = chrono::Utc::now();
     let claims = IdTokenClaims::<Groups, CoreGenderClaim>::new(
         IssuerUrl::new(s.issuer.clone()).unwrap(),
         vec![Audience::new(s.client_id.clone())],
         now + chrono::Duration::seconds(300),
         now,
-        StandardClaims::new(SubjectIdentifier::new(grant.user.subject.clone())),
+        StandardClaims::new(SubjectIdentifier::new(code_grant.user.subject.clone())),
         Groups {
-            groups: grant
+            groups: code_grant
                 .user
                 .groups_in_id_token
-                .then(|| grant.user.groups.clone()),
+                .then(|| code_grant.user.groups.clone()),
         },
     )
-    .set_nonce(Some(Nonce::new(grant.nonce)));
+    .set_nonce(Some(Nonce::new(code_grant.nonce)));
     let id_token = IdToken::<
         Groups,
         CoreGenderClaim,

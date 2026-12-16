@@ -180,7 +180,7 @@ pub struct Status {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{code:?}: {message}")]
 pub struct ErrorBody {
-    /// Machine-readable code.
+    /// A code programs match on.
     pub code: ErrorCode,
     /// Human-readable detail.
     pub message: String,

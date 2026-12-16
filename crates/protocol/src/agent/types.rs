@@ -22,7 +22,7 @@ pub struct AgentHelloParams {
 /// Result of the agent `hello`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct AgentHelloResult {
-    /// The `controlroomd` software version.
+    /// The agent daemon's software version.
     pub daemon_version: String,
     /// The agent protocol version the daemon speaks (same major as the extension's).
     pub protocol_version: ProtocolVersion,
