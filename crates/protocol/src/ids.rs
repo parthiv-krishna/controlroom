@@ -132,6 +132,11 @@ ulid_id! {
     /// notifications. Scoped to one connection.
     SubscriptionId
 }
+ulid_id! {
+    /// A terminal in an agent's VM (`terminal.open`), unique per agent daemon. The controller
+    /// keys it by its agent too, which it takes from the agent's connection.
+    TerminalId
+}
 
 // ---------------------------------------------------------------------------------------------
 // Controller-assigned ids
@@ -247,7 +252,9 @@ impl UnixMillis {
 /// A path where the agent runs: UTF-8, `/`-separated, and it may start with `~` (the agent's
 /// home), which only the agent daemon expands. Never a `std::path::Path`, because the
 /// controller's platform says nothing about the agent's. On the wire a plain string.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS,
+)]
 pub struct RemotePath(pub String);
 
 impl RemotePath {

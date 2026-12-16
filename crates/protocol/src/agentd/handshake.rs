@@ -6,7 +6,9 @@
 //! its subscriptions), so stale or half-open connections never block a reconnect.
 //!
 //! Debug clients (`controlroom-agentd ctl`) don't count as the controller: any number of them may
-//! connect alongside it, read and issue commands.
+//! connect alongside it, read and issue commands. Neither do terminal streams: a connection with
+//! the `terminal` role carries one terminal's bytes ([`crate::terminal::frames`]) and can never
+//! claim or replace the controller's connection.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -26,6 +28,8 @@ pub enum ClientRole {
     /// A local debugging client such as `controlroom-agentd ctl`. It may subscribe and issue
     /// commands.
     Debug,
+    /// One terminal's stream: after `hello`, only `terminal.attach`, then its frames.
+    Terminal,
 }
 
 /// Params of the daemon `hello`, the first call on every connection.

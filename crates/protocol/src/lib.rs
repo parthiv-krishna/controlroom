@@ -6,7 +6,8 @@
 //! - [`agentd`]: controller ↔ `controlroom-agentd` (sessions, settings, the agent's models);
 //! - [`accounts`]: controller ↔ `controlroom-accounts` (Settings › Models);
 //! - [`agent`]: the agent's extension (`@controlroom/pi`) ↔ the agent daemon, per session;
-//! - [`ui`]: browser ↔ controller.
+//! - [`ui`]: browser ↔ controller;
+//! - [`terminal`]: the terminal streams (browser ↔ controller ↔ agent daemon).
 //!
 //! [`manifest`] is the agent manifest the host module writes (agents, their sockets and
 //! accounts).
@@ -43,6 +44,7 @@ pub mod ids;
 pub mod jsonrpc;
 pub mod manifest;
 pub mod session;
+pub mod terminal;
 pub mod timeline;
 pub mod typescript;
 pub mod ui;

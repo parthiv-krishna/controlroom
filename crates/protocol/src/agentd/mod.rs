@@ -13,6 +13,9 @@
 //!    session. After a reconnect it does the same, from the last `rev` / `head_seq`.
 //! 3. Mutating commands carry an `op_id`; repeating one returns the original result.
 //!
+//! A terminal's bytes take a connection of their own: `hello` with the `terminal` role, then
+//! `terminal.attach` ([`crate::terminal::frames`]).
+//!
 //! The session-scoped command types, the `hello` types and the settings live here; the UI API
 //! reuses them for its pass-through methods.
 
@@ -25,6 +28,7 @@ mod models;
 mod runtime;
 mod sessions;
 mod settings;
+mod terminals;
 
 pub use commands::*;
 pub use create::*;
@@ -35,6 +39,7 @@ pub use models::*;
 pub use runtime::*;
 pub use sessions::*;
 pub use settings::*;
+pub use terminals::*;
 
 use crate::jsonrpc::{Ack, NoParams};
 use crate::session::Todo;
@@ -123,6 +128,16 @@ pub mod methods {
         ModelsConfigure = "models.configure" (ModelsConfigureParams) -> Ack;
         /// The models the agent's pi offers with its accounts, and their usage.
         ModelsCatalogGet = "models.catalog" (NoParams) -> ModelsCatalog;
+
+        /// Open a terminal: a login shell as the agent's user.
+        TerminalOpen = "terminal.open" (TerminalOpenParams) -> Terminal;
+        /// The open terminals.
+        TerminalListMethod = "terminal.list" (NoParams) -> TerminalList;
+        /// Close a terminal: its shell's process group gets SIGHUP, then SIGKILL.
+        TerminalClose = "terminal.close" (TerminalRef) -> Ack;
+        /// On a `terminal` connection only: attach to a terminal; after the result the
+        /// connection carries its frames ([`crate::terminal::frames`]).
+        TerminalAttach = "terminal.attach" (TerminalRef) -> Ack;
     }
 }
 

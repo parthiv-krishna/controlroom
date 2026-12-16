@@ -104,6 +104,8 @@ pub enum Resource {
     SignIn,
     /// An agent's pinned notice (`notice.dismiss`).
     Notice,
+    /// A terminal in an agent's VM (`terminal.*`).
+    Terminal,
     /// A resource kind this build doesn't know.
     #[serde(other)]
     Unknown,

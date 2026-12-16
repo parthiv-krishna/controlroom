@@ -3,7 +3,9 @@
 //! Sessions live on the agent daemon, and session commands pass through to it unchanged. The
 //! state feed (`state.subscribe`) aggregates the agent daemon's sessions and the controller's
 //! own data: tasks, contact grants, devices, schedules and push. `doctor.report` goes to the
-//! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]).
+//! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]); `terminal.*` go
+//! to the named agent's daemon, and their bytes flow on a stream of their own
+//! ([`crate::terminal`]).
 //!
 //! **Connection lifecycle:** `hello` (with the device id), `devices.register`, then
 //! `state.subscribe {since}` and `session.subscribe {id, since_seq}` per open session. Session
@@ -20,6 +22,7 @@ mod schedules;
 mod sessions;
 mod state;
 mod tasks;
+mod terminals;
 
 pub use agents::*;
 pub use egress::*;
@@ -30,6 +33,7 @@ pub use schedules::*;
 pub use sessions::*;
 pub use state::*;
 pub use tasks::*;
+pub use terminals::*;
 
 use crate::accounts::*;
 use crate::agentd::*;
@@ -200,6 +204,13 @@ pub mod methods {
         ModelsAccountsList = "models.accounts" (NoParams) -> ModelsAccounts;
         /// Re-run the doctor checks of the agent's daemon.
         DoctorReportMethod = "doctor.report" (AgentRef) -> DoctorReport;
+        /// Open a terminal in an agent's VM: a login shell as its user.
+        TerminalOpen = "terminal.open" (UiTerminalOpenParams) -> Terminal;
+        /// An agent's open terminals; none while it is stopped or failed (they died with its
+        /// VM).
+        TerminalListMethod = "terminal.list" (AgentRef) -> TerminalList;
+        /// Close one of an agent's terminals.
+        TerminalClose = "terminal.close" (UiTerminalRef) -> Ack;
     }
 }
 

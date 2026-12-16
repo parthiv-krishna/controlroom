@@ -7,6 +7,7 @@ import type { LiveWork } from "./LiveWork";
 import type { ModelUnreachable } from "./ModelUnreachable";
 import type { OpenNotice } from "./OpenNotice";
 import type { QueueStatus } from "./QueueStatus";
+import type { RemotePath } from "./RemotePath";
 import type { Request } from "./Request";
 import type { RunOutcome } from "./RunOutcome";
 import type { Seq } from "./Seq";
@@ -49,6 +50,11 @@ closed_at: UnixMillis | null,
  * The parent session, for subagents.
  */
 parent_id: SessionId | null, 
+/**
+ * Its working directory, fixed at creation (`~/` is the agent's home); a terminal opened
+ * from the session starts there.
+ */
+workdir: RemotePath, 
 /**
  * The state.
  */

@@ -68,6 +68,8 @@ import type { TasksCreateParams } from "./TasksCreateParams";
 import type { TasksLinkParams } from "./TasksLinkParams";
 import type { TasksMoveParams } from "./TasksMoveParams";
 import type { TasksUpdateParams } from "./TasksUpdateParams";
+import type { Terminal } from "./Terminal";
+import type { TerminalList } from "./TerminalList";
 import type { Todo } from "./Todo";
 import type { TodoAddParams } from "./TodoAddParams";
 import type { TodoAddResult } from "./TodoAddResult";
@@ -78,6 +80,8 @@ import type { UiHelloParams } from "./UiHelloParams";
 import type { UiHelloResult } from "./UiHelloResult";
 import type { UiSessionCreateParams } from "./UiSessionCreateParams";
 import type { UiSettingsSetParams } from "./UiSettingsSetParams";
+import type { UiTerminalOpenParams } from "./UiTerminalOpenParams";
+import type { UiTerminalRef } from "./UiTerminalRef";
 import type { UnsubscribeParams } from "./UnsubscribeParams";
 
 /**
@@ -381,6 +385,19 @@ export type UiMethods = {
    * Re-run the doctor checks of the agent's daemon.
    */
   "doctor.report": { params: AgentRef, result: DoctorReport },
+  /**
+   * Open a terminal in an agent's VM: a login shell as its user.
+   */
+  "terminal.open": { params: UiTerminalOpenParams, result: Terminal },
+  /**
+   * An agent's open terminals; none while it is stopped or failed (they died with its
+   * VM).
+   */
+  "terminal.list": { params: AgentRef, result: TerminalList },
+  /**
+   * Close one of an agent's terminals.
+   */
+  "terminal.close": { params: UiTerminalRef, result: Ack },
 };
 
 /**

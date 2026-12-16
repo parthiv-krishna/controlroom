@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ItemId, Seq, SessionId, UnixMillis};
+use crate::ids::{ItemId, RemotePath, Seq, SessionId, UnixMillis};
 use crate::session::{AutoContinueStatus, Request};
 use crate::timeline::{NoticeLevel, TokenUsage};
 
@@ -263,6 +263,10 @@ pub struct SessionSummary {
     pub closed_at: Option<UnixMillis>,
     /// The parent session, for subagents.
     pub parent_id: Option<SessionId>,
+    /// Its working directory, fixed at creation (`~/` is the agent's home); a terminal opened
+    /// from the session starts there.
+    #[serde(default)]
+    pub workdir: RemotePath,
     /// The state.
     pub state: SessionState,
     /// How the last run ended.

@@ -81,6 +81,7 @@ fn summary() -> SessionSummary {
         updated_at: UnixMillis(2_000),
         closed_at: None,
         parent_id: None,
+        workdir: RemotePath::new("~/work/fix-flaky-test-01hzy000"),
         state: SessionState::AwaitingPermission,
         last_outcome: Some(RunOutcome::Completed),
         last_error: None,
@@ -164,6 +165,7 @@ fn summary_json() -> Value {
         "updated_at": 2000,
         "closed_at": null,
         "parent_id": null,
+        "workdir": "~/work/fix-flaky-test-01hzy000",
         "state": "awaiting_permission",
         "last_outcome": "completed",
         "last_error": null,
@@ -782,7 +784,7 @@ fn newer_result_variants_and_fields_still_decode() {
     assert_eq!(created.prompt, Some(PromptResult::Unknown));
     let error: RpcError = serde_json::from_value(json!({
         "code": -32007, "message": "x",
-        "data": {"kind": "not_found", "resource": "terminal", "id": "t1"}
+        "data": {"kind": "not_found", "resource": "printer", "id": "t1"}
     }))
     .unwrap();
     assert_eq!(
@@ -1182,4 +1184,89 @@ fn the_agents_model_configuration() {
     assert_eq!(set.agent.as_str(), "agent-alpha");
     assert_eq!(set.settings.idle_timeout_h, Some(2));
     assert!(UiRequest::from_parts("agent.start", json!({})).is_err());
+}
+
+#[test]
+fn golden_terminals_on_the_agent_daemon_and_the_ui() {
+    const TID: &str = "01HZY3K6W8Q9X2V4N7B5C1D3EB";
+    golden(
+        &RpcRequest::new::<dm::TerminalOpen>(
+            1,
+            TerminalOpenParams {
+                cwd: Some(RemotePath::new("~/work/fix-flaky-test-01hzy000")),
+                name: None,
+            },
+        ),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "terminal.open",
+               "params": {"cwd": "~/work/fix-flaky-test-01hzy000"}}),
+    );
+    let defaults: TerminalOpenParams = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(defaults, TerminalOpenParams::default());
+    golden(
+        &TerminalList {
+            terminals: vec![Terminal {
+                id: TID.parse().unwrap(),
+                name: "fix-flaky-test-01hzy000".into(),
+                cwd: RemotePath::new("~/work/fix-flaky-test-01hzy000"),
+                created_at: UnixMillis(3_000),
+            }],
+        },
+        json!({"terminals": [{"id": TID, "name": "fix-flaky-test-01hzy000",
+                              "cwd": "~/work/fix-flaky-test-01hzy000", "created_at": 3000}]}),
+    );
+    golden(
+        &RpcRequest::new::<dm::TerminalAttach>(
+            2,
+            TerminalRef {
+                id: TID.parse().unwrap(),
+            },
+        ),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "terminal.attach", "params": {"id": TID}}),
+    );
+    // A terminal's stream says hello with its own role, without a controller id.
+    golden(
+        &HelloParams {
+            protocol_version: AGENTD_PROTOCOL_VERSION,
+            client_name: "controlroom-web 0.1.0".into(),
+            role: ClientRole::Terminal,
+        },
+        json!({"protocol_version": {"major": 1, "minor": 0},
+               "client_name": "controlroom-web 0.1.0", "role": {"kind": "terminal"}}),
+    );
+    // The UI names the agent.
+    golden(
+        &RpcRequest::new::<um::TerminalOpen>(
+            3,
+            UiTerminalOpenParams {
+                agent: AgentId::new("agent-alpha"),
+                open: TerminalOpenParams {
+                    cwd: None,
+                    name: Some("build".into()),
+                },
+            },
+        ),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "terminal.open",
+               "params": {"agent": "agent-alpha", "name": "build"}}),
+    );
+    golden(
+        &RpcRequest::new::<um::TerminalClose>(
+            4,
+            UiTerminalRef {
+                agent: AgentId::new("agent-alpha"),
+                id: TID.parse().unwrap(),
+            },
+        ),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "terminal.close",
+               "params": {"agent": "agent-alpha", "id": TID}}),
+    );
+    golden(
+        &RpcRequest::new::<um::TerminalListMethod>(
+            5,
+            AgentRef {
+                agent: AgentId::new("agent-alpha"),
+            },
+        ),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "terminal.list",
+               "params": {"agent": "agent-alpha"}}),
+    );
 }
