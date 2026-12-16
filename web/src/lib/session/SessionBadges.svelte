@@ -31,7 +31,7 @@
   {#if detail?.peers.length}
     {@const peers = detail.peers}
     <span class="wrap" bind:this={peersAnchor}>
-      <button class="sbx" aria-expanded={open} title="Sessions this agent may contact" onclick={() => (open = !open)}>⇄ {peers.length} peer{peers.length === 1 ? '' : 's'}</button>
+      <button class="chipbtn" aria-expanded={open} title="Sessions this agent may contact" onclick={() => (open = !open)}>⇄ {peers.length} peer{peers.length === 1 ? '' : 's'}</button>
       {#if open}
         <div class="pop" role="dialog" aria-label="Peers" use:dismissable={{ close, anchor: peersAnchor }} use:fitInView>
           <b>Peers</b>
@@ -44,14 +44,14 @@
       {/if}
     </span>
   {/if}
-  {#if idleLive}<span class="sbx live" title="No run is active; this work starts the next turn when it finishes">◷ {liveText} running</span>{/if}
+  {#if idleLive}<span class="chipbtn live" title="No run is active; this work starts the next turn when it finishes">◷ {liveText} running</span>{/if}
 </span>
 
 <style>
   .badges { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .wrap { position: relative; }
-  .sbx { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
-  .sbx:hover { color: var(--fg); }
+  .chipbtn { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; }
+  .chipbtn:hover { color: var(--fg); }
   .live { cursor: default; color: var(--info); border-style: dashed; }
   .pop { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; width: min(440px, 86vw); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
   .peer { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; font: inherit; color: var(--fg); text-align: left; padding: 5px 6px; border-radius: 7px; cursor: pointer; }

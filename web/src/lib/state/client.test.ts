@@ -45,12 +45,6 @@ class FakeTransport implements Transport {
     this.states.emit(state);
   }
   async logout() {}
-  openTerminal(): never {
-    throw new Error('unsupported');
-  }
-  resourceUrl() {
-    return '';
-  }
   close() {}
 }
 

@@ -7,7 +7,7 @@ const ac = (status: AutoContinueStatus, reason: string | null = null): AutoConti
 describe('acSwitch', () => {
   it('is on only while enabled and not paused', () => {
     expect(acSwitch(ac('on'))).toEqual({ on: true, paused: false, detail: null });
-    expect(acSwitch(ac('on', 'waiting on job tests'))).toEqual({ on: true, paused: false, detail: 'waiting on job tests' });
+    expect(acSwitch(ac('on', 'waiting on the test run'))).toEqual({ on: true, paused: false, detail: 'waiting on the test run' });
     expect(acSwitch(ac('off'))).toEqual({ on: false, paused: false, detail: null });
   });
 
