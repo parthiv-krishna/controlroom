@@ -24,7 +24,7 @@
     <span class="state {agent.state}" title={agentDetail(agent)}>{STATES[agent.state]}</span>
     {#if agent.config_changed}<span class="small muted" title="Its configuration changed: it restarts once no session is busy">Update waiting</span>{/if}
     <span class="sp"></span>
-    {#if agent.state === 'stopped' || agent.state === 'failed'}<button class="btn sm" aria-label="Start {agent.name}" disabled={!online} onclick={() => act('agent.start')}>Start</button>{/if}
+    {#if agent.state === 'stopped'}<button class="btn sm" aria-label="Start {agent.name}" disabled={!online} onclick={() => act('agent.start')}>Start</button>{/if}
     {#if agent.state !== 'stopped'}<button class="btn sm" aria-label="Stop {agent.name}" disabled={!online} onclick={() => act('agent.stop')}>Stop</button>{/if}
     {#if agent.state !== 'stopped'}<button class="btn sm" aria-label="Restart {agent.name}" disabled={!online} onclick={() => act('agent.restart')}>Restart</button>{/if}
   </div>

@@ -30,7 +30,7 @@ export function agentDetail(agent: Agent): string {
     case 'running':
       return agent.config_changed ? 'Its configuration changed: it restarts once no session is busy' : 'Running';
     default:
-      return 'Its sessions keep running; commands wait until it is back';
+      return "Its sessions keep running; it can't take commands until it is back";
   }
 }
 
