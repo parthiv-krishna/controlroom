@@ -150,6 +150,13 @@ async fn a_credential_that_cant_be_produced_is_a_marked_503() {
                 .contains(&format!("x-controlroom-credential-problem: {account}\r\n")),
             "{response}"
         );
+        // The body names the account and the reason, for the agent's runtime.
+        assert!(
+            response.contains(&format!(
+                "controlroom egress: no credential for {account}: "
+            )),
+            "{response}"
+        );
     }
     assert!(upstream.seen().is_empty());
     let entries = log_entries(&proxy.log, 2).await;

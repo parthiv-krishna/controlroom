@@ -522,9 +522,16 @@ impl Egress {
         entry.status = StatusCode::SERVICE_UNAVAILABLE.as_u16();
         entry.reason = Some(format!("credential problem: {reason}"));
         self.finish(entry, started);
-        let mut response = text(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &format!("controlroom egress: no credential for {name}\n"),
+        // An error body the model SDKs pass on (their error is the run's), so the agent's runtime
+        // tells a credential problem from a connection error.
+        let body = serde_json::json!({"error": {
+            "type": "credential_problem",
+            "message": format!("controlroom egress: no credential for {name}: {reason}"),
+        }});
+        let mut response = text(StatusCode::SERVICE_UNAVAILABLE, &format!("{body}\n"));
+        response.headers_mut().insert(
+            hyper::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
         );
         if let Ok(value) = HeaderValue::try_from(name) {
             response

@@ -229,7 +229,7 @@ async fn a_missing_secret_is_a_marked_503_until_a_reload_reads_it() {
             "{response}"
         );
         assert!(
-            response.ends_with("no credential for forge\n"),
+            response.contains("\"message\":\"controlroom egress: no credential for forge: "),
             "{response}"
         );
     }
