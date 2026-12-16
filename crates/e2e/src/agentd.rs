@@ -17,8 +17,9 @@ use serde_json::Value;
 use crate::procs;
 
 /// A stand-in `$SHELL` for the agent's launch: runs `-lc <command>` with a plain `/bin/sh`, so
-/// login scripts can't print into transcripts.
-const LOGIN_SHELL: &str = "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"bad shell args: $*\" >&2; exit 99; }\nexec /bin/sh -c \"$2\"\n";
+/// login scripts can't print into transcripts; `-l` alone (a terminal's login shell) is an
+/// interactive `/bin/sh` with a fixed prompt.
+const LOGIN_SHELL: &str = "#!/bin/sh\ncase \"$1\" in\n-lc) exec /bin/sh -c \"$2\" ;;\n-l) export PS1='$ '; exec /bin/sh -i ;;\n*) echo \"bad shell args: $*\" >&2; exit 99 ;;\nesac\n";
 
 /// The built `controlroom-agentd` (`$CONTROLROOM_AGENTD_BIN` overrides it).
 pub fn binary() -> &'static Path {
