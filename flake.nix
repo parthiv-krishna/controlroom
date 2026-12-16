@@ -8,6 +8,11 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # Agents as microVMs (nix/microvm).
+    microvm = {
+      url = "github:astro/microvm.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -16,6 +21,7 @@
       nixpkgs,
       crane,
       rust-overlay,
+      microvm,
     }:
     let
       systems = [
@@ -40,6 +46,11 @@
       agentFor = pkgs: {
         package = (rustFor pkgs).controlroomAgentd;
         piBundle = (piFor pkgs).bundle;
+      };
+      # services.controlroom.agentHost's packages.
+      agentHostFor = pkgs: {
+        egress = (rustFor pkgs).controlroomEgress;
+        vmbridge = (rustFor pkgs).controlroomVmbridge;
       };
       e2eFor =
         pkgs:
@@ -76,6 +87,24 @@
           };
         };
 
+      # services.controlroom.agents and services.controlroom.agentHost (agents as microVMs,
+      # nix/microvm/agents.nix), with microvm.nix's host module and this flake's packages.
+      nixosModules.agents =
+        { lib, pkgs, ... }:
+        let
+          packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+        in
+        {
+          imports = [
+            microvm.nixosModules.host
+            ./nix/microvm/agents.nix
+          ];
+          services.controlroom.agentHost = {
+            egress = lib.mkDefault packages.controlroom-egress;
+            vmbridge = lib.mkDefault packages.controlroom-vmbridge;
+          };
+        };
+
       packages = forAllSystems (
         pkgs:
         let
@@ -88,6 +117,8 @@
           web-dist = web.dist;
           controlroom-web = rust.controlroomWeb;
           controlroom-agentd = rust.controlroomAgentd;
+          controlroom-egress = rust.controlroomEgress;
+          controlroom-vmbridge = rust.controlroomVmbridge;
           # pi pinned for controlroom: launcher, @controlroom/pi, OAuth helper.
           controlroom-pi = (piFor pkgs).bundle;
           # The Playwright runner of the VM test and the VM test run ($out has its logs).
@@ -96,6 +127,15 @@
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           vm-e2e-run = (e2eFor pkgs).run;
           vm-e2e-driver = (e2eFor pkgs).test.driver;
+          # One agent microVM with its egress, mock upstreams and a stand-in credentials socket
+          # (nested KVM; minutes). Not a check: `nix build -L .#microvm-test`.
+          microvm-test = import ./nix/tests/microvm.nix {
+            inherit pkgs nixpkgs;
+            agentsModule = ./nix/microvm/agents.nix;
+            microvmHost = microvm.nixosModules.host;
+            agentHost = agentHostFor pkgs;
+            rust = rustFor pkgs;
+          };
         }
       );
 

@@ -80,6 +80,30 @@ let
     }
   );
 
+  # One agent's egress proxy (services.controlroom.agents, spec §11.2).
+  controlroomEgress = craneLib.buildPackage (
+    commonArgs
+    // {
+      pname = "controlroom-egress";
+      inherit cargoArtifacts;
+      cargoExtraArgs = "--locked -p controlroom-egress";
+      doCheck = false;
+      meta.mainProgram = "controlroom-egress";
+    }
+  );
+
+  # The guest's bridge to its egress proxy (in every agent VM).
+  controlroomVmbridge = craneLib.buildPackage (
+    commonArgs
+    // {
+      pname = "controlroom-vmbridge";
+      inherit cargoArtifacts;
+      cargoExtraArgs = "--locked -p controlroom-vsock --bin controlroom-vmbridge";
+      doCheck = false;
+      meta.mainProgram = "controlroom-vmbridge";
+    }
+  );
+
   # The web server with the UI embedded (copied to web/dist, where rust-embed reads it).
   controlroomWeb = craneLib.buildPackage (
     commonArgs
@@ -109,6 +133,8 @@ in
     binaries
     controlroomWeb
     controlroomAgentd
+    controlroomEgress
+    controlroomVmbridge
     protocolTsDrift
     ;
 

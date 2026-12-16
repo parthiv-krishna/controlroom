@@ -47,6 +47,7 @@ nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host mod
 
 - Full gate: `nix flake check -L` (check the real exit status; never pipe through `tail` without `set -o pipefail`).
   Nix only sees git-tracked files: `git add` new files first.
+- Agent microVMs: `nix build -L .#microvm-test` (nested KVM, a few minutes; not in the gate yet).
 - Dev shell: `nix develop` (Rust toolchain, cargo-nextest, Node 22, pnpm). Inside: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt`.
 - UI: `cd web && pnpm install && pnpm check && pnpm test && pnpm build`.
   After changing `web/pnpm-lock.yaml`, set the `pnpmDeps` hash in `nix/web.nix` to `""`, build `.#web-dist`, and copy the reported hash back.
