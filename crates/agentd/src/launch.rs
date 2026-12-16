@@ -14,7 +14,9 @@
 //!    socket is `<state>/run/<id>.sock`.
 //!
 //! So pi never uses the agent daemon's own agent dir: its agent dir holds stand-ins, and the
-//! real credentials stay with the agent daemon (see `controlroom_credentials::credential`).
+//! real credentials are resolved by the agent daemon (see `controlroom_credentials::credential`).
+//! Until the VM lane, pi runs unconfined as the agent daemon's user and can read its
+//! credentials.
 //!
 //! The env file also carries what @controlroom/pi needs to reach its session
 //! (`CONTROLROOM_SESSION_ID`, `CONTROLROOM_AGENT_SOCKET`, and a fresh `CONTROLROOM_AGENT_TOKEN`

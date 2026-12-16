@@ -113,7 +113,9 @@ let
             models.providers.mock = {
               baseUrl = "${mockOrigin}/v1";
               api = "openai-completions";
-              # Resolved by `controlroom-agentd credential` only; sessions see a stand-in.
+              # Resolved by `controlroom-agentd credential`; a session's agent dir holds a
+              # stand-in. Until the VM lane, pi runs unconfined as the agent daemon's user and
+              # can read its credentials.
               apiKey = "!cat $CREDENTIALS_DIRECTORY/mock";
               models = [
                 {

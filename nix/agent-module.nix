@@ -12,7 +12,8 @@
 #   shell agents start in puts on PATH).
 # - Model credentials as systemd credentials (`LoadCredential=`, e.g. sops-nix outputs): pi's
 #   `models.json` names them as `"apiKey": "!cat $CREDENTIALS_DIRECTORY/<name>"`, which only
-#   `controlroom-agentd credential` resolves; sessions see stand-ins.
+#   `controlroom-agentd credential` resolves; a session's agent dir holds stand-ins. Until the
+#   VM lane, pi runs unconfined as the agent daemon's user and can read its credentials.
 # - Its configuration (agents.toml, credentials.toml) in /etc/controlroom-agent, with agentd.toml naming
 #   the daemon's directories, so the CLI run as the agent user (`sudo -u controlroom-agent -i
 #   controlroom-agentd login|doctor|ctl`) works on the daemon's files without flags.
@@ -123,9 +124,10 @@ in
         description = ''
           pi's `models.json` in the agent dir, installed at every start (null: managed by
           hand). Keys belong in `credentials`, named by `"apiKey": "!cat
-          $CREDENTIALS_DIRECTORY/<name>"`; sessions only ever see placeholders. Gateways added
-          in Settings › Models are stored apart and merged into each session's copy; a provider
-          defined here wins over one of the same name there.
+          $CREDENTIALS_DIRECTORY/<name>"`; a session's copy holds placeholders. Until the VM
+          lane, pi runs unconfined as the agent daemon's user and can read its credentials.
+          Gateways added in Settings › Models are stored apart and merged into each session's
+          copy; a provider defined here wins over one of the same name there.
         '';
       };
 

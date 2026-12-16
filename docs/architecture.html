@@ -107,7 +107,7 @@ Silence is never treated as failure.</li>
 
 <h2 id="arch">3. Architecture</h2>
 <pre><code>Browser ──WS──► controlroom-web (axum: OIDC, UI API, push, static)                 server (always on)
-                  └─ controller: store · hub · broker · scheduler · attention
+                  └─ controller: store · hub · scheduler · attention
                        │ unix socket (agent daemon API)
                        ▼
                controlroom-agentd
@@ -146,7 +146,7 @@ crates/
                  routes, layout and names
   agentd/        bin controlroom-agentd: serve (agent daemon API, agent sockets), supervise,
                  ctl, doctor, credential, login
-  controller/    client store, hub (+ event bus), rpc/* (split), attention, broker, scheduler,
+  controller/    client store, hub (+ event bus), rpc/* (split), attention, scheduler,
                  agent daemon client
   web/           axum shell: OIDC/dev-token, hardening, ws, push, static
   fake-agent/    scriptable pi-RPC agent; gate steps for deterministic tests
@@ -243,7 +243,7 @@ enum Intent { Start{resume: Option&lt;NativeRef&gt;}, Prompt{content, origin}, S
 <p>Every written line embeds its <code>op_id</code>/<code>queue_id</code> so exactly-once can be derived from the transcript. The id floor is persisted.</p>
 <h3>6.3 PiDriver</h3>
 <ul>
-<li><b>Launch:</b> <code>pi --mode rpc --session-id …</code>, or <code>--session &lt;abs file&gt;</code> to resume, in the session's work directory with pi's builtin tools. Strict LF JSONL (never Node-readline semantics), correlated by <code>id</code>.</li>
+<li><b>Launch:</b> <code>pi --mode rpc --session-id …</code>, or <code>--session &lt;abs file&gt;</code> to resume, in the session's work directory with pi's builtin tools. pi loads its context files and skills as usual (no <code>--no-context-files</code> or <code>--no-skills</code>): from the session's agent dir and from the work directory and its ancestors. This is intentional: the agent's own environment is its context. Strict LF JSONL (never Node-readline semantics), correlated by <code>id</code>.</li>
 <li><b>Runs:</b> from <code>agent_start</code> to <code>agent_settled{aborted}</code>.</li>
 <li><b>Outcome:</b> taken from the assistant <code>stopReason</code> (error → failed, length → max_tokens, aborted → cancelled) plus <code>auto_retry_end</code>. No <code>end_turn</code> heuristics.</li>
 <li><b>Commands:</b> <code>prompt</code> after the run settles or with <code>streamingBehavior</code> (<code>"steer"</code> for send-now and waking injections, <code>"followUp"</code>); <code>steer</code> (non-waking injections), <code>abort</code>, <code>clear_queue</code>; model and thinking setters; <code>get_state</code>, <code>get_commands</code>, <code>get_session_stats</code>; <code>new_session{parentSession}</code> for start fresh; <code>extension_ui_response</code>.</li>
@@ -355,7 +355,7 @@ It pauses with attention when only blocked items remain, after 3 runs with no pr
 
 <h2 id="isolation">11. Isolation and credentials</h2>
 <div class="call warn"><b>Temporary:</b> pi runs as the agent daemon's user, in its session's work directory, with nothing confining it: it can read what that user can, including other sessions' files and the daemon's state. Run only trusted work until agents run in VMs.</div>
-<p>Model credentials still stay out of the sessions: each session's agent dir holds stand-ins, and the real keys and sign-ins live with the agent daemon (11.3). The credential routes and the broker are in place for the proxy lane, which injects the real credentials into model requests.</p>
+<p>Each session's agent dir holds stand-ins, and the real keys and sign-ins live with the agent daemon (11.3); until the VM lane, pi runs unconfined as the agent daemon's user and can read them. The credential routes and the broker are in place for the proxy lane, which injects the real credentials into model requests.</p>
 <h3>11.1 Per-session layout (owned by the agent daemon)</h3>
 <pre><code>sessions/&lt;id&gt;/agent/   PI_CODING_AGENT_DIR: generated settings.json (keep-list, "transport":"sse"),
                         sanitized models.json (no literal keys), auth.json with FAKE tokens,

@@ -28,7 +28,7 @@ crates/drivers       Driver trait, PiDriver, FakeDriver
 crates/runtime       session runtime library (no sockets; IO via traits)
 crates/credentials   per-session agent dir, credential manifest and helpers, credential routes
 crates/agentd        bin controlroom-agentd (pi sessions on the server)
-crates/controller    client store, hub, UI API, attention, broker, agent daemon client
+crates/controller    client store, hub, UI API, attention, scheduler, agent daemon client
 crates/web           bin controlroom-web (axum shell)
 crates/fake-agent    scriptable fake pi-RPC agent
 crates/fixture-tool  records and sanitizes pi-RPC transcripts

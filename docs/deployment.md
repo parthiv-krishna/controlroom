@@ -168,7 +168,7 @@ services.controlroom.agent = {
 
 | Option | Meaning |
 | --- | --- |
-| `credentials` | Model API keys: name → a root-only file outside the store, loaded with `LoadCredential=`. `models.json` names them as `"!cat $CREDENTIALS_DIRECTORY/<name>"`; only the credential helper (`controlroom-agentd credential`) reads them, and pi only ever sees a placeholder. |
+| `credentials` | Model API keys: name → a root-only file outside the store, loaded with `LoadCredential=`. `models.json` names them as `"!cat $CREDENTIALS_DIRECTORY/<name>"`; only the credential helper (`controlroom-agentd credential`) reads them, and a session's agent dir holds a placeholder (until the VM lane, pi runs unconfined as the agent daemon's user and can read the real ones). |
 | `credentialsConfig` | `credentials.toml` (`crates/agentd/src/config/credentials.rs`): `routes`, `keep`, `oauth_claims`, …; `oauth_helper` and `models_helper` default to the bundle's. |
 | `agents` | `agents.toml`; by default sessions run the bundle's `controlroom-pi` (add a keep-list with `agents.agents.pi.command = "controlroom-pi --keep …"`). |
 | `pi.models`, `pi.settings` | pi's `models.json` and `settings.json`, installed into the agent dir at every start (`null`: left alone). Settings › Models keeps its own files, so these copies never wipe it. |
@@ -191,6 +191,11 @@ keeps running sessions alive across restarts and upgrades of the daemon. There i
 `MemoryDenyWriteExecute` (pi is Node) and no system call filter of its own. The daemon's
 socket `/run/controlroom-agent/agentd.sock` is shared with the web server through the
 `controlroom-agent` group, and `services.controlroom` points `agentd_socket` at it.
+
+pi loads context files (`AGENTS.md`) and skills as it does anywhere: from the session's agent dir
+and from its work directory and every directory above it. This is intentional (the agent's own
+environment is its context), so an `AGENTS.md` above the daemon's state directory applies to
+every session.
 
 Each session gets its own agent dir with stand-ins, never the daemon's: a sign-in in the daemon's
 agent dir (`controlroom-agentd login` below) reaches sessions only through a credential route,
