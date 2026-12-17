@@ -1,6 +1,6 @@
 <script lang="ts">
-  // An agent's session settings on its Agent page (its agent daemon's): idle stop and how long
-  // archived sessions are kept; shown while the agent runs.
+  // An agent's session settings on its Agent page (its agent daemon's): when an idle session's pi
+  // stops, and how long archived sessions are kept; shown while the agent runs.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { DaemonSettings } from '../protocol';
   import Dropdown from '../ui/Dropdown.svelte';
@@ -25,7 +25,7 @@
 {#if server}
   {@const ds = server}
   <div class="settings small" data-server>
-    <span>Idle stop</span><Dropdown small label="Idle stop" value={String(ds.idle_timeout_h)} disabled={!online || !running} options={[...new Set([...IDLE, ds.idle_timeout_h])].sort((a, b) => a - b).map((h) => ({ value: String(h), label: `${h} h` }))} onchange={(v) => setServer({ idle_timeout_h: Number(v) })} />
+    <span title="An idle session's pi stops after this long; the next message resumes it">Stop idle sessions</span><Dropdown small label="Stop idle sessions after" value={String(ds.idle_timeout_h)} disabled={!online || !running} options={[...new Set([...IDLE, ds.idle_timeout_h])].sort((a, b) => a - b).map((h) => ({ value: String(h), label: `${h} h` }))} onchange={(v) => setServer({ idle_timeout_h: Number(v) })} />
     <span>Keep archived</span><Dropdown small label="Retention" value={String(ds.retention.delete_closed_after_days)} disabled={!online || !running} options={RETENTION.map(([label, d]) => ({ value: String(d), label }))} onchange={(v) => setServer({ retention: { delete_closed_after_days: v === 'null' ? null : Number(v) } })} />
   </div>
 {/if}
