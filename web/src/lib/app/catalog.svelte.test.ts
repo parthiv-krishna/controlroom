@@ -13,7 +13,7 @@ const agent = (name: string, state: Agent['state']): Agent => ({
   state,
   config_changed: false,
   error: null,
-  declaration: { memory: 2048, vcpus: 2, accounts: [], routes: [], egress_allow: [] },
+  declaration: { memory: 2048, vcpus: 2, accounts: [], routes: [], egress_allow: [], idle_stop_s: null },
 });
 
 function world() {

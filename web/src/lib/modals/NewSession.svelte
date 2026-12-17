@@ -1,9 +1,10 @@
 <script lang="ts">
   // New session: its agent (picked when there are two or more; by default the agent of the group
-  // it was started from, of the open Agent page or of the open session, else the first running
-  // one), name, tasks (pre-filled when started from a task, incl. "+ New task …"), first message,
+  // it was started from, of the open Agent page or of the open session, else the first that takes
+  // calls), name, tasks (pre-filled when started from a task, incl. "+ New task …"), first message,
   // and optionally its working directory in the agent's VM (by default ~/work/<name>-<id8>,
-  // created if missing). Creating needs the agent to run; a stopped one can be started from here.
+  // created if missing). Creating needs the agent to take calls (a sleeping one wakes for it); a
+  // stopped one can be started from here.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { NewSessionPreset } from '../app/view.svelte';
   import { describeError } from '../api/errors';

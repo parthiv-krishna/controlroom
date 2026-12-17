@@ -1,11 +1,13 @@
 <script lang="ts">
   // An agent's page (#/a/<agent>), in place of the session (a full screen with ‹ back on phones):
-  // its name, state (a failure's reason, a waiting update), memory and vCPUs, and Start or Stop and
-  // Restart; what else its Nix file declares (the model accounts it may use, its routes, the hosts
-  // it may reach); while it runs, its session settings and its daemon's checks; and its egress log.
-  // "Terminal" opens a shell in its VM (in the home directory); its terminals dock below the page.
+  // its name, state (a failure's reason, a waiting update), memory, vCPUs and when it sleeps
+  // (read-only, from its Nix file), and Start, Wake, or Stop and Restart; what else its Nix file
+  // declares (the model accounts it may use, its routes, the hosts it may reach); while it runs,
+  // its session settings and its daemon's checks; and its egress log.
+  // "Terminal" opens a shell in its VM (in the home directory; it wakes a sleeping agent); its
+  // terminals dock below the page.
   import { useApp } from '../app/app.svelte';
-  import { STATE_LABELS, agentActions, agentDetail } from '../model/agents';
+  import { ACTION_LABELS, STATE_LABELS, agentActions, agentDetail, asleep, idleStopLabel } from '../model/agents';
   import type { DoctorReport } from '../protocol';
   import DoctorView from '../settings/DoctorView.svelte';
   import ServerSessions from '../settings/ServerSessions.svelte';
@@ -18,7 +20,6 @@
   const app = useApp();
   const online = $derived(app.client.online);
   const agent = $derived(app.client.feed.agents.get(name));
-  const LABELS = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
   let doctor = $state<DoctorReport | null>(null);
   $effect(() => {
     doctor = null;
@@ -32,14 +33,16 @@
     {#if !app.desk}<button class="back" onclick={() => app.closeAgent()}>‹ Sessions</button>{/if}
     <h2>{name}</h2>
     {#if agent}
+      {@const idle = idleStopLabel(agent)}
       <span class="state" title={agentDetail(agent)}><AgentDot {agent} />{STATE_LABELS[agent.state]}</span>
       {#if agent.config_changed}<span class="small muted" title="Its configuration changed: it restarts once no session is busy">Update waiting</span>{/if}
       <span class="small muted" title="Memory" data-memory>{agent.declaration.memory} MiB</span>
       <span class="small muted" title="Virtual CPUs" data-vcpus>{agent.declaration.vcpus} vCPU{agent.declaration.vcpus === 1 ? '' : 's'}</span>
+      <span class="small muted" title={idle ? `Stopped after ${idle} without work, and woken by anything sent to it (its Nix file's idleStop)` : "Never stopped for idleness (its Nix file's idleStop)"} data-idle-stop>{idle ? `Sleeps after ${idle} idle` : 'Never sleeps'}</span>
       <span class="sp"></span>
-      {#if agent.state === 'running'}<button class="btn sm" aria-label="New terminal in {name}" title="A shell in the agent's VM" disabled={!online} onclick={() => app.terminals.open(name, '~')}>Terminal</button>{/if}
+      {#if agent.state === 'running' || asleep(agent)}<button class="btn sm" aria-label="New terminal in {name}" title="A shell in the agent's VM" disabled={!online} onclick={() => app.terminals.open(name, '~')}>Terminal</button>{/if}
       {#each agentActions(agent) as a (a)}
-        <button class="btn sm" aria-label="{LABELS[a]} {name}" disabled={!online} onclick={() => app.agentAction(name, a)}>{LABELS[a]}</button>
+        <button class="btn sm" aria-label="{ACTION_LABELS[a]} {name}" disabled={!online} onclick={() => app.agentAction(name, a)}>{ACTION_LABELS[a]}</button>
       {/each}
     {:else}
       <span class="sp"></span>

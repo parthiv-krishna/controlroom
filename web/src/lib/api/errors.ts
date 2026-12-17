@@ -49,6 +49,7 @@ export function describeError(e: unknown): string {
     case 'agent_unavailable': return `${d.agent}: ${d.detail}`;
     case 'agent_stopped': return `${d.agent} is stopped`;
     case 'agent_failed': return `${d.agent} failed: ${d.reason}`;
+    case 'agent_starting': return `${d.agent} didn't wake in time`;
     case 'not_resumable': return "The agent can't resume this session";
     case 'invalid_state': return `Not possible while ${d.state.replace(/_/g, ' ')}`;
     case 'busy': return 'Busy, try again';

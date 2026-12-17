@@ -5,7 +5,7 @@
   // opens the agent's page), parent and task chips, and the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
-  import { agentDetail, agentDown, isCached, namesAgents } from '../model/agents';
+  import { agentDetail, agentDown, asleep, isCached, namesAgents } from '../model/agents';
   import { displayName } from '../model/filters';
   import { displayStatus } from '../model/status';
   import { columnLabel, tasksFor } from '../model/tasks';
@@ -22,8 +22,8 @@
   const own = $derived(app.client.feed.agents.get(s.agent));
   const agent = $derived(namesAgents(app.client.feed.agentList) ? own : undefined);
   const status = $derived(displayStatus(s, own));
-  /** Why Restart agent and Terminal wait: the session's agent doesn't run. */
-  const agentWaits = $derived(isCached(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
+  /** Why Restart agent and Terminal wait: the session's agent doesn't run (one that sleeps wakes for them). */
+  const agentWaits = $derived(isCached(own) && !asleep(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
   const tasks = $derived(tasksFor(app.tasks, s));
   const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);

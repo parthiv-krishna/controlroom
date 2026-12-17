@@ -85,3 +85,12 @@ function fill<T>(map: SvelteMap<string, T>, items: readonly T[], key: (item: T) 
   for (const k of [...map.keys()]) if (!keep.has(k)) map.delete(k);
   for (const item of items) map.set(key(item), item);
 }
+
+/** The agent a call is addressed to, if any: its `agent`, its session's (`id`) or its schedule's (`schedule_id`). */
+export function calledAgent(feed: StateFeed, params: unknown): string | undefined {
+  const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
+  if (typeof p.agent === 'string') return p.agent;
+  if (typeof p.id === 'string') return feed.sessions.get(p.id)?.agent;
+  if (typeof p.schedule_id === 'string') return feed.schedules.get(p.schedule_id)?.agent;
+  return undefined;
+}

@@ -6,9 +6,9 @@
   // Rows drag onto a task (card or group header) to link the session. A session whose agent doesn't
   // run is dimmed: it is the agent's last saved summary (the agent's state shows in its header or
   // the line under the filters, not on every row), and nothing on it moves (model/status
-  // `displayStatus`).
+  // `displayStatus`). A sleeping agent's rows are dimmed as asleep only with two or more agents.
   import { useApp } from '../app/app.svelte';
-  import { isCached } from '../model/agents';
+  import { asleep, dimmed, namesAgents } from '../model/agents';
   import { displayName } from '../model/filters';
   import { attentionOf, displayStatus } from '../model/status';
   import type { SessionSummary } from '../protocol';
@@ -33,7 +33,7 @@
   const ru = $derived(s.rollup);
   const feed = app.client.feed;
   const own = $derived(feed.agents.get(feed.sessions.get(s.id)?.agent ?? ''));
-  const cached = $derived(isCached(own));
+  const cached = $derived(dimmed(own, namesAgents(feed.agentList)));
   const status = $derived(displayStatus(s, own));
 
   function dragstart(e: DragEvent) {
@@ -69,7 +69,7 @@
   <span class="st">{#if child}<span class="tree" aria-hidden="true">└</span>{/if}<StatusIcon kind={status.kind} still={status.still} title={status.label === status.title ? status.label : `${status.label}: ${status.title}`} /></span>
   <div class="main">
     <div class="name">
-      <span class="nm">{displayName(s)}</span>{#if cached}<span class="vh">, cached</span>{/if}
+      <span class="nm">{displayName(s)}</span>{#if cached}<span class="vh">, {asleep(own) ? 'asleep' : 'cached'}</span>{/if}
       {#if s.context && ctxLevel(s.context.used, s.context.size) !== 'ok'}<ContextMeter usage={s.context} compact />{/if}
       {#if s.todo}<span class="mini" title="Todos done: {s.todo.done} of {s.todo.total}">{s.todo.done}/{s.todo.total}</span>{/if}
       {#if ru.approvals}<span class="ru approvals" title="Subagents that need your approval: {ru.approvals}">↳ ⚑{ru.approvals}</span>

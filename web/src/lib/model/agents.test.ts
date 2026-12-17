@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RpcError, describeError, stoppedAgent } from '../api/errors';
 import { loadFixture } from '../../test/fixture';
 import type { Agent, ModelChoice, SessionSummary } from '../protocol';
-import { agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, isCached, namesAgents } from './agents';
+import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents } from './agents';
 import { displayStatus, statusKind, statusLabel } from './status';
 
 const agent = (name: string, state: Agent['state'], accounts: string[] = []): Agent => ({
@@ -10,7 +10,7 @@ const agent = (name: string, state: Agent['state'], accounts: string[] = []): Ag
   state,
   config_changed: false,
   error: null,
-  declaration: { memory: 2048, vcpus: 2, accounts, routes: [], egress_allow: [] },
+  declaration: { memory: 2048, vcpus: 2, accounts, routes: [], egress_allow: [], idle_stop_s: null },
 });
 
 describe('agents', () => {
@@ -107,5 +107,36 @@ describe('agents', () => {
   it("an unreachable agent's tooltip doesn't promise held commands", () => {
     expect(agentDetail(agent('agent-alpha', 'starting'))).toBe("Its sessions keep running; it can't take commands until it is back");
     expect(agentDetail({ ...agent('agent-alpha', 'failed'), error: "its VM's unit failed" })).toBe("its VM's unit failed");
+  });
+
+  it('a sleeping agent takes calls: no problem to show, Wake to offer, new sessions start on it', () => {
+    const sleeping = agent('agent-beta', 'sleeping');
+    for (const state of ['sleeping', 'waking'] as const) {
+      expect(agentProblem(agent('agent-beta', state), true)).toBeNull();
+      expect(blockedOn({ ...loadFixture().snapshot.sessions[0], queue: { ...loadFixture().snapshot.sessions[0].queue, len: 1 } }, agent('agent-beta', state))).toBe(false);
+    }
+    expect(agentActions(sleeping)).toEqual(['wake']);
+    expect(agentActions(agent('agent-beta', 'waking'))).toEqual(['stop', 'restart']);
+    expect(agentActions(agent('agent-beta', 'stopped'))).toEqual(['start']);
+    expect(defaultAgent([agent('agent-alpha', 'stopped'), sleeping])?.name).toBe('agent-beta');
+    expect(describeError(new RpcError(-32022, 'x', { kind: 'agent_starting', agent: 'agent-beta' }))).toBe("agent-beta didn't wake in time");
+  });
+
+  it("a sleeping agent's sessions are dimmed only with two or more agents", () => {
+    for (const state of ['sleeping', 'waking'] as const) {
+      expect(dimmed(agent('agent-alpha', state), false)).toBe(false);
+      expect(dimmed(agent('agent-alpha', state), true)).toBe(true);
+    }
+    expect(dimmed(agent('agent-alpha', 'stopped'), false)).toBe(true);
+    expect(dimmed(agent('agent-alpha', 'running'), true)).toBe(false);
+  });
+
+  it('when an agent sleeps reads in minutes or hours', () => {
+    const idle = (s: number | null) => idleStopLabel({ ...agent('agent-alpha', 'running'), declaration: { ...agent('agent-alpha', 'running').declaration, idle_stop_s: s } });
+    expect(idle(null)).toBeNull();
+    expect(idle(1800)).toBe('30 min');
+    expect(idle(7200)).toBe('2 h');
+    expect(idle(5400)).toBe('90 min');
+    expect(idle(60)).toBe('1 min');
   });
 });

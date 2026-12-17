@@ -1,9 +1,10 @@
 <script lang="ts">
   // An agent's group header in the session list: its state dot and name, which open a popover with
-  // its state (a failure's reason), a waiting update, Start (stopped) or Stop and Restart, and its
-  // Agent page. Its state shows here only: the rows below it don't repeat it.
+  // its state (a failure's reason), a waiting update, Start (stopped), Wake (sleeping) or Stop and
+  // Restart, and its Agent page. Its state shows here only: the rows below it don't repeat it. While
+  // it wakes only its dot says so: the open session's "Waking …" line is where that shows.
   import { useApp } from '../app/app.svelte';
-  import { STATE_LABELS, agentActions, agentDetail } from '../model/agents';
+  import { ACTION_LABELS, STATE_LABELS, agentActions, agentDetail, type AgentAction } from '../model/agents';
   import type { Agent } from '../protocol';
   import { dismissable, fitInView } from '../ui/actions';
   import AgentDot from './AgentDot.svelte';
@@ -13,9 +14,7 @@
   const online = $derived(app.client.online);
   let open = $state(false);
   let anchor: HTMLElement | undefined = $state();
-  const LABELS = { start: 'Start', stop: 'Stop', restart: 'Restart' } as const;
-
-  function act(action: 'start' | 'stop' | 'restart') {
+  function act(action: AgentAction) {
     open = false;
     void app.agentAction(agent.name, action);
   }
@@ -29,7 +28,7 @@
   <button bind:this={anchor} class="name" aria-label="Agent {agent.name}: {STATE_LABELS[agent.state]}" aria-haspopup="dialog" aria-expanded={open} title={agentDetail(agent)} onclick={() => (open = !open)}>
     <AgentDot {agent} /><span class="nm">{agent.name}</span>
   </button>
-  {#if agent.state !== 'running'}<span class="state" data-agent-state>{STATE_LABELS[agent.state]}</span>{/if}
+  {#if agent.state !== 'running' && agent.state !== 'waking'}<span class="state" data-agent-state>{STATE_LABELS[agent.state]}</span>{/if}
   {#if open}
     <div class="pop" role="dialog" aria-label="Agent {agent.name}" use:dismissable={{ close: () => (open = false), anchor }} use:fitInView>
       <div class="st"><AgentDot {agent} /><b>{STATE_LABELS[agent.state]}</b></div>
@@ -37,7 +36,7 @@
       {#if agent.config_changed}<div class="small muted" title="Its configuration changed: it restarts once no session is busy">Update waiting</div>{/if}
       <div class="acts">
         {#each agentActions(agent) as a (a)}
-          <button class="btn xs" aria-label="{LABELS[a]} {agent.name}" disabled={!online} onclick={() => act(a)}>{LABELS[a]}</button>
+          <button class="btn xs" aria-label="{ACTION_LABELS[a]} {agent.name}" disabled={!online} onclick={() => act(a)}>{ACTION_LABELS[a]}</button>
         {/each}
         <span class="sp"></span>
         <button class="btn xs ghost" aria-label="Open the page of {agent.name}" onclick={page}>Agent page</button>

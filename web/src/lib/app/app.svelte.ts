@@ -4,7 +4,7 @@
 import { getContext, setContext } from 'svelte';
 import { stoppedAgent } from '../api/errors';
 import { visibleSessions } from '../model/filters';
-import { namesAgents } from '../model/agents';
+import { namesAgents, type AgentAction } from '../model/agents';
 import { GROUPS, groupByAgent, groupSessions, type AgentSection, type Group, type GroupBy } from '../model/grouping';
 import { agentLinkHash, deepLinkHash } from '../model/misc';
 import { busy, displayStatus, type ShownStatus } from '../model/status';
@@ -235,9 +235,9 @@ export class App {
     this.client.fire('session.mark_read', { ...onSession(s), seq: s.last_turn_end_seq });
   }
 
-  /** Starts, stops or restarts an agent's VM (the user's action: nothing else starts a stopped agent). */
-  async agentAction(agent: string, action: 'start' | 'stop' | 'restart'): Promise<void> {
-    await this.client.call(`agent.${action}`, { agent });
+  /** Starts, wakes, stops or restarts an agent's VM (the user's action: nothing else starts a stopped agent). */
+  async agentAction(agent: string, action: AgentAction): Promise<void> {
+    await this.client.call(`agent.${action === 'wake' ? 'start' : action}`, { agent });
   }
 
   /**

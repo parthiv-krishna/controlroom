@@ -1,6 +1,8 @@
 // Agents as the UI shows them. With one agent nothing names it (the UI looks as without agents);
 // with two or more, the session list is grouped by agent, sessions show theirs and New session
-// picks one. A session of an agent that doesn't run is its last saved summary (cached).
+// picks one. A session of an agent that doesn't run is its last saved summary (cached). An agent
+// the idle policy stopped sleeps: anything sent to it wakes it, so it takes calls like a running
+// one, only slower.
 import type { Agent, ModelChoice, SessionSummary } from '../protocol';
 
 /** The running agents' names, one per line: a key that changes when an agent starts or stops. */
@@ -14,13 +16,29 @@ export const runningAgents = (agents: readonly Agent[]): string =>
 export const namesAgents = (agents: readonly Agent[]): boolean => agents.length >= 2;
 
 /** The agent's state, as a label. */
-export const STATE_LABELS: Record<Agent['state'], string> = { stopped: 'Stopped', starting: 'Starting', running: 'Running', failed: 'Failed', unknown: 'Unknown' };
+export const STATE_LABELS: Record<Agent['state'], string> = {
+  stopped: 'Stopped',
+  sleeping: 'Sleeping',
+  waking: 'Waking',
+  starting: 'Starting',
+  running: 'Running',
+  failed: 'Failed',
+  unknown: 'Unknown',
+};
 
-/** What keeps `agent` from taking calls, in a few words; null while it runs. */
+/** Whether `agent` sleeps or wakes: a call to it wakes it and waits for it (at most a minute). */
+export const asleep = (agent: Agent | undefined): boolean => !!agent && (agent.state === 'sleeping' || agent.state === 'waking');
+
+/** Whether `agent` takes calls: it runs, or a call wakes it. */
+export const takesCalls = (agent: Agent | undefined): boolean => agent?.state === 'running' || asleep(agent);
+
+/** What keeps `agent` from taking calls, in a few words; null while it takes them. */
 export function agentProblem(agent: Agent | undefined, named: boolean): string | null {
   if (!agent) return 'No agent';
   switch (agent.state) {
     case 'running':
+    case 'sleeping':
+    case 'waking':
       return null;
     case 'stopped':
       return named ? `${agent.name} is stopped` : 'Agent stopped';
@@ -36,6 +54,10 @@ export function agentDetail(agent: Agent): string {
   switch (agent.state) {
     case 'stopped':
       return 'Its sessions wait until it is started';
+    case 'sleeping':
+      return 'Asleep while idle: anything sent to it wakes it';
+    case 'waking':
+      return 'Waking: what was sent to it goes through once it is back';
     case 'failed':
       return agent.error ?? 'It failed';
     case 'running':
@@ -45,19 +67,43 @@ export function agentDetail(agent: Agent): string {
   }
 }
 
-/** The lifecycle actions `agent` offers: Start only when stopped, Stop and Restart otherwise. */
-export const agentActions = (agent: Agent): ('start' | 'stop' | 'restart')[] => (agent.state === 'stopped' ? ['start'] : ['stop', 'restart']);
+/** A lifecycle action on an agent; Wake starts a sleeping one. */
+export type AgentAction = 'start' | 'wake' | 'stop' | 'restart';
+
+/** The label of each lifecycle action. */
+export const ACTION_LABELS: Record<AgentAction, string> = { start: 'Start', wake: 'Wake', stop: 'Stop', restart: 'Restart' };
+
+/** The lifecycle actions `agent` offers: Start when stopped, Wake when sleeping, else Stop and Restart. */
+export function agentActions(agent: Agent): AgentAction[] {
+  if (agent.state === 'stopped') return ['start'];
+  if (agent.state === 'sleeping') return ['wake'];
+  return ['stop', 'restart'];
+}
 
 /**
  * The agent New session starts on unless the user picks another: the agent of the group the user
- * is in (the open Agent page's or session's), else the first running one.
+ * is in (the open Agent page's or session's), else the first that takes calls (running or asleep).
  */
 export function defaultAgent(agents: readonly Agent[], inGroup?: string): Agent | undefined {
-  return agents.find((a) => a.name === inGroup) ?? agents.find((a) => a.state === 'running') ?? agents[0];
+  return agents.find((a) => a.name === inGroup) ?? agents.find(takesCalls) ?? agents[0];
 }
 
 /** Whether a session's summary is a saved one: its agent doesn't run, so it can't change. */
 export const isCached = (agent: Agent | undefined): boolean => !!agent && agent.state !== 'running';
+
+/**
+ * Whether a session row of `agent` is dimmed as cached: its agent doesn't run, except an asleep one
+ * while it is the only agent (the UI stays as quiet as while it runs).
+ */
+export const dimmed = (agent: Agent | undefined, named: boolean): boolean => isCached(agent) && (named || !asleep(agent));
+
+/** How long `agent` may idle before it sleeps, as a label; null when it never sleeps. */
+export function idleStopLabel(agent: Agent): string | null {
+  const s = agent.declaration.idle_stop_s;
+  if (!s) return null;
+  const min = Math.round(s / 60);
+  return min >= 60 && min % 60 === 0 ? `${min / 60} h` : min >= 1 ? `${min} min` : `${s} s`;
+}
 
 /**
  * Whether `agent` is down: stopped or failed, so its sessions don't run until it is started (a

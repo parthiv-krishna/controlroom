@@ -2233,7 +2233,8 @@
      "egress_allow": [
       "github.com",
       "*.example.org"
-     ]
+     ],
+     "idle_stop_s": 1800
     }
    }
   ]

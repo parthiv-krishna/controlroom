@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ConnectionError } from '../api/errors';
-import { Listeners, NotificationHub, type AuthState, type ConnState, type Params, type Result, type Transport } from '../api/transport';
+import { Listeners, NotificationHub, type AuthState, type CallOptions, type ConnState, type Params, type Result, type Transport } from '../api/transport';
+import { WAKE_MS, timeoutFor } from '../api/timeouts';
 import type { StateSubscribeResult, UiMethod, UiNotificationName, UiNotifications } from '../protocol';
 import { loadFixture } from '../../test/fixture';
 import { Client } from './client.svelte';
@@ -9,7 +10,7 @@ import { Client } from './client.svelte';
 class FakeTransport implements Transport {
   state: ConnState = 'connecting';
   auth: AuthState = { status: 'ok' };
-  readonly calls: { method: UiMethod; params: unknown }[] = [];
+  readonly calls: { method: UiMethod; params: unknown; options?: CallOptions }[] = [];
   readonly hub = new NotificationHub();
   readonly states = new Listeners<ConnState>();
   subscribeResult: () => StateSubscribeResult = () => {
@@ -18,8 +19,8 @@ class FakeTransport implements Transport {
   /** Fails the next calls (of any method) with this error. */
   failWith: Error | null = null;
 
-  request<M extends UiMethod>(method: M, params: Params<M>): Promise<Result<M>> {
-    this.calls.push({ method, params });
+  request<M extends UiMethod>(method: M, params: Params<M>, options?: CallOptions): Promise<Result<M>> {
+    this.calls.push({ method, params, options });
     if (this.failWith) return Promise.reject(this.failWith);
     if (this.state !== 'open') return Promise.reject(new Error('offline'));
     const f = loadFixture();
@@ -176,5 +177,31 @@ describe('Client sync', () => {
     await settle();
     expect(client.offlineSince).toBeNull();
     expect(errors).toEqual([]);
+  });
+});
+
+describe('Client calls to a sleeping agent', () => {
+  it('wait a minute longer, while it sleeps or wakes', async () => {
+    const f = loadFixture();
+    const t = new FakeTransport();
+    t.subscribeResult = () => ({ subscription_id: 'sub-1', cursor: f.cursor, snapshot: f.snapshot });
+    const client = new Client(t, device);
+    t.set('open');
+    await settle();
+    const alpha = f.snapshot.agents[0];
+    const s = f.snapshot.sessions.find((x) => x.agent === alpha.name)!;
+    const timeout = (method: UiMethod) => t.calls.filter((c) => c.method === method).at(-1)?.options?.timeoutMs;
+    client.fire('session.mark_read', { op_id: 'o1', id: s.id, seq: 1 });
+    expect(timeout('session.mark_read')).toBeUndefined();
+    for (const state of ['sleeping', 'waking'] as const) {
+      client.feed.agents.set(alpha.name, { ...alpha, state });
+      void client.call('session.prompt', { op_id: `p-${state}`, id: s.id, content: [], origin: { kind: 'user', device: null }, if_busy: 'queue' });
+      expect(timeout('session.prompt')).toBe(timeoutFor('session.prompt') + WAKE_MS);
+      void client.request('terminal.open', { agent: alpha.name, cwd: null });
+      expect(timeout('terminal.open')).toBe(timeoutFor('terminal.open') + WAKE_MS);
+    }
+    // A timeout of its own stands.
+    client.fire('session.mark_read', { op_id: 'o2', id: s.id, seq: 1 }, { timeoutMs: 5 });
+    expect(timeout('session.mark_read')).toBe(5);
   });
 });

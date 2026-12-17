@@ -8,10 +8,12 @@
 // neither is a call refused because the user signed out (the login screen shows).
 import { ConnectionError, describeError } from '../api/errors';
 import { isRead } from '../api/policy';
+import { WAKE_MS, timeoutFor } from '../api/timeouts';
 import type { AuthState, CallOptions, ConnState, Params, Result, Transport } from '../api/transport';
+import { asleep } from '../model/agents';
 import { UI_PROTOCOL_VERSION, type DeviceRef, type UiHelloResult, type UiMethod } from '../protocol';
 import { rememberLabel, type LocalDevice } from './device';
-import { StateFeed } from './feed.svelte';
+import { StateFeed, calledAgent } from './feed.svelte';
 import { SessionFeeds } from './session-feeds.svelte';
 
 export class Client {
@@ -37,7 +39,7 @@ export class Client {
   ) {
     this.device = device;
     this.sessions = new SessionFeeds({
-      subscribe: (id, since_seq, raw_since) => this.transport.request('session.subscribe', { id, since_seq, raw_since }),
+      subscribe: (id, since_seq, raw_since) => this.request('session.subscribe', { id, since_seq, raw_since }),
       unsubscribe: (subscription_id) => this.transport.request('unsubscribe', { subscription_id }),
     });
     this.conn = transport.state;
@@ -69,7 +71,7 @@ export class Client {
   /** A user's action; a failure is reported through onError and resolves to undefined. */
   async call<M extends UiMethod>(method: M, params: Params<M>, options?: CallOptions): Promise<Result<M> | undefined> {
     try {
-      return await this.transport.request(method, params, options);
+      return await this.transport.request(method, params, this.held(method, params, options));
     } catch (e) {
       this.report(method, e);
       return undefined;
@@ -78,12 +80,21 @@ export class Client {
 
   /** A background report (focus, presence, read cursors): fire and forget, failures stay silent. */
   fire<M extends UiMethod>(method: M, params: Params<M>, options?: CallOptions): void {
-    this.transport.request(method, params, options).catch(() => {});
+    this.transport.request(method, params, this.held(method, params, options)).catch(() => {});
   }
 
   /** A call whose error the caller handles itself (wizards, inline errors). */
   request<M extends UiMethod>(method: M, params: Params<M>, options?: CallOptions): Promise<Result<M>> {
-    return this.transport.request(method, params, options);
+    return this.transport.request(method, params, this.held(method, params, options));
+  }
+
+  /**
+   * A call to an agent that sleeps or wakes waits for it on the server before it goes on (at most
+   * `WAKE_MS`): its timeout allows for that.
+   */
+  private held<M extends UiMethod>(method: M, params: Params<M>, options?: CallOptions): CallOptions | undefined {
+    if (options?.timeoutMs !== undefined || !asleep(this.feed.agents.get(calledAgent(this.feed, params) ?? ''))) return options;
+    return { ...options, timeoutMs: timeoutFor(method) + WAKE_MS };
   }
 
   /** Names this device (the first-load prompt, or Settings › Devices for this device). */
