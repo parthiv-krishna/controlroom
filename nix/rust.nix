@@ -63,6 +63,24 @@ let
     }
   );
 
+  # docs/protocol.md names every method of each API (the plain `test` check doesn't see the doc).
+  protocolDoc = craneLib.cargoTest (
+    commonArgs
+    // {
+      pname = "controlroom-protocol-doc";
+      src = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          (craneLib.fileset.commonCargoSources ../.)
+          ../docs/protocol.md
+        ];
+      };
+      inherit cargoArtifacts;
+      cargoTestExtraArgs = "-p controlroom-protocol --test docs";
+      CONTROLROOM_PROTOCOL_DOC_REQUIRED = "1";
+    }
+  );
+
   # The agent daemon in every agent VM: runs the agent's pi sessions; its supervisors are
   # started from this binary's own path.
   controlroomAgentd = craneLib.buildPackage (
@@ -88,6 +106,10 @@ let
       inherit cargoArtifacts;
       cargoExtraArgs = "--locked -p controlroom-accounts";
       doCheck = false;
+      doInstallCheck = true;
+      installCheckPhase = ''
+        [ "$($out/bin/controlroom-accounts --version)" = "controlroom-accounts ${commonArgs.version}" ]
+      '';
       meta.mainProgram = "controlroom-accounts";
     }
   );
@@ -100,6 +122,10 @@ let
       inherit cargoArtifacts;
       cargoExtraArgs = "--locked -p controlroom-egress";
       doCheck = false;
+      doInstallCheck = true;
+      installCheckPhase = ''
+        [ "$($out/bin/controlroom-egress --version)" = "controlroom-egress ${commonArgs.version}" ]
+      '';
       meta.mainProgram = "controlroom-egress";
     }
   );
@@ -112,6 +138,10 @@ let
       inherit cargoArtifacts;
       cargoExtraArgs = "--locked -p controlroom-vsock --bin controlroom-vmbridge";
       doCheck = false;
+      doInstallCheck = true;
+      installCheckPhase = ''
+        [ "$($out/bin/controlroom-vmbridge --version)" = "controlroom-vmbridge ${commonArgs.version}" ]
+      '';
       meta.mainProgram = "controlroom-vmbridge";
     }
   );
@@ -124,6 +154,10 @@ let
       inherit cargoArtifacts;
       cargoExtraArgs = "--locked -p controlroom-vsock --bin controlroom-vmnotify";
       doCheck = false;
+      doInstallCheck = true;
+      installCheckPhase = ''
+        [ "$($out/bin/controlroom-vmnotify --version)" = "controlroom-vmnotify ${commonArgs.version}" ]
+      '';
       meta.mainProgram = "controlroom-vmnotify";
     }
   );
@@ -162,6 +196,7 @@ in
     controlroomVmbridge
     controlroomVmnotify
     protocolTsDrift
+    protocolDoc
     ;
 
   clippy = craneLib.cargoClippy (

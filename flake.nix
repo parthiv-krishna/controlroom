@@ -149,6 +149,7 @@
             ;
           controlroom-web = rust.controlroomWeb;
           protocol-ts-drift = rust.protocolTsDrift;
+          protocol-doc = rust.protocolDoc;
           web-check = web.check;
           # @controlroom/pi's unit tests.
           extension-pi = (extensionFor pkgs).check;
@@ -159,11 +160,15 @@
             inherit pkgs;
             src = self;
           };
-          # services.controlroom's assertions and generated settings.
+          # services.controlroom's assertions and generated settings, and the deployment guide's
+          # example (nix/examples, shown verbatim in docs/deployment.md).
           module-eval = import ./nix/tests/module-eval.nix {
-            inherit pkgs;
+            inherit pkgs nixpkgs;
             module = ./nix/module.nix;
             microvmHost = microvm.nixosModules.host;
+            controlroom = self;
+            examples = ./nix/examples;
+            deployment = ./docs/deployment.md;
           };
         }
         // (piFor pkgs).checks

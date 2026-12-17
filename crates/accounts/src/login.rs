@@ -4,8 +4,9 @@
 //! `/login <provider>`; pi stores the credential in that dir's `auth.json`, where the running
 //! service picks it up. Afterwards it checks that an OAuth credential for the provider is there.
 //!
-//! Run it as the service's user, e.g. `sudo -u controlroom-accounts controlroom-accounts login
-//! openai-codex`. No credential is ever printed.
+//! Run it as the service's user, in a login shell (its user's packages are on that PATH), e.g.
+//! `sudo su -s /bin/sh -l controlroom-accounts -c 'controlroom-accounts login openai-codex'`. No
+//! credential is ever printed.
 
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};

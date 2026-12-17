@@ -2,12 +2,23 @@
 # assertions and the generated settings and credentials with what is expected. Pure
 # evaluation, no VM: the runtime side is ./module.nix.
 #
+# Also evaluates the deployment guide's example (../examples: the host's flake, its
+# configuration and an agent's file) through this flake's `nixosModules.default`, checks the
+# agent's manifest entry and guest, and that docs/deployment.md shows each example file
+# verbatim (and no other Nix block), so the documented example can't rot.
+#
 #   nix build .#checks.x86_64-linux.module-eval
 {
   pkgs,
   module,
   # microvm.nix's host module (services.controlroom declares agents on it).
   microvmHost,
+  # This flake (the example's `controlroom` input) and its nixpkgs input.
+  controlroom,
+  nixpkgs,
+  # ../examples and docs/deployment.md.
+  examples,
+  deployment,
 }:
 let
   inherit (pkgs) lib;
@@ -39,15 +50,130 @@ let
   eval = services: (nixos services).config;
   evalOptions = services: (nixos services).options;
 
-  # The failed assertions defined by the module (other modules' aren't evaluated: some of them
-  # need a complete system).
-  failures =
-    services:
+  # The failed assertions defined by the module and its agents module (other modules' aren't
+  # evaluated: some of them need a complete system).
+  failedAssertions =
+    options:
     let
-      definitions = (evalOptions services).assertions.definitionsWithLocations;
-      ours = lib.concatMap (d: d.value) (lib.filter (d: d.file == toString module) definitions);
+      definitions = options.assertions.definitionsWithLocations;
+      ours = lib.concatMap (d: d.value) (
+        lib.filter (d: lib.hasPrefix (dirOf (toString module)) d.file) definitions
+      );
     in
     map (a: a.message) (lib.filter (a: !a.assertion) ours);
+  failures = services: failedAssertions (evalOptions services);
+
+  # The deployment guide's host, as its flake builds it (here for this platform).
+  example =
+    let
+      flake = import "${examples}/flake.nix";
+      outputs = flake.outputs {
+        self = outputs;
+        inherit nixpkgs controlroom;
+      };
+    in
+    outputs.nixosConfigurations.devbox.extendModules {
+      modules = [ { nixpkgs.hostPlatform = lib.mkForce pkgs.stdenv.hostPlatform.system; } ];
+    };
+  guest = example.config.microvm.vms.agent-alpha.config.config;
+  exampleActual = {
+    failures = failedAssertions example.options;
+    settings = removeAttrs example.config.services.controlroom.settings [ "systemctl" ];
+    egressCredentials =
+      example.config.systemd.services.controlroom-egress-agent-alpha.serviceConfig.LoadCredential;
+    guest = {
+      inherit (guest.microvm) mem vcpu;
+      routeHosts = guest.networking.hosts."127.0.0.1";
+      inherit (guest.nix.settings) substituters trusted-public-keys;
+      gitconfig = guest.environment.etc.gitconfig.text;
+      agentsMd = guest.environment.etc."controlroom/pi/AGENTS.md".text;
+    };
+  };
+  exampleExpected = {
+    failures = [ ];
+    settings = {
+      listen = "127.0.0.1:8080";
+      agents_manifest = "/etc/controlroom/agents.json";
+      accounts_socket = "/run/controlroom-accounts/models.sock";
+      public_url = "https://controlroom.example.com";
+      auth = {
+        mode = "oidc";
+        oidc = {
+          issuer = "https://id.example.com";
+          client_id = "controlroom";
+          client_secret_file = "oidc-client-secret";
+          allowed_subjects = [ ];
+          allowed_groups = [ "admin" ];
+        };
+      };
+      push.vapid_key_file = "vapid-key";
+    };
+    egressCredentials = [
+      "api:/run/secrets/agent-alpha/api-token"
+      "forge:/run/secrets/agent-alpha/forge-token"
+    ];
+    guest = {
+      mem = 4096;
+      vcpu = 4;
+      routeHosts = [
+        "api.internal"
+        "cache.internal"
+        "forge.internal"
+      ];
+      substituters = [ "http://cache.internal" ];
+      trusted-public-keys = [ "cache.example.com-1:zg/x8JGMgkdbbhKPIdqQqCkcosGx3IQQiHpKEgjn+Oc=" ];
+      gitconfig = ''
+        [user]
+          name = agent-alpha
+          email = agent-alpha@example.com
+      '';
+      agentsMd = ''
+        Work in the session's directory and commit as you go.
+        Clone repositories from http://forge.internal; open pull requests there.
+      '';
+    };
+  };
+  # The example's manifest (a generated file).
+  exampleManifest = example.config.services.controlroom.agentHost.manifest;
+  manifestExpected = {
+    version = 1;
+    agents = [
+      {
+        name = "agent-alpha";
+        memory = 4096;
+        vcpus = 4;
+        vm_unit = "microvm@agent-alpha.service";
+        vm_state_dir = "/var/lib/microvms/agent-alpha";
+        egress_unit = "controlroom-egress-agent-alpha.service";
+        egress_user = "cr-egress-agent-alpha";
+        vsock_socket = "/run/controlroom-agents/agent-alpha/vsock.sock";
+        egress_log = "/var/log/controlroom-egress/agent-alpha/egress.jsonl";
+        routes = [
+          {
+            name = "api";
+            host = "api.internal";
+          }
+          {
+            name = "cache";
+            host = "cache.internal";
+          }
+          {
+            name = "forge";
+            host = "forge.internal";
+          }
+        ];
+        accounts = [
+          "anthropic"
+          "openai-codex"
+        ];
+        egress_allow = [
+          "packages.example.org"
+          "*.example.net"
+        ];
+        idle_stop_s = 3600;
+      }
+    ];
+  };
 
   rendered =
     services:
@@ -153,11 +279,28 @@ let
   };
 
   json = name: value: pkgs.writeText name (builtins.toJSON value);
+  compare = what: expected: actual: ''
+    if ! diff -u <(jq -S . ${expected}) <(jq -S . ${actual}); then
+      echo "${what} differently than expected (- expected, + actual)" >&2
+      exit 1
+    fi
+  '';
 in
-pkgs.runCommand "controlroom-module-eval" { nativeBuildInputs = [ pkgs.jq ]; } ''
-  if ! diff -u <(jq -S . ${json "expected.json" expected}) <(jq -S . ${json "actual.json" actual}); then
-    echo "services.controlroom evaluates differently than expected (- expected, + actual)" >&2
-    exit 1
-  fi
-  touch $out
-''
+pkgs.runCommand "controlroom-module-eval"
+  {
+    nativeBuildInputs = [
+      pkgs.jq
+      pkgs.python3
+    ];
+  }
+  ''
+    ${compare "services.controlroom evaluates" (json "expected.json" expected) (
+      json "actual.json" actual
+    )}
+    ${compare "the deployment guide's example evaluates" (json "example-expected.json" exampleExpected) (
+      json "example-actual.json" exampleActual
+    )}
+    ${compare "the deployment guide's example declares its agent" (json "manifest-expected.json" manifestExpected) exampleManifest}
+    python3 ${./docs-examples.py} ${deployment} ${examples}
+    touch $out
+  ''

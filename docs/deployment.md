@@ -1,42 +1,96 @@
 # Deploying controlroom
 
 controlroom runs on **one always-on NixOS server** behind your reverse proxy and identity
-provider: the web server (`controlroom-web`), which holds tasks, schedules and devices and serves
-the UI; the accounts service (`controlroom-accounts`), which holds the model accounts; and the
-agents, each a microVM whose agent daemon (`controlroom-agentd`) runs its pi sessions, with one
-egress proxy per agent as its only way out.
+provider:
+
+- the web server (`controlroom-web`, unit `controlroom`), which holds tasks, schedules and devices,
+  serves the UI and manages the agents;
+- the accounts service (`controlroom-accounts`), which holds the model accounts;
+- the agents, each a microVM (`microvm@<agent>`) whose agent daemon (`controlroom-agentd`) runs its
+  pi sessions, with one egress proxy per agent (`controlroom-egress-<agent>`) as its only way out.
 
 The examples use `controlroom.example.com` for the app, `id.example.com` for the identity
-provider (Authelia here) and `alice` for the user. Adapt them.
+provider (Authelia here), `devbox` for the host, `alice` for the user and `agent-alpha` for an
+agent. Adapt them. The example files below are `nix/examples/` in the repository; the
+`module-eval` check evaluates them as shown here.
 
-## 1. The web server: `services.controlroom`
+## 1. The host
 
-Add the flake and its module:
+- **NixOS on x86_64-linux** (what the tests run on).
+- **KVM:** `/dev/kvm`, i.e. hardware virtualization enabled and the `kvm-intel` or `kvm-amd` module
+  loaded (a NixOS hardware configuration usually has it). Nested virtualization is needed only
+  to run controlroom's own VM tests, not to deploy it.
+- **Memory:** each agent's VM takes its `memory` plus up to 512 MiB for its VMM (the unit's
+  `MemoryMax`); an agent that sleeps (idle stop, §3) takes none. The web server and the accounts
+  service are small, and protected from the OOM killer (`OOMScoreAdjust=-500`).
+- **The clock source:** an agent's VM keeps its clock with `ptp_kvm`, which needs the host's
+  clock source to be the TSC: `cat /sys/devices/system/clocksource/clocksource0/current_clocksource`
+  says `tsc` on most hardware. A host that is itself a VM may need `boot.kernelParams = [
+  "clocksource=tsc" "tsc=reliable" ]`. Without it a guest has no `/dev/ptp0` and its clock drifts.
+- **btrfs (optional):** when `/var/lib/microvms` is on btrfs, each agent's volumes are a
+  subvolume, so `btrfs subvolume snapshot` takes an agent's disks at once.
+
+## 2. The flake and the host's configuration
+
+Add controlroom to the host's flake and import its module, `nixosModules.default`, which brings
+microvm.nix's host module and controlroom's packages:
 
 ```nix
-# flake.nix
-inputs.controlroom.url = "git+https://git.example.com/alice/controlroom?ref=main";
-# No `inputs.nixpkgs.follows`: controlroom pins the pi it is validated against.
+# flake.nix: the host's flake.
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # No `inputs.nixpkgs.follows`: controlroom pins the pi it is validated against.
+    controlroom.url = "git+https://git.example.com/alice/controlroom?ref=main";
+  };
+
+  outputs =
+    { nixpkgs, controlroom, ... }@inputs:
+    {
+      nixosConfigurations.devbox = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        # The agents' files use `inputs.nixpkgs` (their `nix` command's `nixpkgs`).
+        specialArgs = { inherit inputs; };
+        modules = [
+          # services.controlroom, with microvm.nix's host module and controlroom's packages.
+          controlroom.nixosModules.default
+          ./configuration.nix
+        ];
+      };
+    };
+}
 ```
 
+The host's configuration enables the web server and imports each agent's file:
+
 ```nix
-# the server's NixOS configuration
-{ inputs, config, ... }:
+# configuration.nix: the host's NixOS configuration (next to its hardware and other services).
 {
-  imports = [ inputs.controlroom.nixosModules.default ];
+  # Each agent in its own file.
+  imports = [ ./agents/agent-alpha.nix ];
 
   services.controlroom = {
     enable = true;
-    listenAddress = "127.0.0.1"; # the default; the reverse proxy terminates TLS
+    # The default listener: loopback, behind the reverse proxy below.
+    listenAddress = "127.0.0.1";
     port = 8080;
     publicUrl = "https://controlroom.example.com";
     auth.oidc = {
       issuer = "https://id.example.com";
-      clientIdFile = config.sops.secrets."controlroom/oidc_client_id".path; # or clientId = "…";
-      clientSecretFile = config.sops.secrets."controlroom/oidc_client_secret".path;
-      allowedGroups = [ "admin" ]; # and/or allowedSubjects
+      clientId = "controlroom";
+      # Secrets are root-only files outside the Nix store (sops-nix, agenix or any other tool).
+      clientSecretFile = "/run/secrets/controlroom/oidc-client-secret";
+      allowedGroups = [ "admin" ];
     };
-    push.vapidPrivateKeyFile = config.sops.secrets."controlroom/vapid_key".path;
+    push.vapidPrivateKeyFile = "/run/secrets/controlroom/vapid-key";
+  };
+
+  # TLS and the public name: any reverse proxy to 127.0.0.1:8080 (WebSockets included).
+  services.caddy = {
+    enable = true;
+    virtualHosts."controlroom.example.com".extraConfig = ''
+      reverse_proxy 127.0.0.1:8080
+    '';
   };
 }
 ```
@@ -49,82 +103,152 @@ inputs.controlroom.url = "git+https://git.example.com/alice/controlroom?ref=main
 | `auth.oidc.*` | `issuer`, `clientId` or `clientIdFile`, `clientSecretFile`, `allowedSubjects`, `allowedGroups`. The allow-list is re-checked on every request. |
 | `push.vapidPrivateKeyFile`, `push.subject` | Web Push. The VAPID public key is derived from the private key. The subject defaults to `publicUrl`. |
 | `settings` | Any other key of the TOML configuration, e.g. `settings.session_ttl_days = 14` (default 30, sliding). |
-| `package` | Defaults to the flake's `controlroom-web` (the UI embedded). |
+| `package`, `accounts.package`, `accounts.piBundle`, `agentHost.*` | The packages; `nixosModules.default` sets them to the flake's own. |
+| `agents.<name>` | The agents (§3). |
 
-Secret options take paths **outside the Nix store**, such as sops-nix or agenix outputs. They
-can stay root-only (`0400`): systemd reads them as root and hands them to the service with
-`LoadCredential=`. The generated configuration names them by credential, so it holds no secret.
-
-The service runs as the static user `controlroom` (in the groups of the agents' sockets and the
-accounts service's models socket) with `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
+The web server runs as the static user `controlroom` (in the groups of the agents' sockets and
+the accounts service's models socket) with `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`,
 `PrivateDevices`, `NoNewPrivileges`, an empty capability bounding set,
 `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service` (without
 `@privileged` and `@resources`), `MemoryDenyWriteExecute` and more. `systemd-analyze security
 controlroom` rates it about 1.1 ("OK"); what remains is network access, which it needs. It
 restarts on failure, including while a credential file is still missing. The only process it
-starts is `systemctl`, for the agents' VM units (polkit allows its user to start, stop and
-restart exactly the declared ones).
+starts is `systemctl`, for the agents' VM units: polkit allows its user to start, stop and
+restart exactly the declared ones.
 
-State lives in `/var/lib/controlroom` (`$STATE_DIRECTORY`): the database
-`controlroom.sqlite`. On an impermanent root, persist that directory.
+## 3. Agents
 
-### Agents: `services.controlroom.agents`
-
-Each agent is a microVM declared in its own Nix file (architecture §14.1), with its own sessions,
-disks, model accounts and egress. The controller reaches every declared agent; with none, the UI
-says *No agent* and sessions can't be created. The server needs KVM. Two agents, each in its own
-file, imported from the host's configuration:
+Each agent is a microVM declared in its own Nix file, with its own sessions, disks, model
+accounts and egress (architecture §11, §14.1). Sessions, files and accounts never cross agents.
+This file declares one with everything an agent can have:
 
 ```nix
-# agents/agent-alpha.nix
+# agents/agent-alpha.nix: one agent, a microVM with its own disks, accounts and egress.
+{ inputs, pkgs, ... }:
 {
   services.controlroom.agents.agent-alpha = {
-    autostart = true;
+    # Resources: RAM in MiB (about 280 per concurrent pi session, plus the guest's base),
+    # virtual CPUs, and the /home volume in MiB.
     memory = 4096;
-    models.accounts = [ "anthropic" "openai-codex" ]; # what it may use from Settings › Models
-    egress.allow = [ "registry.npmjs.org" "*.github.com" ];
-    pi.agentsMd = ''
-      Work in the session's directory and commit as you go.
-    '';
-  };
-}
-```
+    vcpus = 4;
+    homeSize = 32768;
+    # Minutes without work before controlroom stops the VM (it sleeps; anything addressed to
+    # it starts it again); null: never.
+    idleStop = 60;
 
-```nix
-# agents/agent-beta.nix
-{ pkgs, ... }:
-{
-  services.controlroom.agents.agent-beta = {
-    memory = 2048; # not started with the host: start it from its group in the session list
-    idleStop = 120; # minutes without work before it sleeps (default 30; null: never)
-    models.accounts = [ "anthropic-work" ];
-    packages = [ pkgs.ripgrep ];
+    # The model accounts it may use, by name, as set up in Settings › Models.
+    models.accounts = [
+      "anthropic"
+      "openai-codex"
+    ];
+
+    # The forge, through its service account: clone, push branches, open pull requests.
     forge = {
       upstream = "https://forge.example.com";
-      secretFile = "/run/secrets/forge-token";
-      allow = [ "GET /api/v1/**" "POST /api/v1/repos/*/*/pulls" ];
-      gitName = "agent-beta";
-      gitEmail = "agent-beta@example.com";
+      secretFile = "/run/secrets/agent-alpha/forge-token";
+      allow = [
+        "GET /*/*.git/info/refs"
+        "POST /*/*.git/git-upload-pack"
+        "POST /*/*.git/git-receive-pack"
+        "GET /api/v1/**"
+        "POST /api/v1/repos/*/*/pulls"
+      ];
+      gitName = "agent-alpha";
+      gitEmail = "agent-alpha@example.com";
+    };
+
+    routes = {
+      # A read-only HTTP API, at http://api.internal in the VM.
+      api = {
+        upstream = "https://api.example.com";
+        methods = [ "GET" ];
+        allow = [ "GET /api/v1/**" ];
+        secretFile = "/run/secrets/agent-alpha/api-token";
+      };
+      # A binary cache, at http://cache.internal in the VM.
+      cache = {
+        upstream = "https://cache.example.com";
+        methods = [
+          "GET"
+          "HEAD"
+        ];
+      };
+    };
+    substituters = [ "http://cache.internal" ];
+    trustedPublicKeys = [ "cache.example.com-1:zg/x8JGMgkdbbhKPIdqQqCkcosGx3IQQiHpKEgjn+Oc=" ];
+    nixpkgs = inputs.nixpkgs;
+
+    # HTTPS hosts it may reach directly (CONNECT, port 443 unless given).
+    egress.allow = [
+      "packages.example.org"
+      "*.example.net"
+    ];
+
+    packages = [
+      pkgs.ripgrep
+      pkgs.nodejs
+    ];
+    pi = {
+      settings.defaultThinkingLevel = "medium";
+      agentsMd = ''
+        Work in the session's directory and commit as you go.
+        Clone repositories from http://forge.internal; open pull requests there.
+      '';
     };
   };
 }
 ```
 
-```nix
-# configuration.nix
-{ imports = [ ./agents/agent-alpha.nix ./agents/agent-beta.nix ]; }
-```
+- **Resources:** `memory` (MiB), `vcpus`, and the volumes `homeSize` (`/home`: the agent's home,
+  its work directories and pi's sessions), `stateSize` (`/var/lib/controlroom`: the agent daemon's
+  state, default 1 GiB) and `storeOverlaySize` (the writable layer over the host's store,
+  recreated at every start, default 8 GiB).
+- **`models.accounts`:** the accounts of Settings › Models (§5) the agent may use, by name. Each
+  is served to the agent at `<account>.models.internal`, where its egress injects the real key or
+  token; the agent's pi holds stand-ins only. An account that isn't set up yet (no such account,
+  or no key or sign-in) is marked *Not set up* on the agent's page, and its models aren't offered.
+- **`forge`:** the forge's service account for this agent: a route at `forge.internal` whose
+  token the egress sets (`Authorization: token …` by default), and the agent's git identity.
+  The agent clones from `http://forge.internal/<owner>/<repo>.git`, pushes branches and opens
+  pull requests through the API; the `allow` rules (`METHOD path-glob`, default-deny) are all it
+  may do with the token. Give the account only the repositories it needs, and protect the
+  branches it must not push to on the forge.
+- **`routes.<name>`:** an HTTP API at `<name>.internal` (or `host`), forwarded to `upstream`
+  with the secret from `secretFile` in `header` (`format`, default `Bearer {}`). With
+  `methods = [ "GET" ]` and `GET` rules it is read-only. A route without a secret passes the
+  agent's own headers, like the binary cache here, which `substituters` and `trustedPublicKeys`
+  point the guest's Nix at (`nixpkgs`: what `nixpkgs` means to its `nix` command).
+- **`egress.allow`:** hosts the agent may reach directly (`CONNECT host[:port]`, 443 by default;
+  `*.domain` for subdomains). TLS passes through uninspected. Private, loopback and other local
+  networks, and the host's own addresses, stay closed whatever the list says
+  (`egress.denyNetworks` changes the networks). Cleartext HTTP to anything that isn't a route is
+  refused. Every request is logged (§10).
+- **`idleStop`:** minutes without work before the VM is stopped (below).
+- **`packages`, `modules`:** the guest's packages and extra NixOS modules. The guest has `git`
+  and `curl`; tools it should keep belong here, not in an install inside the VM (only `/home`
+  and `/var/lib/controlroom` persist).
+- **`pi.settings`, `pi.agentsMd`, `pi.skills`:** pi's settings, `AGENTS.md` and skills for every
+  session of the agent.
+- **`autostart`:** start with the host (default off: controlroom starts an agent when it is
+  needed, §3 below).
 
-With two or more agents, the session list is grouped by agent: each group's header shows the
-agent's state (*Starting*, *Stopped*, *Sleeping*, *Failed* with its reason) and offers *Start*,
-*Wake*, *Stop* and *Restart*; *New session* picks the agent and a session's header names its
-agent. With one, the UI looks as it does without agents. Each agent has a page (**Settings ›
-Agents**, or its group's header): its declaration (memory, vCPUs, model accounts, routes, allowed hosts), its session
-settings and its egress log, with the refusals a toggle away. A call to a stopped agent says so
-and offers *Start*. Nothing starts a stopped agent but the user. Every lifecycle action is logged
-in the controller's journal with the device that made it. A session belongs to its agent for
-good: calls about it, its schedules and its pushes go through that agent, and sessions of two
-agents can never contact each other.
+Everything in a Nix file lands in the Nix store, which every agent's VM can read: never put a
+secret in one (use `secretFile`), and don't rely on one agent's configuration staying private
+from another.
+
+Declare more agents the same way, one file each, imported from the host's configuration. Agent
+names match `^[a-z][a-z0-9-]{0,20}$`. With none, the UI says *No agents* and sessions can't be
+created.
+
+**In the UI.** With two or more agents, the session list is grouped by agent: each group's
+header shows the agent's state (*Starting*, *Stopped*, *Sleeping*, *Failed* with its reason) and
+offers *Start*, *Wake*, *Stop* and *Restart*; *New session* picks the agent and a session's
+header names its agent. With one, the UI looks as it does without agents. Each agent has a page
+(**Settings › Agents**, or its group's header): its declaration (memory, vCPUs, model accounts,
+routes, allowed hosts), its session settings, its checks and its egress log, with the refusals a
+toggle away, and a *Terminal*: a login shell as the VM's user `agent` (passwordless sudo). A call
+to a stopped agent says so and offers *Start*. Nothing starts a stopped agent but the user.
+Every lifecycle action is logged in the controller's journal with the device that made it.
 
 **Idle stop.** An agent without work for its `idleStop` minutes (default 30; `null` or 0: never)
 is stopped to free its memory: it *sleeps*. Without work means no session starting, working or
@@ -134,19 +258,17 @@ next two minutes (a schedule due later wakes it when due, so an hourly one doesn
 awake). Anything addressed to it starts it again, a cold boot of several seconds: sending a
 message, answering, opening its session, creating a session on it, opening a terminal, a
 schedule's due time, or *Wake* in its group's header or on its page. The call waits for it (at
-most a minute) and goes through; the open session says *Waking agent-beta…* meanwhile. Loading,
+most a minute) and goes through; the open session says *Waking agent-alpha…* meanwhile. Loading,
 reloading or reconnecting the page never wakes an agent: a sleeping agent's open session keeps
-what it showed (or offers *Load transcript*) until it is opened, sent to or loaded.
-With one agent nothing else shows that it sleeps (**Settings › Agents** and its page do). An agent
+what it showed (or offers *Load transcript*) until it is opened, sent to or loaded. An agent
 that doesn't come back in time shows *Failed* ("it didn't wake in time") until it connects or is
 restarted. Each idle stop and wake is logged in the controller's journal (`stopping the agent: it
-is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart (also
-one while it wakes), with its last models in **Settings › Models**, and is never confused with
-one the user stopped. Its VM is cold-booted: `/home` and
+is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart and is
+never confused with one the user stopped. Its VM is cold-booted: `/home` and
 `/var/lib/controlroom` (sessions and transcripts) stay, running shells and the terminals'
 scrollback don't.
 
-Inside the VM the agent daemon runs as `controlroom` (state on its own volume,
+**Inside the VM** the agent daemon runs as `controlroom` (state on its own volume,
 `/var/lib/controlroom`) and starts pi as `agent`, with pi's builtin tools and no capability.
 `agent` has passwordless sudo: the VM is the boundary, not the user. A session works in
 `~/work/<name>-<id8>` by default, or in the directory given in *New session › Directory*
@@ -154,13 +276,34 @@ Inside the VM the agent daemon runs as `controlroom` (state on its own volume,
 `AGENTS.md` and skills, with the accounts it may use. pi loads context files and skills as it
 does anywhere, from there and from the work directory and every directory above it.
 
-### Model accounts: the accounts service
+## 4. Secrets
+
+Secret options take **paths to files outside the Nix store**, readable by root only (`0400`):
+the outputs of sops-nix, agenix or any other secrets tool, or files you put there yourself.
+systemd reads them as root and hands them to the one service that needs them with
+`LoadCredential=`; the generated configurations name them by credential, so the store holds no
+secret.
+
+| Secret | Option | Notes |
+| --- | --- | --- |
+| OIDC client secret | `auth.oidc.clientSecretFile` | `clientIdFile` too, if your client id is generated. |
+| VAPID private key | `push.vapidPrivateKeyFile` | `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256` (a PKCS#8 PEM key; YAML block scalars work). Changing it invalidates every push subscription: each device has to turn push off and on again. |
+| An agent's forge token, API keys | `agents.<a>.forge.secretFile`, `agents.<a>.routes.<name>.secretFile` | Only that agent's egress gets it. After rotating one: `systemctl reload controlroom-egress-<a>` (no restart of the agent). A file missing when the egress starts keeps it from starting. |
+
+Model keys and sign-ins are not files: they live in the accounts service (§5).
+
+For the OIDC client with Authelia (§7): `authelia crypto rand --length 72 --charset rfc3986`
+makes a client id, and `authelia crypto hash generate pbkdf2 --variant sha512 --random
+--random.length 72 --random.charset rfc3986` a client secret (`Random Password`, for controlroom)
+with its hash (`Digest`, for Authelia's client registration). `nix shell nixpkgs#authelia` and
+`nix shell nixpkgs#openssl` provide the tools.
+
+## 5. Model accounts: the accounts service
 
 `controlroom-accounts` holds every model account (user `controlroom-accounts`, state in
-`/var/lib/controlroom-accounts`, 0700: persist and back it up with the web server's state). It
-gives an agent's egress the key or token of each account the agent declares (`models.accounts`),
-and the agent's pi only stand-ins: no agent ever holds a real credential. Configure accounts in
-the UI: **Settings › Models**.
+`/var/lib/controlroom-accounts`, 0700). It gives an agent's egress the key or token of each
+account the agent declares (`models.accounts`), and the agent's pi only stand-ins: no agent
+ever holds a real credential. Configure accounts in the UI: **Settings › Models**.
 
 - **API keys** for Anthropic, OpenAI, Google (Gemini) and OpenRouter: *Add key*. The key goes
   from the browser to the accounts service once and is never shown again (only its last four
@@ -168,10 +311,11 @@ the UI: **Settings › Models**.
 - **Subscriptions** (Anthropic Claude Pro/Max, ChatGPT/Codex): *Sign in*. pi's own sign-in runs
   on the server; open the sign-in page, then paste the URL your browser ends on (it can't reach
   the server's callback listener) or enter the device code if the provider offers one. *Sign out*
-  removes it. From a terminal instead (pi asks for `/login <provider>`):
+  removes it. From a terminal on the host instead (pi starts; sign in with `/login <provider>`,
+  then `/quit`):
 
   ```sh
-  sudo -u controlroom-accounts controlroom-accounts login <provider>
+  sudo su -s /bin/sh -l controlroom-accounts -c 'controlroom-accounts login <provider>'
   ```
 
 - **Anthropic subscription tokens** (`sk-ant-oat…`, e.g. from `claude setup-token`): paste one
@@ -189,7 +333,8 @@ the UI: **Settings › Models**.
   each added account is a provider of its own (`anthropic-work`, chosen when it is added and kept
   on rename; declare that id in an agent's `models.accounts`) with its provider's models, so the
   session header's model picker lists every model once per account (*Model · work*). Each row
-  shows what sessions used through it (last 24 hours, 7 days, all time).
+  shows what sessions used through it (last 24 hours, 7 days, all time) and, with two or more
+  agents, which agents may use it.
 - **Test** sends one cheap request (e.g. the model list) through the provider's route, with the
   key or the token the egress would get, and shows *ok* or the HTTP status.
 - **Sign-ins stay fresh in the accounts service.** It holds each sign-in's access token in
@@ -199,7 +344,7 @@ the UI: **Settings › Models**.
   calls can't get their credential shows *<provider> sign-in needs attention*, and isn't
   restarted. Sign in again to fix it: the next request gets the new token.
 - **Defaults**: the provider, model and thinking level of new sessions, from the models the
-  agent's pi offers with its accounts.
+  agents' pi offers with their accounts.
 
 Keys and sign-ins are injected by the agent's egress on each request, so a new key or token
 applies at once. A new account, gateway or default changes the agent's pi files: the agent
@@ -208,35 +353,16 @@ resuming its conversation with the same model, so nothing needs a manual restart
 stored in `/var/lib/controlroom-accounts/models/` (`keys.json` 0600, `accounts/` 0700) and logged
 by the web server and the accounts service with the device that made them, never with a key.
 
-## 2. Secrets
+## 6. Reverse proxy
 
-Generate each secret once and store it with your secrets tool.
-
-| Secret | Command | Notes |
-| --- | --- | --- |
-| VAPID private key | `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256` | A PKCS#8 PEM key (multi-line; YAML block scalars work). Changing it invalidates every push subscription: each device has to turn push off and on again. |
-| OIDC client id | `authelia crypto rand --length 72 --charset rfc3986` | Or any fixed name with `clientId`. |
-| OIDC client secret | `authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986` | Prints the random secret (`Random Password`, for controlroom) and its hash (`Digest`, for Authelia's client registration). |
-
-`authelia` is available with `nix shell nixpkgs#authelia`, and `openssl` with
-`nix shell nixpkgs#openssl`.
-
-## 3. Reverse proxy
-
-Proxy the public name to the loopback listener. WebSockets (`/api/ws`) need nothing special.
-For example, with Caddy:
-
-```caddyfile
-controlroom.example.com {
- reverse_proxy 127.0.0.1:8080
-}
-```
+The example's Caddy proxies the public name to the loopback listener; any reverse proxy that
+terminates TLS will do. WebSockets (`/api/ws`, `/api/stream/terminal/…`) need nothing special.
 
 - The app is served at `/`; a path prefix is not supported.
 - The Host must be `publicUrl`'s host. Requests for any other name (for example a second,
   internal name for the same proxy) are refused with `421`. `/healthz` is exempt, for probes.
 
-## 4. Identity provider (Authelia)
+## 7. Identity provider (Authelia)
 
 Register a confidential client with PKCE:
 
@@ -263,7 +389,7 @@ identity_providers:
 Prefer `allowedGroups`: Authelia's `sub` is an opaque identifier you only learn after a first
 sign-in. The `groups` scope is requested whenever `allowedGroups` is set.
 
-## 5. Phone: the installed app and push
+## 8. Phone: the installed app and push
 
 1. Open the public URL in Safari and sign in.
 2. Share › **Add to Home Screen**, then open controlroom from the Home Screen icon and sign in
@@ -271,11 +397,11 @@ sign-in. The `groups` scope is requested whenever `allowedGroups` is set.
 3. **Settings › Notifications › Enable on this device** (iOS asks for permission only after a
    tap inside the installed app).
 
-Notifications only carry metadata (the session's name and what it needs); tapping one opens the
-session. When the server can't be reached from the phone, the app shows "can't reach server" and
-retries.
+Notifications only carry metadata (the session's name, what it needs and, with two or more
+agents, its agent); tapping one opens the session. When the server can't be reached from the
+phone, the app shows "can't reach server" and retries.
 
-## 6. Checks after deploying
+## 9. Checks after deploying
 
 ```sh
 systemctl status controlroom controlroom-accounts 'microvm@*' 'controlroom-egress-*'
@@ -284,24 +410,63 @@ systemd-analyze security controlroom controlroom-accounts
 journalctl -u controlroom -u controlroom-accounts -e
 ```
 
-## 7. Upgrades and rollback
+Then sign in, add a model account in **Settings › Models**, and start a session on an agent:
+its page shows the agent *Running* and its checks.
 
-- The server is upgraded with the system. Running agents outlive restarts of the web server and
-  the accounts service; a host switch never restarts an agent's VM. When an agent's declaration
-  changed, its page (and its group's menu) shows *Update waiting*, and the controller restarts
-  the agent on its new configuration as soon as none of its sessions is busy and nothing is
-  queued (at once when the running guest's agent daemon can't talk to the new controller).
-  *Restart* applies it at once. A restart keeps the agent's home, its agent daemon's state and pi's sessions; a run
-  cut off by a restart is sent again once.
-- To roll the server back: `nixos-rebuild switch --rollback` (or boot the previous generation).
-- The stores are at schema version 1 and have no migrations yet: a version with a different
-  schema refuses to start ("delete the database file to start over", "delete the agent daemon's
-  state to start over"). Moving to it means starting over:
-  - delete or close every session in the UI, so that no agent runs;
-  - stop `controlroom` and the agents (`systemctl stop 'microvm@*'`);
-  - delete `/var/lib/controlroom/controlroom.sqlite` and, in each agent's VM, the agent daemon's
-    state (`/var/lib/controlroom`: `agent.sqlite` with its `-wal` and `-shm` files, `sessions/`
-    and `run/`). That deletes every session and transcript;
-  - after the upgrade, recreate tasks and schedules; devices sign in again and re-enable push.
+## 10. Troubleshooting
 
-  Model accounts and keys (Settings › Models) live in the accounts service's state and stay.
+- **The journal.** On the host: `controlroom` (the web server and the agent manager: agent
+  states, lifecycle actions, idle stops and wakes, restarts for a new configuration),
+  `controlroom-accounts` (sign-ins and refreshes), `microvm@<a>` (the VM's console and boot),
+  `microvm-virtiofsd@<a>` (its store share) and `controlroom-egress-<a>` (every request, as in the
+  egress log). In an agent's VM (its *Terminal*, then `sudo journalctl -u …`):
+  `controlroom-agentd` (sessions, pi launches, models) and `controlroom-vmbridge` (the way to
+  the egress).
+- **The egress log.** What the agent tried to reach and what was refused: the agent's page ›
+  *Egress log* (*Denied only* for the refusals), or on the host
+  `/var/log/controlroom-egress/<a>/egress.jsonl` and its rotated files, one JSON line per request
+  (e.g. `jq -c 'select(.decision == "denied")'`). A refusal names its reason: not on the
+  allowlist, a denied network, a route's method or path rule, an account the agent doesn't
+  declare. A `503` with reason `credential problem: …` is a key, token or secret that couldn't be
+  had: see the account in Settings › Models, or the route's `secretFile`.
+- **The doctor.** The agent's page › *Checks* lists its daemon's checks (pi and its
+  configuration); in its VM, `sudo -u controlroom controlroom-agentd doctor --human` prints them.
+- **An agent that doesn't start:** `systemctl status microvm@<a>` and its journal (KVM missing,
+  not enough memory); the agent's state on its page says why it failed.
+- **A guest's clock:** in its VM, `chronyc tracking` names `PHC0` as its reference; if not, see
+  the clock source in §1.
+
+## 11. Backups, upgrades and rollback
+
+**Back up** (and, on an impermanent root, persist):
+
+- `/var/lib/controlroom`: the web server's database (`controlroom.sqlite`: tasks, schedules,
+  devices, push subscriptions, which agent owns each session);
+- `/var/lib/controlroom-accounts`: the model accounts, keys and sign-ins;
+- `/var/lib/microvms/<a>/volumes`: each agent's disks, `home.img` (`/home`: its work and pi's
+  sessions) and `state.img` (the agent daemon's sessions and transcripts). The store overlay
+  image there is scratch. Copy them while the agent is stopped or sleeping, or take a btrfs
+  snapshot of the directory (§1).
+
+**Upgrades.** The server is upgraded with the system. Running agents outlive restarts of the web
+server and the accounts service, and a host switch never restarts an agent's VM. When an agent's
+declaration changed, its page (and its group's menu) shows *Update waiting*, and the controller
+restarts the agent on its new configuration at a safe point: as soon as none of its sessions is
+busy and nothing is queued (at once when the running guest's agent daemon can't talk to the new
+controller). *Restart* applies it at once. A restart keeps the agent's home, its agent daemon's
+state and pi's sessions; a run cut off by a restart is sent again once. To roll the server back:
+`nixos-rebuild switch --rollback` (or boot the previous generation); agents follow at their next
+safe point the same way.
+
+**Schemas.** The stores are at schema version 1, with no migrations: a version with a different
+schema refuses to start ("delete the database file to start over", "delete the agent daemon's
+state to start over"). Moving to it means starting over:
+
+- delete or close every session in the UI, so that no agent runs;
+- stop `controlroom` and the agents (`systemctl stop 'microvm@*'`);
+- delete `/var/lib/controlroom/controlroom.sqlite` and each agent's
+  `/var/lib/microvms/<a>/volumes/state.img` (recreated empty at the agent's next start). That
+  deletes every session and transcript; the agents' homes stay;
+- after the upgrade, recreate tasks and schedules; devices sign in again and re-enable push.
+
+Model accounts and keys (Settings › Models) live in the accounts service's state and stay.

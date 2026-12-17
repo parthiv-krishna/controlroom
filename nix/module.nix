@@ -263,7 +263,8 @@ in
         group = "controlroom";
         extraGroups = [ "controlroom-accounts" ];
       };
-      # Run its CLI as this user: `sudo -u controlroom-accounts controlroom-accounts login <p>`.
+      # Its CLI runs as this user, in a login shell (these packages are on its PATH there):
+      # `sudo su -s /bin/sh -l controlroom-accounts -c 'controlroom-accounts login <provider>'`.
       controlroom-accounts = {
         isSystemUser = true;
         group = "controlroom-accounts";
