@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import type { LoginState, ModelsState } from '../src/lib/protocol';
-import { calls, start } from './helpers';
+import { agent, calls, emitState, start } from './helpers';
 
 /** Opens Settings › Models. */
 async function openModels(page: Page) {
@@ -50,6 +50,23 @@ test('models: statuses, add, replace and remove a key, test', async ({ page }) =
   await row('google').getByRole('button', { name: 'Remove API key for Google (Gemini)' }).click();
   await page.getByRole('alertdialog', { name: /Remove the Google/ }).getByRole('button', { name: 'Remove' }).click();
   await expect.poll(async () => (await calls(page, 'models.remove')).map((c) => c.params)).toEqual([{ provider: 'google' }]);
+});
+
+test('models: before any agent has run, one line says when models appear', async ({ page }) => {
+  await start(page);
+  // Every agent sleeps and none has run: no catalog yet, which isn't an error.
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'sleeping') }]);
+  const none = { ...structuredClone(fixture.responses['models.list']), models: [], no_catalog: true } as unknown as ModelsState;
+  await page.evaluate((s) => window.__fixture!.reply('models.list', s), none);
+  const settings = await openModels(page);
+  const line = settings.locator('[data-no-catalog]');
+  await expect(line).toHaveText('Models appear once an agent has run');
+  await expect(settings.getByText(/^Models unavailable/)).toHaveCount(0);
+  // The accounts stay editable.
+  await expect(settings.locator('[data-provider="anthropic"]').getByRole('button', { name: 'Add API key or subscription token for Anthropic' })).toBeEnabled();
+  // An agent runs: its catalog is there, and the line goes.
+  await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'running') }]);
+  await expect(line).toHaveCount(0);
 });
 
 test('models: a pasted subscription token', async ({ page }) => {

@@ -3,9 +3,9 @@ import { login, openSession, sessionAction, step } from './helpers';
 
 // A terminal into agent-alpha's VM from the session "build": a login shell as `agent` in the
 // session's directory; after a reload its output is replayed. Its stream goes only through its
-// own agent: through agent-beta's route the server refuses it. Closed from its tab while a
-// command runs in it, it ends in the VM, the command too (the test script checks the VM's side
-// at each step).
+// own agent: through agent-beta's route (agent-beta sleeps) the server refuses it, without waking
+// agent-beta. Closed from its tab while a command runs in it, it ends in the VM, the command too
+// (the test script checks the VM's side at each step).
 
 const dock = (page: Page) => page.getByRole('region', { name: 'Terminals' });
 const screen = (page: Page) => page.locator('[data-terminal] .xterm-rows');

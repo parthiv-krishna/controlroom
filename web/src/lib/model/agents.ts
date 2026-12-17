@@ -1,8 +1,8 @@
 // Agents as the UI shows them. With one agent nothing names it (the UI looks as without agents);
 // with two or more, the session list is grouped by agent, sessions show theirs and New session
 // picks one. A session of an agent that doesn't run is its last saved summary (cached). An agent
-// the idle policy stopped sleeps: anything sent to it wakes it, so it takes calls like a running
-// one, only slower.
+// whose VM doesn't run sleeps unless the user stopped it: anything sent to it wakes it, so it
+// takes calls like a running one, only slower.
 import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
 
 /** The running agents' names, one per line: a key that changes when an agent starts or stops. */

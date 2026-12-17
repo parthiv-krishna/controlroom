@@ -28,7 +28,7 @@ function world() {
     request: async (method: string): Promise<ModelsState> => {
       asked.push(method);
       const missing = feed.agentList.filter((a) => a.state !== 'running').map((a) => a.name);
-      return { providers: [], models: [], models_error: missing.length ? `${missing.join(', ')} not running` : null, defaults: { provider: null, model: null, thinking: null } };
+      return { providers: [], models: [], models_error: missing.length ? `${missing.join(', ')} not running` : null, no_catalog: false, defaults: { provider: null, model: null, thinking: null } };
     },
   } as unknown as Client;
   const catalog = new Catalog(client);

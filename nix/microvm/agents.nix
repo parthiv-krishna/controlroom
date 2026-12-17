@@ -152,7 +152,7 @@ let
       autostart = mkOption {
         type = types.bool;
         default = false;
-        description = "Start with the host (else controlroom starts the agent).";
+        description = "Start with the host (default off: controlroom starts it when something needs it).";
       };
       idleStop = mkOption {
         type = types.nullOr types.ints.unsigned;

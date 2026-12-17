@@ -152,6 +152,12 @@ def push_handshakes() -> int:
     return int(server.succeed("journalctl -u push-mock | grep -c 'TLS handshake for push.example.com' || true"))
 
 
+def logged(agent: str, text: str) -> int:
+    """How many lines of the controller's journal name `agent` and contain `text` (counted: a
+    `grep -q` would end the pipe early)."""
+    return int(server.succeed(f"journalctl -u controlroom | grep 'agent={agent}' | grep -cF {shlex.quote(text)} || true"))
+
+
 def connections(agent: str = ALPHA) -> int:
     """How often the controller connected to the agent's daemon."""
     return int(server.succeed(f"journalctl -u controlroom | grep 'connected to the agent daemon' | grep -c 'agent={agent}' || true"))
@@ -203,11 +209,12 @@ def boot() -> None:
         server.wait_for_unit(f"{unit}.service")
     server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
     server.wait_until_succeeds(f"curl -sf {MOCK}/state")
-    # The agents start with the host (autostart); the controller reaches their daemons over vsock.
-    for agent in AGENTS:
-        server.wait_for_unit(f"microvm@{agent}.service", timeout=600)
-        server.wait_until_succeeds(in_guest("true", agent), timeout=600)
-        wait_connected(agent, 0)
+    # agent-alpha starts with the host (autostart); the controller reaches its daemon over vsock.
+    server.wait_for_unit(f"microvm@{ALPHA}.service", timeout=600)
+    server.wait_until_succeeds(in_guest("true", ALPHA), timeout=600)
+    wait_connected(ALPHA, 0)
+    # agent-beta doesn't: it sleeps until something is addressed to it (the agents scenario).
+    assert server.succeed(f"systemctl show -p ActiveState --value microvm@{BETA}").strip() == "inactive"
 
 
 def models() -> None:
@@ -303,8 +310,9 @@ def sessions() -> None:
 
 def terminals() -> None:
     """A terminal into agent-alpha's VM from the browser: a login shell as `agent` without
-    capabilities in the session's directory under its own supervisor, nothing of it in
-    agent-beta's VM; closed from its tab while it runs `sleep 1000`, it ends, the command too."""
+    capabilities in the session's directory under its own supervisor; refused through
+    agent-beta's route, which doesn't wake agent-beta; closed from its tab while it runs
+    `sleep 1000`, it ends, the command too."""
     spec = Spec("terminals")
     opened = spec.step("terminal")
     terminal = f"/var/lib/controlroom/terminals/{opened['id']}"
@@ -315,10 +323,10 @@ def terminals() -> None:
     assert all(line.split()[1] == "0000000000000000" for line in caps.splitlines()), caps
     cwd = guest_ok(f"sudo readlink /proc/{info['child_pid']}/cwd").strip()
     assert cwd == opened["dir"], (cwd, opened)
-    rc, _ = guest(f"sudo test -e {terminal}", BETA)
-    assert rc != 0, "agent-beta has agent-alpha's terminal"
     spec.release("terminal")
     spec.step("terminal-sleeping")
+    state = server.succeed(f"systemctl show -p ActiveState --value microvm@{BETA}").strip()
+    assert state == "inactive", f"a stream through agent-beta's route woke it: {state}"
     server.wait_until_succeeds(in_guest("pgrep -u agent -f '^sleep 1000$'"))
     sleeping = guest_ok("pgrep -u agent -f '^sleep 1000$'").split()
     spec.release("terminal-sleeping")
@@ -414,9 +422,10 @@ def credential() -> None:
 
 
 def agents() -> None:
-    """Two agents: a session on each, which the other agent's VM knows nothing of. A CONNECT the
-    egress refused shows on the Agent page. Stopping agent-beta leaves agent-alpha working;
-    started again, it answers. A changed configuration of
+    """Two agents: a session on each, which the other agent's VM knows nothing of. agent-beta,
+    never started (no autostart), sleeps: its first session wakes it, the call held until it is
+    back. A CONNECT the egress refused shows on the Agent page. Stopping agent-beta leaves
+    agent-alpha working; started again, it answers. A changed configuration of
     agent-beta (a host switch) waits while its session runs a command, then the controller
     restarts the agent on it, once nothing is busy."""
     mock(
@@ -428,8 +437,13 @@ def agents() -> None:
         say("Done waiting."),
         say("Beta after the restart."),
     )
+    assert server.succeed(f"systemctl show -p ActiveState --value microvm@{BETA}").strip() == "inactive"
+    assert logged(BETA, "waking the agent") == 0
     spec = Spec("agents")
     ids = spec.step("isolation")
+    # The first call to agent-beta woke it; nobody started it.
+    assert logged(BETA, "waking the agent: a call is addressed to it") == 1
+    assert logged(BETA, "agent lifecycle") == 0
     # Each agent's daemon has its own session only: the other's isn't even known in its VM.
     for agent, own, other in ((ALPHA, ids["alpha"], ids["beta"]), (BETA, ids["beta"], ids["alpha"])):
         known = guest_ok("sudo -u controlroom controlroom-agentd ctl call sessions.subscribe '{}'", agent)
@@ -494,6 +508,7 @@ def idle() -> None:
     assert invocation(unit) == running and vm_link(BETA, "current") == current, "the switch restarted agent-beta"
     manifest = json.loads(server.succeed("cat /etc/controlroom/agents.json"))
     assert {a["name"]: a["idle_stop_s"] for a in manifest["agents"]} == {ALPHA: 1800, BETA: 60}, manifest
+    woken_before = logged(BETA, "waking the agent")
     spec = Spec("idle")
     for asleep, woken in (("asleep", "woken"), ("asleep-again", "scheduled")):
         spec.step(asleep)
@@ -505,12 +520,11 @@ def idle() -> None:
     spec.finish()
     mock_done()
     assert "Wake up and report" in conversation()[-1]
-    log = f"journalctl -u controlroom | grep 'agent={BETA}'"
-    stops = int(server.succeed(f"{log} | grep -c 'stopping the agent: it is idle'").strip())
-    wakes = int(server.succeed(f"{log} | grep -c 'waking the agent'").strip())
-    assert stops >= 2 and wakes == 2, (stops, wakes)
+    stops = logged(BETA, "stopping the agent: it is idle")
+    wakes = logged(BETA, "waking the agent")
+    assert stops >= 2 and wakes - woken_before == 2, (stops, wakes, woken_before)
     # agent-alpha, which never idled for its half hour, never slept.
-    server.fail(f"journalctl -u controlroom | grep 'agent={ALPHA}' | grep -q 'stopping the agent: it is idle'")
+    assert logged(ALPHA, "stopping the agent: it is idle") == 0
 
 
 try:

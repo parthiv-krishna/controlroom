@@ -281,6 +281,7 @@
         onchange={(v) => setDefaults({ thinking: v || null })} />
     </div>
   </div>
+  {#if models.no_catalog}<div class="small muted" data-no-catalog>Models appear once an agent has run</div>{/if}
   {#if models.models_error}<div class="small warn-t">Models unavailable: {models.models_error}</div>{/if}
 {:else}
   <div class="muted small">{online ? 'Loading…' : 'Not connected'}</div>

@@ -3,7 +3,8 @@ import { header, lastReply, login, newSession, openSession, openSessionId, send,
 
 // Two agents, each a microVM: the session list is grouped by agent, a session on each is answered
 // by its own agent's pi; neither agent knows the other's session (the test script looks inside both
-// VMs). A CONNECT the egress refused (the script makes one in agent-alpha's VM) is on the Agent
+// VMs). agent-beta never started (no autostart): it sleeps and offers Wake, and its first session
+// wakes it, the call waiting until it is back. A CONNECT the egress refused (the script makes one in agent-alpha's VM) is on the Agent
 // page's egress log. Stopping agent-beta leaves agent-alpha working, and a call to agent-beta says
 // it is stopped and offers Start; started again, it answers. A changed configuration of agent-beta
 // (the script switches the host) waits while its session runs a command, and restarts the agent
@@ -18,7 +19,7 @@ async function agentMenu(page: Page, agent: string) {
   return page.getByRole('dialog', { name: `Agent ${agent}` });
 }
 
-test('two agents: their own sessions, one stopped and started, a changed configuration applied at a safe point', async ({ page }) => {
+test('two agents: their own sessions, a never-started one woken by its first session, one stopped and started, a changed configuration applied at a safe point', async ({ page }) => {
   await login(page, 'Laptop');
   await expect(page.locator('[data-agent-section]')).toHaveCount(2);
   await expect(page.locator('[data-agent-link]')).toHaveCount(0);
@@ -27,6 +28,9 @@ test('two agents: their own sessions, one stopped and started, a changed configu
   await expect(lastReply(page)).toHaveText('Alpha here.');
   await expect(header(page).getByLabel('Agent agent-alpha')).toBeVisible();
   const alpha = openSessionId(page);
+  await expect(section(page, 'agent-beta').locator('[data-agent-state]')).toHaveText('Sleeping');
+  await expect((await agentMenu(page, 'agent-beta')).getByRole('button', { name: 'Wake agent-beta' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await newSession(page, { name: 'on-beta', prompt: 'Hello beta', agent: 'agent-beta' });
   await expect(lastReply(page)).toHaveText('Beta here.');
   await expect(header(page).getByLabel('Agent agent-beta')).toBeVisible();

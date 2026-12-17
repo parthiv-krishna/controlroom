@@ -4,7 +4,9 @@
 # `agent-beta`, each a microVM with its egress proxy and the agent daemon inside, running pi (the
 # controlroom-pi bundle) with its builtin tools as `agent`. Both declare the account `mock` (a
 # gateway the models scenario adds to the fixture tool's mock model, which requires its key);
-# agent-alpha also `openai-codex` (an expired sign-in the credential scenario adds). The
+# agent-alpha also `openai-codex` (an expired sign-in the credential scenario adds). agent-alpha
+# starts with the host; agent-beta doesn't (`autostart` off) and sleeps until the agents
+# scenario's first call to it wakes it. The
 # specialisation `beta-changed` declares another configuration of agent-beta, which the agents
 # scenario switches to; `beta-idle` (the idle scenario's) the same one, stopped after a minute
 # without work. A mock push service stands in for Web Push. Headless Chromium drives the
@@ -150,7 +152,7 @@ let
         };
         agentHost = agentHost;
         agents.agent-beta = {
-          autostart = true;
+          autostart = false;
           memory = 2048;
           vcpus = 2;
           homeSize = 1024;

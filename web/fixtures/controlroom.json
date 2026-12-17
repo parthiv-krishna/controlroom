@@ -3534,6 +3534,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -3812,6 +3813,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -4090,6 +4092,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -4368,6 +4371,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -4646,6 +4650,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -4924,6 +4929,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -5202,6 +5208,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -5526,6 +5533,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",
@@ -5804,6 +5812,7 @@
     }
    ],
    "models_error": null,
+   "no_catalog": false,
    "defaults": {
     "provider": "anthropic",
     "model": "mock-sonnet",

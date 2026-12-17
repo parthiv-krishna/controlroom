@@ -229,8 +229,8 @@ This file declares one with everything an agent can have:
   and `/var/lib/controlroom` persist).
 - **`pi.settings`, `pi.agentsMd`, `pi.skills`:** pi's settings, `AGENTS.md` and skills for every
   session of the agent.
-- **`autostart`:** start with the host (default off: controlroom starts an agent when it is
-  needed, §3 below).
+- **`autostart`:** start with the host (default off: controlroom starts it when something needs
+  it, §3 below).
 
 Everything in a Nix file lands in the Nix store, which every agent's VM can read: never put a
 secret in one (use `secretFile`), and don't rely on one agent's configuration staying private
@@ -247,7 +247,9 @@ header names its agent. With one, the UI looks as it does without agents. Each a
 (**Settings › Agents**, or its group's header): its declaration (memory, vCPUs, model accounts,
 routes, allowed hosts), its session settings, its checks and its egress log, with the refusals a
 toggle away, and a *Terminal*: a login shell as the VM's user `agent` (passwordless sudo). A call
-to a stopped agent says so and offers *Start*. Nothing starts a stopped agent but the user.
+to an agent you stopped says so and offers *Start*: an agent you stopped stays stopped until you
+start it. Any other agent whose VM doesn't run (never started, after a host reboot, or idle)
+*sleeps*, and anything addressed to it starts it (below).
 Every lifecycle action is logged in the controller's journal with the device that made it.
 
 **Idle stop.** An agent without work for its `idleStop` minutes (default 30; `null` or 0: never)
@@ -263,8 +265,8 @@ reloading or reconnecting the page never wakes an agent: a sleeping agent's open
 what it showed (or offers *Load transcript*) until it is opened, sent to or loaded. An agent
 that doesn't come back in time shows *Failed* ("it didn't wake in time") until it connects or is
 restarted. Each idle stop and wake is logged in the controller's journal (`stopping the agent: it
-is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart and is
-never confused with one the user stopped. Its VM is cold-booted: `/home` and
+is idle`, `waking the agent`); an agent you stopped stays stopped across a controller or host
+restart (unless `autostart` boots it with the host). Its VM is cold-booted: `/home` and
 `/var/lib/controlroom` (sessions and transcripts) stay, running shells and the terminals'
 scrollback don't.
 
