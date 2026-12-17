@@ -1,4 +1,4 @@
-// controlroom-pi-oauth: prints a fresh access token of one OAuth provider (spec §11.3, §20).
+// controlroom-pi-oauth: prints a fresh access token of one OAuth provider (spec §11.3).
 //
 //   controlroom-pi-oauth --agent-dir DIR --provider ID [--valid-for-secs N] [--timeout-secs N]
 //

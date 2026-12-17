@@ -1,4 +1,4 @@
-//! The agent's terminals (spec §22): login shells as the agent's user, each under a detached
+//! The agent's terminals (spec §15): login shells as the agent's user, each under a detached
 //! supervisor of kind `pty`, so a terminal survives the controller's disconnects and this
 //! daemon's restarts, and dies with the VM.
 //!

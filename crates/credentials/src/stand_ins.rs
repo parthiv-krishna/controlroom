@@ -1,4 +1,4 @@
-//! What stands in for a real credential in an agent (spec §11.3, R9). The agent's pi holds one
+//! What stands in for a real credential in an agent (spec §11.3). The agent's pi holds one
 //! per account; the egress replaces it with the real credential on the account's route. A
 //! stand-in is never secret: it only makes pi take the code path the real credential would.
 //!

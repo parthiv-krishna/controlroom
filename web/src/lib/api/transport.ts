@@ -38,7 +38,7 @@ export interface Transport {
   onAuth(handler: (auth: AuthState) => void): () => void;
   /** Ends the login session. */
   logout(): Promise<void>;
-  /** A terminal's stream (spec §22); it connects at once. */
+  /** A terminal's stream (spec §15); it connects at once. */
   openTerminal(target: TerminalTarget, handlers: TerminalHandlers): TerminalLink;
   close(): void;
 }

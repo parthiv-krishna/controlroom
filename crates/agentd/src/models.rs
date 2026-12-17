@@ -1,4 +1,4 @@
-//! The agent's model accounts (spec §11.1; R9, R11, R12): `models.configure` writes pi's agent
+//! The agent's model accounts (spec §11.1, §11.3): `models.configure` writes pi's agent
 //! dir, `models.catalog` says what the agent's pi offers with it.
 //!
 //! - **configure:** the agent dir is built from the agent's own pi configuration (its Nix file,

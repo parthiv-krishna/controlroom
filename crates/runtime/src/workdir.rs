@@ -1,4 +1,4 @@
-//! A session's working directory in the agent's VM (spec §6.3, R19): a path the user typed
+//! A session's working directory in the agent's VM (spec §6.3): a path the user typed
 //! (absolute, or under the agent's home as `~/…`), the parent's for a subagent, or by default
 //! `~/work/<name>-<id8>`, the session's name as a slug and the last eight characters of its id.
 //! It is fixed at creation, so a rename never moves the agent's work; the launch creates it.

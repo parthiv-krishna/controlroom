@@ -1,4 +1,4 @@
-//! Terminal streams (spec §22): a browser attached to a terminal in an agent's VM.
+//! Terminal streams (spec §15): a browser attached to a terminal in an agent's VM.
 //!
 //! Each [`TerminalStream`] opens a vsock connection of its own to the terminal's agent daemon
 //! and attaches there ([`link`], [`controlroom_protocol::terminal::frames`]). Several streams may

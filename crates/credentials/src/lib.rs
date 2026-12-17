@@ -1,6 +1,6 @@
 //! Model credentials as an agent sees them (spec §11): the stand-ins its pi holds, the agent dir
 //! they go into, the routes the real credentials take, and the preset table the accounts service
-//! and the agents share (R10).
+//! and the agents share.
 //!
 //! - [`stand_ins`]: what stands in for a real credential in the agent;
 //! - [`pi_config`]: pi's agent dir in the agent's VM, from the agent's own pi configuration and

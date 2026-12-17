@@ -1,4 +1,4 @@
-//! Credential problems per (agent, account) (spec R13). An account's credential is the same for
+//! Credential problems per (agent, account) (spec §12). An account's credential is the same for
 //! every session of an agent, so when one session's run fails because the egress couldn't
 //! produce it, the agent's other sessions on that account will fail the same way: they show the
 //! problem too, before their next run.

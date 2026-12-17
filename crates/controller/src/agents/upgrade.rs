@@ -1,4 +1,4 @@
-//! Upgrades (spec R18). A host switch never restarts a running agent VM (microvm.nix's
+//! Upgrades (spec §11.1, §12). A host switch never restarts a running agent VM (microvm.nix's
 //! `restartIfChanged = false`); it only points the VM's `current` link at the new configuration,
 //! while `booted` keeps naming the one the VM booted (microvm.nix's links in the VM's state
 //! directory, readable by everyone). When they differ, the agent's configuration changed, and the

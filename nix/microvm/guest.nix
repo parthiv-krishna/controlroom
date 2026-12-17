@@ -11,7 +11,7 @@
 # - Volumes: /home (the agent's home and work) and /var/lib/controlroom (the agent daemon's
 #   state, kept apart from what the agent fills). The root is a tmpfs.
 # - The agent daemon (`controlroom-agentd`) serves the controller on vsock port 1024, as the user
-#   `controlroom`, and runs pi as `agent` (spec §11.1, R14).
+#   `controlroom`, and runs pi as `agent` (spec §11.1).
 # - The user `agent` has passwordless sudo: full control of its VM.
 # - The clock follows the host's through ptp_kvm and chrony, without a network.
 {

@@ -1,4 +1,4 @@
-//! controlroom-accounts: the accounts service on the host (spec §3, §11.3; R4, R10, R12). It
+//! controlroom-accounts: the accounts service on the host (spec §3, §11.3). It
 //! holds the model accounts (keys, gateways, OAuth sign-ins), keeps sign-ins fresh, and serves
 //! them two ways: the models API for the controller (Settings › Models, and what an agent's pi
 //! gets) and the credentials socket for the egress processes (an account's route and token, to

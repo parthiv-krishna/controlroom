@@ -1,5 +1,5 @@
 <script lang="ts">
-  // An agent's terminal dock (spec §22), in its sessions' views and on its Agent page: one tab per
+  // An agent's terminal dock (spec §15), in its sessions' views and on its Agent page: one tab per
   // terminal (named; × closes it), "+" for another in `cwd`. Nothing shows while the agent has no
   // terminal. On the desktop the dock sits below the composer, its tab strip always visible, the
   // terminal unfolded under it and resizable from its top edge. On the phone the strip sits there

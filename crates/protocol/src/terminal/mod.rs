@@ -1,4 +1,4 @@
-//! Terminal streams: a browser attached to a terminal in an agent's VM (spec §22).
+//! Terminal streams: a browser attached to a terminal in an agent's VM (spec §15).
 //!
 //! `GET /api/stream/terminal/<agent>/<terminal id>` upgrades to a WebSocket under the same
 //! Origin, Host and login rules as the UI API's `/api/ws`. The controller takes the agent from

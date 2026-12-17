@@ -1,4 +1,4 @@
-//! Start on demand (spec §12, R21): a call addressed to an agent the idle policy stopped wakes
+//! Start on demand (spec §12): a call addressed to an agent the idle policy stopped wakes
 //! it and is held until the agent is back.
 //!
 //! - **Holding:** the call waits until the agent's daemon is connected and its sessions feed is

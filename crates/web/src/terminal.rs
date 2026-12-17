@@ -1,4 +1,4 @@
-//! `GET /api/stream/terminal/{agent}/{terminal}`: a terminal stream (spec §22,
+//! `GET /api/stream/terminal/{agent}/{terminal}`: a terminal stream (spec §15,
 //! [`controlroom_protocol::terminal`]), bridged into a controller [`TerminalStream`].
 //!
 //! - The upgrade follows `/api/ws`'s rules ([`ws::admit`]): an allowed `Origin`, then a live

@@ -1,4 +1,4 @@
-//! pi's agent dir and the credentials behind it (spec §6.6, §11.2; R11, R13).
+//! pi's agent dir and the credentials behind it (spec §6.6, §11.2).
 //!
 //! **Changes.** A running agent keeps the agent dir of its launch (its providers and stand-ins).
 //! The agent daemon writes a new agent dir only when its content changes, and then tells the

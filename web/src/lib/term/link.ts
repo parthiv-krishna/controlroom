@@ -1,4 +1,4 @@
-// A terminal stream (spec §22): one attached terminal in an agent's VM. The transport opens it
+// A terminal stream (spec §15): one attached terminal in an agent's VM. The transport opens it
 // (Transport.openTerminal): a WebSocket in production (socket.ts), a scripted fake shell in the
 // fixture build (fixture.ts).
 import type { AgentId, TerminalId } from '../protocol';

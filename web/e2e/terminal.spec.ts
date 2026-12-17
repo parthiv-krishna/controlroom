@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import { calls, S, start } from './helpers';
 
-// The terminal dock (spec §22): no terminal UI until one is opened (⋯ › Terminal, or Terminal on
+// The terminal dock (spec §15): no terminal UI until one is opened (⋯ › Terminal, or Terminal on
 // the Agent page); a terminal opens in the session's directory, takes typing (Ctrl-h/j/k/l
 // included; Ctrl-\ then h/j/k/l leaves it), reattaches with its replay after the link drops,
 // and closes from its tab. On a phone it is full screen, with the extra keys.

@@ -1,6 +1,6 @@
 //! Contact grants: user-approved permissions for two sessions of one agent to contact each other
-//! outside the default policy. Created by the mailbox (R3); listed in the state feed and
-//! revocable. Contact never crosses agents: a contact grant between sessions of two agents (or
+//! outside the default policy. Created by the mailbox (spec §17: later); listed in the state feed
+//! and revocable. Contact never crosses agents: a contact grant between sessions of two agents (or
 //! of a session no agent reported) is refused.
 
 use controlroom_protocol::UnixMillis;

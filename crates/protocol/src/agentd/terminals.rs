@@ -1,5 +1,5 @@
 //! The agent's terminals (`terminal.*`): login shells as the agent's user in its VM, which the
-//! user opens from the browser (spec §22). They are the user's: pi has its builtin `bash` and
+//! user opens from the browser (spec §15). They are the user's: pi has its builtin `bash` and
 //! never sees them. A terminal runs until its shell exits, it is closed, or its VM stops; its
 //! recent output is kept in memory for replay, so nothing of it survives a VM restart.
 //!

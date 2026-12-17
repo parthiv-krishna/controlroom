@@ -1,4 +1,4 @@
-//! pi's agent dir in an agent's VM (spec §11.1; R9, R11, R20): what every pi of the agent runs
+//! pi's agent dir in an agent's VM (spec §11.1, §11.3): what every pi of the agent runs
 //! with (`PI_CODING_AGENT_DIR`).
 //!
 //! It is made of two parts:

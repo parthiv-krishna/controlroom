@@ -1,4 +1,4 @@
-//! The agents' terminals as the hub sees them (spec §22): which agent owns each one, where its
+//! The agents' terminals as the hub sees them (spec §15): which agent owns each one, where its
 //! stream reaches its agent, and the streams attached, so revocation and shutdown close them.
 //!
 //! **The owner index:** a terminal is the agent's whose own daemon reported it, over its own

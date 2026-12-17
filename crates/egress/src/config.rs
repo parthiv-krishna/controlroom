@@ -15,7 +15,7 @@
 //!      "methods": ["GET", "HEAD"]}
 //!   ],
 //!   "accounts": {"socket": "/run/controlroom-accounts/credentials.sock", "names": ["work"]},
-//!   "policy": {"kind": "allowlist", "hosts": ["github.com", "*.example.org"]}
+//!   "policy": {"kind": "allowlist", "hosts": ["git.example.com", "*.example.org"]}
 //! }
 //! ```
 

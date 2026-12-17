@@ -1,4 +1,4 @@
-// Keys and terminals (spec §13, §22): a focused terminal takes every key, Ctrl-h/j/k/l included
+// Keys and terminals (spec §13, §15): a focused terminal takes every key, Ctrl-h/j/k/l included
 // (backspace, newline, kill and clear in a shell). Ctrl-\ then h, j, k or l moves the pane focus
 // out of it instead; Ctrl-\ twice types one Ctrl-\. On the phone an extra-keys row stands in for
 // the keys a touch keyboard lacks.

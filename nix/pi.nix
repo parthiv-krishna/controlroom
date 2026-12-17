@@ -1,4 +1,4 @@
-# controlroom-pi (spec §9, §14, §20): the pinned pi, @controlroom/pi, the OAuth helper and the
+# controlroom-pi (spec §9, §14): the pinned pi, @controlroom/pi, the OAuth helper and the
 # launcher, used by the agent daemon on the controlroom server. pi keeps its builtin tools.
 #
 #   bin/controlroom-pi             pi with controlroom's layering: `--no-extensions -e

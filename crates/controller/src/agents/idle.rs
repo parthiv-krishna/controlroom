@@ -1,4 +1,4 @@
-//! The idle policy (spec §12, "Idle stop"; R17): an agent idle for its `idle_stop_s` (declared
+//! The idle policy (spec §12, "Idle stop"): an agent idle for its `idle_stop_s` (declared
 //! in Nix, `idleStop`) is stopped to free its memory, and recorded as asleep; anything
 //! addressed to it starts it again (`crate::Hub::agent_ready`).
 //!
