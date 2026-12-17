@@ -18,6 +18,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use controlroom_protocol::Seq;
+use controlroom_protocol::agentd::ReadCursor;
 use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::ui::{StateEvent, UiSessionSummary};
@@ -259,6 +261,28 @@ impl HubState {
         if let Some(account) = account {
             self.emit_account(agent, &account, id);
         }
+    }
+
+    /// Marks session `id` read up to `seq` in the cache, as its agent daemon would (for a read
+    /// mark kept while its agent sleeps; the agent's next sessions feed has the mark too).
+    /// Returns the read cursor after it, `None` for a session the cache doesn't have.
+    pub(crate) fn read_locally(
+        &mut self,
+        repo: &OwnerRepo<'_>,
+        max_sessions: usize,
+        agent: &AgentId,
+        id: SessionId,
+        seq: Seq,
+    ) -> Option<ReadCursor> {
+        let mut summary = self.sessions.entries.get(&id)?.summary.clone();
+        summary.read_seq = summary.read_seq.max(seq);
+        summary.unread = summary.last_turn_end_seq > summary.read_seq;
+        let cursor = ReadCursor {
+            read_seq: summary.read_seq,
+            unread: summary.unread,
+        };
+        self.session_upserted(repo, max_sessions, agent, summary);
+        Some(cursor)
     }
 
     /// Emits `agent`'s sessions on `account` again (but `except`): their credential problem

@@ -1,7 +1,8 @@
 //! `terminal.*`: an agent's terminals, on its own daemon. The controller records which agent
 //! reported each terminal (the hub's owner index), refuses a terminal through another agent,
-//! and logs every opening and closing with the device. A stopped or failed agent has no
-//! terminals: they died with its VM.
+//! and logs every opening and closing with the device. A stopped, failed or sleeping agent has
+//! no terminals: they died with its VM. Opening or closing one wakes a sleeping agent; listing
+//! them doesn't.
 
 use controlroom_protocol::agentd::methods::{TerminalClose, TerminalListMethod, TerminalOpen};
 use controlroom_protocol::agentd::{Terminal, TerminalList, TerminalRef};
@@ -12,13 +13,15 @@ use controlroom_protocol::{Ack, ErrorData, NoParams, Resource, RpcError};
 use super::Conn;
 use super::passthrough::{agentd_error, device};
 use crate::errors::internal;
+use crate::hub::Rest;
 use crate::limits::{bound_terminal, bound_terminals};
 
 /// `terminal.open`.
 pub(super) async fn open(conn: &Conn, p: UiTerminalOpenParams) -> Result<Terminal, RpcError> {
     let hub = &conn.hub;
     let mut terminal = hub
-        .agent_client(&p.agent)?
+        .agent_ready(&p.agent)
+        .await?
         .call::<TerminalOpen>(&p.open)
         .await
         .map_err(|e| agentd_error(&p.agent, e))?;
@@ -33,16 +36,18 @@ pub(super) async fn open(conn: &Conn, p: UiTerminalOpenParams) -> Result<Termina
     Ok(terminal)
 }
 
-/// `terminal.list`: none while the agent is stopped or failed.
+/// `terminal.list`: none while the agent is stopped, failed, asleep or waking.
 pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, RpcError> {
     let hub = &conn.hub;
+    let asleep = matches!(hub.rest(agent), Some(Rest::Asleep | Rest::Waking { .. }));
     let client = match hub.agent_client(agent) {
         Ok(client) => client,
         Err(e)
-            if matches!(
-                e.data,
-                Some(ErrorData::AgentStopped { .. } | ErrorData::AgentFailed { .. })
-            ) =>
+            if asleep
+                || matches!(
+                    e.data,
+                    Some(ErrorData::AgentStopped { .. } | ErrorData::AgentFailed { .. })
+                ) =>
         {
             hub.agent_terminals_gone(agent);
             return Ok(TerminalList::default());
@@ -75,7 +80,8 @@ pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError
             format!("agent {} has no terminal {}", p.agent, p.id),
         ));
     }
-    hub.agent_client(&p.agent)?
+    hub.agent_ready(&p.agent)
+        .await?
         .call::<TerminalClose>(&TerminalRef { id: p.id })
         .await
         .map_err(|e| agentd_error(&p.agent, e))?;

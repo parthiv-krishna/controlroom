@@ -65,16 +65,19 @@ async fn open(
 }
 
 /// `session.subscribe`: joins the session's shared subscription, or (re)opens it from the
-/// lowest position any subscriber needs. The new subscription stays pending (its events are
+/// lowest position any subscriber needs. A sleeping agent is woken first. The new subscription stays pending (its events are
 /// buffered) until the response is queued.
 pub(super) async fn subscribe(
     conn: &Arc<Conn>,
     p: SessionSubscribeParams,
 ) -> Result<Reply, RpcError> {
     let hub = &conn.hub;
-    let lock = hub.subscription_lock(&hub.session_agent(p.id)?);
+    // Its transcript is in the agent's VM: a sleeping agent wakes. Waited for before the
+    // agent's subscription turn, which its reconnect takes too.
+    let (agent, _) = hub.session_ready(p.id).await?;
+    let lock = hub.subscription_lock(&agent);
     let _guard = lock.lock().await;
-    let (agent, daemon) = hub.session_client(p.id)?;
+    let daemon = hub.agent_client(&agent)?;
     let ui_sub = SubscriptionId::generate();
     let key = TimelineKey {
         agent,

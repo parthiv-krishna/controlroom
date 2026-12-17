@@ -349,7 +349,7 @@ fn record(
 
 /// `schedules.run_now`: delivers the message now (same busy rule), as due time "now". An
 /// unreachable agent daemon is an error and records nothing.
-pub(crate) async fn run_now(hub: &Hub, id: ScheduleId) -> Result<Schedule, RpcError> {
+pub(crate) async fn run_now(hub: &Arc<Hub>, id: ScheduleId) -> Result<Schedule, RpcError> {
     let schedule = hub
         .repo()
         .schedules()

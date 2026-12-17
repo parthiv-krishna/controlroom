@@ -10,11 +10,15 @@
 //! - asks `systemctl` for the state of their VM units ([`systemd`]);
 //! - reads their VMs' configuration links ([`upgrade`]) and restarts an agent whose
 //!   configuration changed once it is at a safe point, or at once when its agent daemon can't
-//!   serve this controller.
+//!   serve this controller;
+//! - stops agents that were idle for their idle window ([`idle`]): they sleep.
 //!
-//! The user starts, stops and restarts agents through the UI API (`agent.*`,
-//! [`act`]); nothing starts a stopped agent otherwise.
+//! The user starts, stops and restarts agents through the UI API (`agent.*`, [`act`]); nothing
+//! else starts a stopped agent. A sleeping one is woken by anything addressed to it ([`wake`],
+//! `crate::Hub::agent_ready`). Lifecycle actions on one agent's VM unit (the user's, idle stops
+//! and wakes) take turns.
 
+mod idle;
 mod systemd;
 mod upgrade;
 
@@ -27,13 +31,14 @@ use controlroom_protocol::manifest::{Manifest, ManifestAgent};
 use controlroom_protocol::{ErrorData, RpcError};
 use tokio::sync::Notify;
 use tokio::task::AbortHandle;
+use tokio::time::Instant;
 
 pub(crate) use systemd::Systemctl;
 pub(crate) use systemd::{UnitState, UnitStatus, Verb};
 pub(crate) use upgrade::ConfigLinks;
 
 use crate::errors::invalid_params;
-use crate::hub::Hub;
+use crate::hub::{Hub, Rest};
 
 /// The running links, by agent; dropping it ends them.
 #[derive(Default)]
@@ -123,7 +128,8 @@ pub(crate) async fn run(hub: Weak<Hub>) {
                         tracing::warn!(manifest = %path.display(), "no agent declared: sessions can't run");
                     }
                     declared = Some(agents.len());
-                    let relink = strong.lock().set_agents(agents);
+                    let now = strong.services.tuning.clock.now();
+                    let relink = strong.lock().set_agents(&strong.repo(), agents, now);
                     links.sync(&strong, relink);
                 }
                 Err(e) if manifest_error.as_ref() != Some(&e) => {
@@ -151,9 +157,9 @@ async fn read_manifest(path: &Path) -> Result<Vec<ManifestAgent>, String> {
     Ok(Manifest::parse(&text).map_err(|e| e.to_string())?.agents)
 }
 
-/// Looks at every agent's VM unit and configuration links, applies them to the hub, and
-/// restarts agents whose configuration changed when they may be. Returns the agents whose VM
-/// started since the last look.
+/// Looks at every agent's VM unit and configuration links, applies them to the hub, restarts
+/// agents whose configuration changed when they may be, and stops the idle ones. Returns the
+/// agents whose VM started since the last look.
 async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     let agents: Vec<(AgentId, String, PathBuf)> = hub
         .lock()
@@ -180,15 +186,22 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
         }
         None => HashMap::new(),
     };
+    let schedules = hub.repo().schedules().list().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "reading the schedules");
+        Vec::new()
+    });
     let mut started = Vec::new();
     let mut restarts = Vec::new();
+    let mut idle = Vec::new();
     for (name, unit, dir) in agents {
         let links = ConfigLinks::read(&dir).await;
         let status = units.get(&unit).cloned().unwrap_or_default();
+        let now = hub.services.tuning.clock.now();
         let mut st = hub.lock();
         let Some(entry) = st.agents.get_mut(&name) else {
             continue;
         };
+        let rest = rest_seen(&entry.rest, &entry.unit, &status);
         if status.started_since(&entry.unit) {
             started.push(name.clone());
         }
@@ -201,7 +214,13 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
         }
         entry.unit = status;
         entry.links = links;
+        if let Some(rest) = rest {
+            st.set_rest(&hub.repo(), &name, rest, now);
+        }
         let due = restart_due(&mut st, &name);
+        if idle::stop_due(&mut st, &schedules, &name, now) && due.is_none() {
+            idle.push(name.clone());
+        }
         st.refresh_agent(&name);
         if let Some(why) = due {
             restarts.push((name, unit, why));
@@ -218,7 +237,26 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
             }
         }
     }
+    for name in idle {
+        idle::stop(hub, &name).await;
+    }
     started
+}
+
+/// What the idle policy's mark on an agent becomes after a look at its VM unit, if it changes:
+/// a VM started anew (by someone else) ends its sleep or a failed wake; a waking agent whose
+/// unit failed, or that isn't back in time, failed to wake.
+fn rest_seen(rest: &Rest, before: &UnitStatus, now: &UnitStatus) -> Option<Rest> {
+    match rest {
+        Rest::Asleep | Rest::NotWoken(_) if now.started_since(before) => Some(Rest::Awake),
+        Rest::Waking { .. } if now.state == UnitState::Failed => Some(Rest::NotWoken(
+            "its VM's unit failed while it woke".to_owned(),
+        )),
+        Rest::Waking { until } if Instant::now() >= *until => {
+            Some(Rest::NotWoken("it didn't wake in time".to_owned()))
+        }
+        _ => None,
+    }
 }
 
 /// Why `name` must restart now, if it must: its configuration changed and either nothing of it
@@ -246,13 +284,14 @@ fn restart_due(st: &mut crate::hub::HubState, name: &AgentId) -> Option<&'static
 }
 
 /// The user's lifecycle actions (`agent.start`, `agent.stop`, `agent.restart`): runs `verb` on
-/// `name`'s VM unit and looks at the agents again right after.
+/// `name`'s VM unit and looks at the agents again right after. They end what the idle policy
+/// did, except that starting a sleeping agent wakes it (calls to it are held meanwhile).
 pub(crate) async fn act(hub: &Hub, name: &AgentId, verb: Verb) -> Result<(), RpcError> {
-    let unit = hub
+    let (unit, lock) = hub
         .lock()
         .agents
         .get(name)
-        .map(|a| a.manifest.vm_unit.clone())
+        .map(|a| (a.manifest.vm_unit.clone(), a.lifecycle_lock.clone()))
         .ok_or_else(|| invalid_params(format!("no agent {name} is declared")))?;
     let systemctl = hub.services.systemctl.as_ref().ok_or_else(|| {
         RpcError::new(
@@ -260,10 +299,67 @@ pub(crate) async fn act(hub: &Hub, name: &AgentId, verb: Verb) -> Result<(), Rpc
             "the agents' lifecycle isn't this controller's",
         )
     })?;
-    systemctl
-        .act(verb, &unit)
-        .await
-        .map_err(crate::errors::internal)?;
+    let _turn = lock.lock().await;
+    // What it becomes, set before its unit changes (a look meanwhile sees it right).
+    let now = hub.services.tuning.clock.now();
+    let waking =
+        verb == Verb::Start && matches!(hub.rest(name), Some(Rest::Asleep | Rest::Waking { .. }));
+    let rest = if waking {
+        Rest::Waking {
+            until: Instant::now() + hub.services.tuning.wake_deadline,
+        }
+    } else {
+        Rest::Awake
+    };
+    hub.lock().set_rest(&hub.repo(), name, rest, now);
+    if let Err(e) = systemctl.act(verb, &unit).await {
+        if waking {
+            let why = format!("it couldn't be started: {e}");
+            hub.lock()
+                .set_rest(&hub.repo(), name, Rest::NotWoken(why), now);
+        }
+        return Err(crate::errors::internal(e));
+    }
     hub.agents_wake.notify_one();
     Ok(())
+}
+
+/// Starts `name`'s VM for a call addressed to it while it slept (`crate::Hub::agent_ready`
+/// marked it waking), unless the user acted meanwhile. A start `systemctl` refuses is a failure
+/// to wake.
+pub(crate) async fn wake(hub: Arc<Hub>, name: AgentId) {
+    let Some(lock) = hub
+        .lock()
+        .agents
+        .get(&name)
+        .map(|a| a.lifecycle_lock.clone())
+    else {
+        return;
+    };
+    let _turn = lock.lock().await;
+    let unit = {
+        let st = hub.lock();
+        match st.agents.get(&name) {
+            Some(a) if matches!(a.rest, Rest::Waking { .. }) => a.manifest.vm_unit.clone(),
+            _ => return,
+        }
+    };
+    let failed = match &hub.services.systemctl {
+        None => Some("the agents' lifecycle isn't this controller's".to_owned()),
+        Some(systemctl) => {
+            tracing::info!(agent = %name, "waking the agent: a call is addressed to it");
+            systemctl
+                .act(Verb::Start, &unit)
+                .await
+                .err()
+                .map(|e| format!("it couldn't be started: {e}"))
+        }
+    };
+    if let Some(why) = failed {
+        tracing::warn!(agent = %name, "waking the agent: {why}");
+        let now = hub.services.tuning.clock.now();
+        hub.lock()
+            .set_rest(&hub.repo(), &name, Rest::NotWoken(why), now);
+    }
+    hub.agents_wake.notify_one();
 }

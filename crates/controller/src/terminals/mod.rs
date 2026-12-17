@@ -174,6 +174,7 @@ pub(crate) async fn open(
     let (out_tx, out_rx) = mpsc::channel(OUTPUT_QUEUE);
     let (close_tx, close_rx) = watch::channel(None);
     let entry = TerminalEntry {
+        agent: agent.clone(),
         close: close_tx.clone(),
         credentials: Credentials {
             device: opener.device.clone(),

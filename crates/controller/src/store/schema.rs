@@ -159,6 +159,14 @@ CREATE TABLE schedules (
 ) STRICT;
 CREATE INDEX schedules_owner ON schedules (owner_id);
 
+-- The agents the idle policy stopped (asleep), since when: a call to one starts it again.
+CREATE TABLE asleep_agents (
+    owner_id  TEXT NOT NULL REFERENCES owners(id),
+    agent_id  TEXT NOT NULL,
+    since     INTEGER NOT NULL,
+    PRIMARY KEY (owner_id, agent_id)
+) STRICT;
+
 -- Per-owner UI and notification preferences (JSON values).
 CREATE TABLE prefs (
     owner_id  TEXT NOT NULL REFERENCES owners(id),

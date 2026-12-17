@@ -13,6 +13,7 @@
 //! migration code. A database with another schema version is refused with a message telling
 //! the user to delete it.
 
+mod asleep_agents;
 mod auth_sessions;
 mod contact_grants;
 mod devices;
@@ -35,6 +36,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+pub use asleep_agents::AsleepAgents;
 pub use auth_sessions::{AuthSessionLookup, AuthSessionRow, AuthSessions, NewAuthSession};
 pub use contact_grants::ContactGrants;
 pub use devices::Devices;
@@ -253,6 +255,11 @@ impl OwnerRepo<'_> {
     /// UI and notification preferences.
     pub fn prefs(&self) -> Prefs<'_> {
         Prefs::new(self.store, &self.owner)
+    }
+
+    /// The agents the idle policy stopped.
+    pub fn asleep_agents(&self) -> AsleepAgents<'_> {
+        AsleepAgents::new(self.store, &self.owner)
     }
 }
 

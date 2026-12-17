@@ -3,14 +3,19 @@
 //! daemon of the schedule's agent (the session's, fixed when the schedule was made). The agent
 //! daemon stores op ids with their effect, so delivering the same due time again (a retry, or
 //! after a controller restart) returns the first result instead of prompting twice.
+//!
+//! A due time of a sleeping agent wakes it: the delivery waits for it like any call
+//! (`crate::Hub::agent_ready`), and is retried (same op id) if it isn't back in time.
 
-use crate::agentd::client::CallError;
+use std::sync::Arc;
+
 use controlroom_protocol::agentd::{PromptResult, SessionPromptParams, methods};
 use controlroom_protocol::ids::OpId;
 use controlroom_protocol::session::{ContentPart, PromptOrigin, SessionState};
 use controlroom_protocol::ui::{Schedule, ScheduleOutcome};
 use controlroom_protocol::{ErrorData, RpcError, UnixMillis};
 
+use crate::agentd::client::CallError;
 use crate::hub::Hub;
 
 /// How a delivery ended.
@@ -34,12 +39,12 @@ pub(crate) fn op_id(schedule: &Schedule, at: UnixMillis) -> OpId {
 }
 
 /// Sends the prompt for due time `at`.
-pub(crate) async fn deliver(hub: &Hub, schedule: &Schedule, at: UnixMillis) -> Delivered {
+pub(crate) async fn deliver(hub: &Arc<Hub>, schedule: &Schedule, at: UnixMillis) -> Delivered {
     let state = hub
         .session(schedule.session_id)
         .filter(|s| s.agent == schedule.agent)
         .map(|s| s.summary.state);
-    let daemon = match hub.agent_client(&schedule.agent) {
+    let daemon = match hub.agent_ready(&schedule.agent).await {
         Ok(daemon) => daemon,
         Err(e) => return Delivered::Retry(e),
     };

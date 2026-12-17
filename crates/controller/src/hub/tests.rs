@@ -33,6 +33,7 @@ pub(crate) fn agent(name: &str) -> ManifestAgent {
         vcpus: 2,
         routes: Vec::new(),
         egress_allow: Vec::new(),
+        idle_stop_s: None,
     }
 }
 
@@ -66,7 +67,7 @@ pub(crate) fn report(hub: &Hub, name: &str, session: &SessionSummary) {
             let mut declared: Vec<ManifestAgent> =
                 st.agents.values().map(|a| a.manifest.clone()).collect();
             declared.push(self::agent(name));
-            st.set_agents(declared);
+            st.set_agents(&hub.repo(), declared, UnixMillis(0));
         }
     }
     let bounded = BoundedSummary::new(session.clone()).expect("within the bounds");
@@ -119,7 +120,7 @@ async fn a_session_is_its_links_agents_and_another_agent_cant_take_its_id() {
     assert!(feed_agent(&hub, s).is_some(), "beta can't delete it either");
 
     // Calls about the session go to alpha: alpha isn't connected, so they can't go anywhere.
-    let err = hub.session_client(s).unwrap_err();
+    let err = hub.session_ready(s).await.unwrap_err();
     assert!(err.message.contains("agent-alpha"), "{err:?}");
 
     // Once alpha deleted it, the id is free.

@@ -45,6 +45,8 @@ struct State {
     down: bool,
     held: Holds,
     terminals: FakeTerminals,
+    /// Its manifest entry's `idle_stop_s`.
+    idle_stop_s: Option<u32>,
 }
 
 /// The fake agent daemon. Dropping it stops listening and closes its connection.
@@ -142,7 +144,8 @@ impl FakeAgentd {
     }
 
     /// The agent's manifest entry: its vsock socket, its VM unit `microvm@<name>.service`,
-    /// state directory and egress log, the account `mock`, a forge route and an allowed host.
+    /// state directory and egress log, the account `mock`, a forge route, an allowed host and
+    /// its idle stop (none unless [`Self::set_idle_stop`]).
     pub fn manifest_entry(&self) -> Value {
         json!({
             "name": self.name, "vsock_socket": self.path,
@@ -151,8 +154,14 @@ impl FakeAgentd {
             "egress_user": format!("cr-egress-{}", self.name), "accounts": ["mock"],
             "egress_log": self.egress_log(), "memory": 2048, "vcpus": 2,
             "routes": [{"name": "forge", "host": "forge.internal"}],
-            "egress_allow": ["*.example.org"]
+            "egress_allow": ["*.example.org"],
+            "idle_stop_s": self.lock().idle_stop_s,
         })
+    }
+
+    /// Declares the agent to be stopped after `seconds` idle (in the manifests written after).
+    pub fn set_idle_stop(&self, seconds: u32) {
+        self.lock().idle_stop_s = Some(seconds);
     }
 
     /// A manifest declaring this fake alone, for `ControllerConfig::agents_manifest`.

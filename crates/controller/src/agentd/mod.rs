@@ -46,7 +46,7 @@ use tokio::task::JoinSet;
 use self::client::{CallOptions, ClientOptions, DaemonClient};
 use self::handshake::{HelloError, agentd_hello};
 use self::intake::Intake;
-use crate::hub::Hub;
+use crate::hub::{Hub, Rest};
 
 /// The longest message an agent's daemon may send (a sessions snapshot holds up to
 /// [`crate::Tuning::max_sessions_per_agent`] summaries, each bounded once taken in).
@@ -99,6 +99,17 @@ async fn link(
         let Some(strong) = hub.upgrade() else { return };
         let backoff = strong.services.tuning.backoff;
         let every = strong.services.tuning.configure_every;
+        let rest = strong.rest(agent);
+        if rest == Some(Rest::Asleep) {
+            // A sleeping agent isn't dialed (its VM may still be shutting down): its wake
+            // starts its VM, and the manager retries once it sees it start.
+            drop(strong);
+            retry.notified().await;
+            attempt = 0;
+            continue;
+        }
+        // A waking agent is dialed at the first delay all along: calls wait for it.
+        let waking = matches!(rest, Some(Rest::Waking { .. }));
         match connect(&strong, agent, socket, intake).await {
             Ok(client) => {
                 attempt = 0;
@@ -138,7 +149,9 @@ async fn link(
         // The agent's VM just started: its daemon is coming up, so back off from the start.
         tokio::select! {
             () = tokio::time::sleep(backoff.delay(attempt)) => {
-                attempt = attempt.saturating_add(1);
+                if !waking {
+                    attempt = attempt.saturating_add(1);
+                }
             }
             () = retry.notified() => attempt = 0,
         }
@@ -189,6 +202,8 @@ async fn connect(
     if let Err(e) = crate::accounts::push_configuration(hub, agent, &client).await {
         tracing::warn!(%agent, "pushing the agent's model configuration: {e}");
     }
+    // Read marks kept while it slept land before any other call can.
+    crate::hub::deliver_read_marks(hub, agent, &client).await;
     hub.agent_connected(agent, client.clone());
     if let Err(e) = subscribe(hub, agent, intake, &client).await {
         client.close();

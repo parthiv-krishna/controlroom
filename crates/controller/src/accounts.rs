@@ -14,7 +14,8 @@
 //!   accounts service answers with, merged over the agents. A stalled agent doesn't hold up
 //!   Settings › Models: its catalog gets [`crate::Tuning::catalog_timeout`]. Catalogs are a
 //!   guest's answer: they are bounded ([`crate::limits::bound_catalog`]), the merged models too,
-//!   and only declared accounts' usage is read.
+//!   and only declared accounts' usage is read. A sleeping agent isn't woken for its catalog:
+//!   its last one stands in (kept in memory, from the last time it was asked).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -31,7 +32,7 @@ use serde_json::Value;
 use tokio::net::UnixStream;
 
 use crate::agentd::client::{CallError, CallOptions, CallTimeout, ClientOptions, DaemonClient};
-use crate::hub::Hub;
+use crate::hub::{Hub, Rest};
 
 /// The accounts service's models API.
 pub(crate) struct Accounts {
@@ -174,6 +175,12 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
     let declared: Vec<AgentId> = hub.lock().agents.keys().cloned().collect();
     let catalogs = futures::future::join_all(declared.iter().map(|agent| async move {
         let catalog = match hub.agent_client(agent) {
+            Err(_) if matches!(hub.rest(agent), Some(Rest::Asleep | Rest::Waking { .. })) => hub
+                .lock()
+                .agents
+                .get(agent)
+                .and_then(|a| a.catalog.clone())
+                .ok_or_else(|| "The agent is asleep".to_owned()),
             Err(_) => Err("Can't reach the agent".to_owned()),
             Ok(agentd) => agentd
                 .call_with::<ModelsCatalogGet>(
@@ -203,6 +210,9 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
         match catalog {
             Ok(mut catalog) => {
                 crate::limits::bound_catalog(&mut catalog);
+                if let Some(entry) = hub.lock().agents.get_mut(agent) {
+                    entry.catalog = Some(catalog.clone());
+                }
                 for model in catalog.models {
                     if state.models.len() < crate::limits::MODELS
                         && !state

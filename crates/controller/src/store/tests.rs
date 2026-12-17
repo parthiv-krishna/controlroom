@@ -331,3 +331,26 @@ fn a_sessions_last_summary_is_saved_with_its_id_and_goes_with_it() {
     ids.save_summaries(&[(alpha.clone(), summary)]).unwrap();
     assert!(ids.list().unwrap().is_empty(), "no row comes back");
 }
+
+#[test]
+fn an_agent_is_asleep_from_its_idle_stop_until_it_is_cleared() {
+    let (store, owner) = store();
+    let other = OwnerId::new("other");
+    store.ensure_owner(&other).unwrap();
+    let asleep = store.owner(&owner);
+    let asleep = asleep.asleep_agents();
+    let alpha = AgentId::new("agent-alpha");
+    asleep.set(&alpha, UnixMillis(1)).unwrap();
+    asleep.set(&alpha, UnixMillis(2)).unwrap();
+    assert_eq!(asleep.list().unwrap(), std::slice::from_ref(&alpha));
+    assert!(
+        store
+            .owner(&other)
+            .asleep_agents()
+            .list()
+            .unwrap()
+            .is_empty()
+    );
+    asleep.clear(&alpha).unwrap();
+    assert!(asleep.list().unwrap().is_empty());
+}

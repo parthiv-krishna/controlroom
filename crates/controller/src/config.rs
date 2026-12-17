@@ -55,7 +55,8 @@ pub struct Tuning {
     pub client_buffer: usize,
     /// How long a login session lasts without use (sliding).
     pub auth_session_ttl: Duration,
-    /// The scheduler's clock (the system clock by default; tests use a manual one).
+    /// The wall clock of the scheduler and the idle policy (the system clock by default; tests
+    /// use a manual one).
     pub clock: Clock,
     /// How often an agent's model configuration is pushed again while it is connected (it is
     /// pushed on connect and after Settings › Models changes too; the agent ignores one that
@@ -80,6 +81,11 @@ pub struct Tuning {
     /// How often an agent's changed session summaries are saved (also when its connection is
     /// lost and at shutdown), for listing them after a restart while it isn't running.
     pub save_summaries_every: Duration,
+    /// How long a call to a sleeping agent waits for it to wake before it fails with
+    /// `agent_starting`.
+    pub wake_deadline: Duration,
+    /// Calls one sleeping agent may hold at once; more are refused with `busy`.
+    pub max_held_calls: usize,
 }
 
 impl Default for Tuning {
@@ -109,6 +115,8 @@ impl Default for Tuning {
             },
             max_sessions_per_agent: 2000,
             save_summaries_every: Duration::from_secs(5),
+            wake_deadline: Duration::from_secs(60),
+            max_held_calls: 64,
         }
     }
 }

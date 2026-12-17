@@ -1,19 +1,41 @@
 //! The declared agents as a hub sees them: each one's manifest entry, the connection to its
-//! agent daemon, its VM unit's state and configuration links, and the state the UI shows
-//! ([`Agent`]). The agent manager (`crate::agents`) and the links (`crate::agentd`) fill it in.
+//! agent daemon, its VM unit's state and configuration links, what the idle policy did to it
+//! ([`Rest`]), and the state the UI shows ([`Agent`]). The agent manager (`crate::agents`) and
+//! the links (`crate::agentd`) fill it in.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use controlroom_protocol::ids::AgentId;
+use controlroom_protocol::UnixMillis;
+use controlroom_protocol::agentd::{ModelsCatalog, SessionMarkReadParams};
+use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::manifest::ManifestAgent;
 use controlroom_protocol::ui::{Agent, AgentDeclaration, AgentRoute, AgentState, StateEvent};
 use controlroom_protocol::{ErrorData, RpcError};
+use tokio::time::Instant;
 
 use super::HubState;
 use crate::agentd::client::DaemonClient;
 use crate::agents::{ConfigLinks, UnitState, UnitStatus};
+use crate::store::OwnerRepo;
+
+/// What the idle policy did to an agent (spec §12, "Idle stop").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Rest {
+    /// Nothing: the agent's state is its VM's and its link's.
+    Awake,
+    /// The idle policy stopped it (recorded in the store): a call to it wakes it.
+    Asleep,
+    /// A call (or the user) started it while it slept: calls are held until its feed is in
+    /// sync, and it failed to wake if it isn't back `until`.
+    Waking {
+        /// When it fails to wake.
+        until: Instant,
+    },
+    /// It failed to wake, and why; until it connects, its VM starts anew or the user acts.
+    NotWoken(String),
+}
 
 /// One declared agent.
 pub(crate) struct AgentEntry {
@@ -36,12 +58,27 @@ pub(crate) struct AgentEntry {
     pub incompatible: Option<String>,
     /// The declared configuration a restart was asked for; not asked again for the same one.
     pub restarted_for: Option<PathBuf>,
+    /// What the idle policy did to it.
+    pub rest: Rest,
+    /// Calls waiting for it to wake.
+    pub held: usize,
+    /// When it was last seen busy, got a call, or a session of it changed (the idle policy's
+    /// clock): it is idle for as long as nothing happened since.
+    pub last_active: UnixMillis,
+    /// Serializes the lifecycle actions on its VM unit (the user's, idle stops and wakes), so
+    /// a wake can't overtake the idle stop it follows.
+    pub lifecycle_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Its last model catalog, shown in Settings › Models while it sleeps.
+    pub catalog: Option<ModelsCatalog>,
+    /// `session.mark_read` calls kept while it sleeps, the furthest per session, for its next
+    /// connection.
+    pub read_marks: BTreeMap<SessionId, SessionMarkReadParams>,
     /// What the UI was last told.
     shown: Option<Agent>,
 }
 
 impl AgentEntry {
-    fn new(manifest: ManifestAgent) -> Self {
+    fn new(manifest: ManifestAgent, asleep: bool, now: UnixMillis) -> Self {
         Self {
             manifest,
             client: None,
@@ -52,24 +89,38 @@ impl AgentEntry {
             links: ConfigLinks::default(),
             incompatible: None,
             restarted_for: None,
+            rest: if asleep { Rest::Asleep } else { Rest::Awake },
+            held: 0,
+            last_active: now,
+            lifecycle_lock: Arc::default(),
+            catalog: None,
+            read_marks: BTreeMap::new(),
             shown: None,
         }
     }
 
     /// The agent as the UI sees it.
     pub(crate) fn info(&self) -> Agent {
+        let unit_failed = || (AgentState::Failed, Some("its VM's unit failed".to_owned()));
         let (state, error) = if let Some(why) = &self.feed_error {
             (AgentState::Failed, Some(why.clone()))
-        } else if self.client.is_some() {
-            (AgentState::Running, None)
         } else {
-            match (self.unit.state, &self.incompatible) {
-                (UnitState::Inactive, _) => (AgentState::Stopped, None),
-                (UnitState::Failed, _) => {
-                    (AgentState::Failed, Some("its VM's unit failed".to_owned()))
+            match &self.rest {
+                Rest::Asleep | Rest::Waking { .. } if self.unit.state == UnitState::Failed => {
+                    unit_failed()
                 }
-                (_, Some(why)) => (AgentState::Failed, Some(why.clone())),
-                (_, None) => (AgentState::Starting, None),
+                Rest::Asleep => (AgentState::Sleeping, None),
+                Rest::Waking { .. } => (AgentState::Waking, None),
+                Rest::NotWoken(why) if self.client.is_none() => {
+                    (AgentState::Failed, Some(why.clone()))
+                }
+                _ if self.client.is_some() => (AgentState::Running, None),
+                _ => match (self.unit.state, &self.incompatible) {
+                    (UnitState::Inactive, _) => (AgentState::Stopped, None),
+                    (UnitState::Failed, _) => unit_failed(),
+                    (_, Some(why)) => (AgentState::Failed, Some(why.clone())),
+                    (_, None) => (AgentState::Starting, None),
+                },
             }
         };
         Agent {
@@ -81,9 +132,10 @@ impl AgentEntry {
         }
     }
 
-    /// The connection to its agent daemon, or why a call to the agent can't go through:
+    /// The connection to its agent daemon, or why a call to the agent can't go through now:
     /// `agent_stopped` while it is stopped, `agent_failed` (with the reason) while it is
-    /// failed, `timeout` while it starts.
+    /// failed, `timeout` while it starts, sleeps or wakes (a call that wakes it waits instead:
+    /// `crate::Hub::agent_ready`).
     pub(crate) fn connection(&self) -> Result<DaemonClient, RpcError> {
         let info = self.info();
         if info.state == AgentState::Running
@@ -129,12 +181,45 @@ impl HubState {
         }
         entry.shown = Some(info.clone());
         self.emit(StateEvent::AgentChanged { agent: info });
+        self.agents_changed.send_replace(());
     }
 
-    /// Takes the manifest's agents: new ones are added, gone ones removed with their sessions
-    /// (from the feed only: their ids stay theirs), changed declarations replaced. Returns the
-    /// agents whose link must (re)start: new ones and those whose vsock socket moved.
-    pub(crate) fn set_agents(&mut self, declared: Vec<ManifestAgent>) -> Vec<AgentId> {
+    /// Sets what the idle policy did to `name`, recording in the store whether it is asleep
+    /// (a store that can't be written is logged: the agent is then taken for stopped after a
+    /// restart), and emits its state.
+    pub(crate) fn set_rest(
+        &mut self,
+        repo: &OwnerRepo<'_>,
+        name: &AgentId,
+        rest: Rest,
+        now: UnixMillis,
+    ) {
+        let Some(entry) = self.agents.get_mut(name) else {
+            return;
+        };
+        let (was, is) = (entry.rest == Rest::Asleep, rest == Rest::Asleep);
+        entry.rest = rest;
+        let saved = match (was, is) {
+            (false, true) => repo.asleep_agents().set(name, now),
+            (true, false) => repo.asleep_agents().clear(name),
+            _ => Ok(()),
+        };
+        if let Err(e) = saved {
+            tracing::warn!(agent = %name, error = %e, "recording whether the agent is asleep");
+        }
+        self.refresh_agent(name);
+    }
+
+    /// Takes the manifest's agents: new ones are added (asleep if the store says so), gone ones
+    /// removed with their sessions (from the feed only: their ids stay theirs), changed
+    /// declarations replaced. Returns the agents whose link must (re)start: new ones and those
+    /// whose vsock socket moved.
+    pub(crate) fn set_agents(
+        &mut self,
+        repo: &OwnerRepo<'_>,
+        declared: Vec<ManifestAgent>,
+        now: UnixMillis,
+    ) -> Vec<AgentId> {
         let names: HashSet<AgentId> = declared.iter().map(|a| a.name.clone()).collect();
         let gone: Vec<AgentId> = self
             .agents
@@ -150,6 +235,7 @@ impl HubState {
             self.drop_agent_sessions(&name);
             self.terminal_owners.agent_gone(&name);
             self.emit(StateEvent::AgentRemoved { name });
+            self.agents_changed.send_replace(());
         }
         let mut relink = Vec::new();
         for manifest in declared {
@@ -164,7 +250,14 @@ impl HubState {
                 }
                 None => {
                     tracing::info!(agent = %name, "agent declared");
-                    self.agents.insert(name.clone(), AgentEntry::new(manifest));
+                    let asleep = repo
+                        .asleep_agents()
+                        .list()
+                        .inspect_err(|e| tracing::warn!(error = %e, "reading the sleeping agents"))
+                        .unwrap_or_default()
+                        .contains(&name);
+                    let entry = AgentEntry::new(manifest, asleep, now);
+                    self.agents.insert(name.clone(), entry);
                     self.restore_agent_sessions(&name);
                     relink.push(name.clone());
                 }
@@ -195,6 +288,7 @@ fn declaration(manifest: &ManifestAgent) -> AgentDeclaration {
             })
             .collect(),
         egress_allow: manifest.egress_allow.clone(),
+        idle_stop_s: manifest.idle_stop_s.filter(|s| *s > 0),
     }
 }
 

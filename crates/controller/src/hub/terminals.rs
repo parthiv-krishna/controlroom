@@ -5,8 +5,10 @@
 //! link, never what a guest says. A terminal is attached only through its owner; an id another
 //! agent already owns is refused and logged with both agents. An agent's terminals are
 //! forgotten when it lists terminals without them, when it is no longer declared, and once its
-//! VM is seen stopped or failed (they died with it). That last one is lazy: it happens when a
-//! stream is next routed to the agent or its terminals are next listed.
+//! VM is seen stopped, failed, asleep or waking (they died with it). That last one is lazy: it
+//! happens when a stream is next routed to the agent or its terminals are next listed.
+//!
+//! An open stream keeps its agent awake (the idle policy, `crate::agents::idle`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -22,6 +24,8 @@ use super::{ClientId, CloseReason, Credentials, Hub};
 /// An attached terminal stream (see `crate::terminals`): revocation and shutdown close it like
 /// a UI client.
 pub(crate) struct TerminalEntry {
+    /// The agent whose terminal it attaches.
+    pub agent: AgentId,
     pub close: watch::Sender<Option<CloseReason>>,
     pub credentials: Credentials,
 }
@@ -33,9 +37,19 @@ pub(crate) enum TerminalRoute {
     Running(PathBuf),
     /// The agent is starting, or its link is down while its VM runs: wait.
     Waiting,
-    /// The terminal is gone, and why: its agent stopped or failed (a terminal dies with its
-    /// VM), or isn't declared, or the terminal isn't the agent's any more.
+    /// The terminal is gone, and why: its agent stopped, failed or slept (a terminal dies with
+    /// its VM), or isn't declared, or the terminal isn't the agent's any more.
     Gone(String),
+}
+
+impl super::HubState {
+    /// How many terminal streams are attached to `agent`'s terminals.
+    pub(crate) fn terminal_streams_of(&self, agent: &AgentId) -> usize {
+        self.terminal_streams
+            .values()
+            .filter(|s| s.agent == *agent)
+            .count()
+    }
 }
 
 impl Hub {
@@ -73,12 +87,15 @@ impl Hub {
         let info = entry.info();
         let socket = PathBuf::from(&entry.manifest.vsock_socket);
         match info.state {
-            AgentState::Stopped | AgentState::Failed => {
+            AgentState::Stopped
+            | AgentState::Failed
+            | AgentState::Sleeping
+            | AgentState::Waking => {
                 st.terminal_owners.agent_gone(agent);
-                let how = if info.state == AgentState::Stopped {
-                    "stopped"
-                } else {
-                    "failed"
+                let how = match info.state {
+                    AgentState::Stopped => "stopped",
+                    AgentState::Failed => "failed",
+                    _ => "slept",
                 };
                 TerminalRoute::Gone(format!("{agent} {how}"))
             }

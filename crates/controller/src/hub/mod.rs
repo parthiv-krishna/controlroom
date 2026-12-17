@@ -14,6 +14,7 @@ mod bus;
 mod clients;
 mod credentials;
 mod feed;
+mod held;
 mod sessions;
 mod terminals;
 #[cfg(test)]
@@ -36,13 +37,14 @@ use controlroom_protocol::ui::{
     Device, Schedule, StateChange, StateEvent, StateEventsParams, StateSnapshot, Task,
 };
 use controlroom_protocol::{ErrorData, RpcError};
-use tokio::sync::{Notify, broadcast};
+use tokio::sync::{Notify, broadcast, watch};
 use tokio::time::Instant;
 
-pub(crate) use agents::Agents;
+pub(crate) use agents::{Agents, Rest};
 pub(crate) use bus::BusEvent;
 pub use clients::CloseReason;
 pub(crate) use clients::{ClientEntry, ClientId, ClientSink, Credentials, Focus, close_once};
+pub(crate) use held::deliver_read_marks;
 pub(crate) use sessions::{SessionChange, SessionEntry, Sessions};
 pub(crate) use terminals::{TerminalEntry, TerminalRoute};
 pub(crate) use timeline::{Delivery, Fanout, JoinPlan, TimelineKey};
@@ -68,6 +70,9 @@ pub(crate) struct HubState {
     /// Attached terminal streams.
     terminal_streams: HashMap<ClientId, TerminalEntry>,
     bus: broadcast::Sender<BusEvent>,
+    /// Changes whenever an agent's state does (or it is no longer declared): calls held for an
+    /// agent to wake watch it.
+    agents_changed: watch::Sender<()>,
 }
 
 /// One owner's hub.
@@ -109,6 +114,7 @@ impl Hub {
                 terminal_owners: terminals::TerminalOwners::default(),
                 terminal_streams: HashMap::new(),
                 bus,
+                agents_changed: watch::Sender::new(()),
             }),
             saving: Mutex::new(()),
             scheduler: crate::schedules::Scheduler::default(),
@@ -172,11 +178,15 @@ impl Hub {
         self.lock().sessions.get(session).cloned()
     }
 
-    /// Applies a batch of `agent`'s session changes (from its intake).
+    /// Applies a batch of `agent`'s session changes (from its intake): activity of the agent,
+    /// for the idle policy.
     pub(crate) fn apply_sessions(&self, agent: &AgentId, changes: Vec<(SessionId, SessionChange)>) {
         let max = self.services.tuning.max_sessions_per_agent;
-        self.lock()
-            .apply_sessions(&self.repo(), max, agent, changes);
+        let mut st = self.lock();
+        if let Some(entry) = st.agents.get_mut(agent) {
+            entry.last_active = self.services.tuning.clock.now();
+        }
+        st.apply_sessions(&self.repo(), max, agent, changes);
     }
 
     /// A session `agent`'s daemon just created (its answer to `session.create`): the agent's
@@ -221,6 +231,11 @@ impl Hub {
         entry.client = Some(client);
         entry.feed_synced = false;
         entry.incompatible = None;
+        entry.last_active = self.services.tuning.clock.now();
+        // It is back after all.
+        if matches!(entry.rest, Rest::NotWoken(_)) {
+            entry.rest = Rest::Awake;
+        }
         st.refresh_agent(agent);
         let _ = st.bus.send(BusEvent::Agent { connected: true });
     }
@@ -257,6 +272,11 @@ impl Hub {
         if entry.client.is_some() {
             entry.feed_synced = true;
             entry.feed_error = None;
+            // A waking agent is back: the calls it holds go through.
+            if matches!(entry.rest, Rest::Waking { .. }) {
+                tracing::info!(%agent, "the agent woke");
+                entry.rest = Rest::Awake;
+            }
             st.refresh_agent(agent);
         }
     }
@@ -310,7 +330,8 @@ impl Hub {
     }
 
     /// `agent`'s daemon connection, or why a call to the agent can't go through (an agent that
-    /// isn't declared is `invalid_params`).
+    /// isn't declared is `invalid_params`). It never wakes a sleeping agent: calls addressed to
+    /// an agent take [`Self::agent_ready`].
     pub(crate) fn agent_client(&self, agent: &AgentId) -> Result<DaemonClient, RpcError> {
         self.lock()
             .agents
@@ -333,13 +354,14 @@ impl Hub {
             })
     }
 
-    /// The connection to the daemon of the agent a session runs on.
-    pub(crate) fn session_client(
-        &self,
+    /// The connection to the daemon of the agent a session runs on, waking it if it sleeps
+    /// ([`Self::agent_ready`]).
+    pub(crate) async fn session_ready(
+        self: &Arc<Self>,
         session: SessionId,
     ) -> Result<(AgentId, DaemonClient), RpcError> {
         let agent = self.session_agent(session)?;
-        let client = self.agent_client(&agent)?;
+        let client = self.agent_ready(&agent).await?;
         Ok((agent, client))
     }
 
@@ -515,7 +537,7 @@ impl Hub {
 impl HubState {
     /// Closes and forgets `agent`'s daemon connection: its session subscriptions wait for the
     /// next one, and its feed is no longer in sync.
-    fn drop_connection(&mut self, agent: &AgentId) {
+    pub(crate) fn drop_connection(&mut self, agent: &AgentId) {
         let Some(entry) = self.agents.get_mut(agent) else {
             return;
         };

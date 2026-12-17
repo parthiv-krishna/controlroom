@@ -5,10 +5,12 @@
 //!
 //! The params are the callee's, unchanged. The controller fills in what only it knows
 //! (per [`Fill`]) and forwards the call unchanged otherwise: `op_id`s pass through as they
-//! are, and results and errors come back unchanged. While the callee can't be reached the call
-//! fails with `timeout`; nothing is queued. A Settings › Models change is pushed to the agent
-//! (its model configuration), and a Settings › Models state gets the agent's catalog
-//! ([`crate::accounts`]).
+//! are, and results and errors come back unchanged. A call to a sleeping agent wakes it and
+//! waits for it (`crate::Hub::agent_ready`), except `session.mark_read`, which is kept for the
+//! agent's next connection and answered at once; while the callee can't be reached otherwise
+//! the call fails with `timeout`, and nothing is queued. A Settings › Models change is pushed
+//! to the agent (its model configuration), and a Settings › Models state gets the agent's
+//! catalog ([`crate::accounts`]).
 //!
 //! Settings › Models changes (`models.*`) are logged here with the device that made them,
 //! never with their params: those can hold an API key, which passes through once and is
@@ -18,6 +20,7 @@
 use std::sync::Arc;
 
 use controlroom_protocol::accounts::{LoginState, LoginStep, ModelsState};
+use controlroom_protocol::agentd::{ReadCursor, SessionMarkReadParams};
 use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::session::PromptOrigin;
 use controlroom_protocol::{ErrorData, RpcError};
@@ -252,7 +255,15 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
                 .and_then(Value::as_str)
                 .and_then(|s| s.parse().ok())
                 .ok_or_else(|| invalid_params("the session `id` is missing"))?;
-            let (agent, daemon) = conn.hub.session_client(id)?;
+            if method == "session.mark_read"
+                && let Some(cursor) = keep_read_mark(conn, &params)?
+            {
+                return Ok(Reply {
+                    value: serde_json::to_value(cursor).map_err(|e| internal(e.to_string()))?,
+                    after: None,
+                });
+            }
+            let (agent, daemon) = conn.hub.session_ready(id).await?;
             daemon
                 .call_raw_with(method, Value::Object(params), options)
                 .await
@@ -264,7 +275,8 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
                 .and_then(|a| a.as_str().map(AgentId::new))
                 .ok_or_else(|| invalid_params("the `agent` is missing"))?;
             conn.hub
-                .agent_client(&agent)?
+                .agent_ready(&agent)
+                .await?
                 .call_raw_with(method, Value::Object(params), options)
                 .await
                 .map_err(|e| agentd_error(&agent, e))?
@@ -285,6 +297,17 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
         tracing::info!(%session, device = %device(conn), "session agent restarted");
     }
     Ok(Reply { value, after: None })
+}
+
+/// Keeps a `session.mark_read` while its session's agent sleeps (`crate::Hub::keep_read_mark`):
+/// the read cursor to answer with, or `None` to pass the call through.
+fn keep_read_mark(
+    conn: &Conn,
+    params: &Map<String, Value>,
+) -> Result<Option<ReadCursor>, RpcError> {
+    let params: SessionMarkReadParams = serde_json::from_value(Value::Object(params.clone()))
+        .map_err(|e| invalid_params(e.to_string()))?;
+    Ok(conn.hub.keep_read_mark(&params))
 }
 
 /// The connection's device, for the log.

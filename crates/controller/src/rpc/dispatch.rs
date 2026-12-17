@@ -5,7 +5,8 @@
 //! `session.create` does more (the agent, attribution, task links); `doctor.report` goes to the
 //! named agent's daemon with a longer timeout; `agent.*` start, stop and restart agents
 //! (`crate::agents`) and read an agent's egress log (`crate::egress_log`); `terminal.*` go to the
-//! named agent's daemon ([`terminals`]).
+//! named agent's daemon ([`terminals`]). A call addressed to a sleeping agent wakes it and waits
+//! for it (`crate::Hub::agent_ready`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -135,7 +136,8 @@ async fn create(
         )));
     }
     let created = hub
-        .agent_client(&p.agent)?
+        .agent_ready(&p.agent)
+        .await?
         .call::<SessionCreate>(&create)
         .await
         .map_err(|e| passthrough::agentd_error(&p.agent, e))?;
@@ -172,13 +174,14 @@ async fn create(
 }
 
 /// `doctor.report`: the checks of `agent`'s daemon.
-async fn doctor(conn: &Conn, agent: &AgentId) -> Result<DoctorReport, RpcError> {
+async fn doctor(conn: &Arc<Conn>, agent: &AgentId) -> Result<DoctorReport, RpcError> {
     let hub = &conn.hub;
     let options = CallOptions {
         timeout: CallTimeout::After(hub.services.tuning.slow_call_timeout),
         ..CallOptions::default()
     };
-    hub.agent_client(agent)?
+    hub.agent_ready(agent)
+        .await?
         .call_with::<DoctorReportMethod>(&NoParams {}, options)
         .await
         .map_err(|e| passthrough::agentd_error(agent, e))
