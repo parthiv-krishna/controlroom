@@ -96,6 +96,7 @@ file, imported from the host's configuration:
 {
   services.controlroom.agents.agent-beta = {
     memory = 2048; # not started with the host: start it from its group in the session list
+    idleStop = 120; # minutes without work before it sleeps (default 30; null: never)
     models.accounts = [ "anthropic-work" ];
     packages = [ pkgs.ripgrep ];
     forge = {
@@ -115,15 +116,30 @@ file, imported from the host's configuration:
 ```
 
 With two or more agents, the session list is grouped by agent: each group's header shows the
-agent's state (*Starting*, *Stopped*, *Failed* with its reason) and offers *Start*, *Stop* and
-*Restart*; *New session* picks the agent and a session's header names its agent. With one, the
-UI looks as it does without agents. Each agent has a page (**Settings › Agents**, or its group's
-header): its declaration (memory, vCPUs, model accounts, routes, allowed hosts), its session
+agent's state (*Starting*, *Stopped*, *Sleeping*, *Failed* with its reason) and offers *Start*,
+*Wake*, *Stop* and *Restart*; *New session* picks the agent and a session's header names its
+agent. With one, the UI looks as it does without agents. Each agent has a page (**Settings ›
+Agents**, or its group's header): its declaration (memory, vCPUs, model accounts, routes, allowed hosts), its session
 settings and its egress log, with the refusals a toggle away. A call to a stopped agent says so
 and offers *Start*. Nothing starts a stopped agent but the user. Every lifecycle action is logged
 in the controller's journal with the device that made it. A session belongs to its agent for
 good: calls about it, its schedules and its pushes go through that agent, and sessions of two
 agents can never contact each other.
+
+**Idle stop.** An agent without work for its `idleStop` minutes (default 30; `null` or 0: never)
+is stopped to free its memory: it *sleeps*. Without work means no session starting, working or
+waiting on a blocking request, nothing queued, no terminal open in the browser, and none of its
+schedules due within that time. Anything addressed to it starts it again, a cold boot of several
+seconds: sending a message, answering, opening its session, creating a session on it, opening a
+terminal, a schedule's due time, or *Wake* in its group's header or on its page. The call waits
+for it (at most a minute) and goes through; the open session says *Waking agent-beta…* meanwhile.
+With one agent nothing else shows that it sleeps (**Settings › Agents** and its page do). An agent
+that doesn't come back in time shows *Failed* ("it didn't wake in time") until it connects or is
+restarted. Each idle stop and wake is logged in the controller's journal (`stopping the agent: it
+is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart, and is
+never confused with one the user stopped. Its VM is cold-booted: `/home` and
+`/var/lib/controlroom` (sessions and transcripts) stay, running shells and the terminals'
+scrollback don't.
 
 Inside the VM the agent daemon runs as `controlroom` (state on its own volume,
 `/var/lib/controlroom`) and starts pi as `agent`, with pi's builtin tools and no capability.
