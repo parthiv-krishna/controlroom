@@ -3,7 +3,7 @@
 // picks one. A session of an agent that doesn't run is its last saved summary (cached). An agent
 // the idle policy stopped sleeps: anything sent to it wakes it, so it takes calls like a running
 // one, only slower.
-import type { Agent, ModelChoice, SessionSummary } from '../protocol';
+import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
 
 /** The running agents' names, one per line: a key that changes when an agent starts or stops. */
 export const runningAgents = (agents: readonly Agent[]): string =>
@@ -130,3 +130,13 @@ export const agentModels = (models: readonly ModelChoice[], agent: Agent | undef
 /** The agents that may use an account, by name. */
 export const agentsUsing = (account: string, agents: readonly Agent[]): string[] =>
   agents.filter((a) => a.declaration.accounts.includes(account)).map((a) => a.name);
+
+/**
+ * The accounts `agent` declares that aren't set up in Settings › Models (no such account, or no
+ * key, sign-in or gateway): its pi doesn't get them, so its sessions can't use their models.
+ */
+export const unsetAccounts = (agent: Agent, providers: readonly ModelProvider[]): string[] =>
+  agent.declaration.accounts.filter((account) => {
+    const p = providers.find((p) => p.id === account);
+    return !(p && (p.key || p.signed_in || p.gateway));
+  });

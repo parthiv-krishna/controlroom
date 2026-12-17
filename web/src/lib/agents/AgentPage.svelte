@@ -2,13 +2,13 @@
   // An agent's page (#/a/<agent>), in place of the session (a full screen with ‹ back on phones):
   // its name, state (a failure's reason, a waiting update), memory, vCPUs and when it sleeps
   // (read-only, from its Nix file; never while a terminal is open), and Start, Wake, or Stop and
-  // Restart; what else its Nix file declares (the model accounts it may use, its routes, the hosts
-  // it may reach); while it runs, its session settings and its daemon's checks; and its egress
-  // log.
+  // Restart; what else its Nix file declares (the model accounts it may use, those not set up in
+  // Settings › Models marked, its routes, the hosts it may reach); while it runs, its session
+  // settings and its daemon's checks; and its egress log.
   // "Terminal" opens a shell in its VM (in the home directory; it wakes a sleeping agent); its
   // terminals dock below the page.
   import { useApp } from '../app/app.svelte';
-  import { ACTION_LABELS, STATE_LABELS, agentActions, agentDetail, asleep, idleStopLabel } from '../model/agents';
+  import { ACTION_LABELS, STATE_LABELS, agentActions, agentDetail, asleep, idleStopLabel, unsetAccounts } from '../model/agents';
   import type { DoctorReport } from '../protocol';
   import DoctorView from '../settings/DoctorView.svelte';
   import ServerSessions from '../settings/ServerSessions.svelte';
@@ -21,6 +21,9 @@
   const app = useApp();
   const online = $derived(app.client.online);
   const agent = $derived(app.client.feed.agents.get(name));
+  // Which of its accounts aren't set up: known once the models catalog arrived.
+  $effect(() => app.catalog.ensure());
+  const unset = $derived(agent && app.catalog.ready ? unsetAccounts(agent, app.catalog.providers) : []);
   let doctor = $state<DoctorReport | null>(null);
   $effect(() => {
     doctor = null;
@@ -58,7 +61,11 @@
     {#if agent.state === 'failed' && agent.error}<div class="small bad-t" role="status">{agent.error}</div>{/if}
     <div class="sec-h">Model accounts</div>
     <div class="facts" data-accounts>
-      {#each d.accounts as account (account)}<span class="tag">{account}</span>{:else}<span class="muted small">None</span>{/each}
+      {#each d.accounts as account (account)}
+        {#if unset.includes(account)}
+          <span class="unset" data-unset={account}><span class="tag">{account}</span><button class="linkish small warn-t" title="Its sessions can't use it until it has a key or a sign-in" aria-label="{account} is not set up: open Settings › Models" onclick={() => app.openSettings('models')}>Not set up</button></span>
+        {:else}<span class="tag">{account}</span>{/if}
+      {:else}<span class="muted small">None</span>{/each}
     </div>
     <div class="sec-h">Routes</div>
     {#if d.routes.length}
@@ -88,6 +95,7 @@
   .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
   .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
   .tag { font-size: 12px; padding: 1px 8px; border-radius: 5px; background: var(--bg3); }
+  .unset { display: inline-flex; align-items: center; gap: 6px; }
   .mono { font-family: var(--mono); font-size: 12px; }
   table { border-collapse: collapse; align-self: flex-start; }
   td { padding: 3px 14px 3px 0; border-bottom: 1px solid var(--line); }

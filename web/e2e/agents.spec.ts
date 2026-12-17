@@ -170,6 +170,9 @@ for (const v of VIEWPORTS) {
       await expect(agentPage.locator('[data-memory]')).toHaveText(`${ALPHA.declaration.memory} MiB`);
       await expect(agentPage.locator('[data-vcpus]')).toHaveText(`${ALPHA.declaration.vcpus} vCPUs`);
       await expect(agentPage.locator('[data-accounts] .tag')).toHaveText(ALPHA.declaration.accounts);
+      // An account it declares that isn't set up in Settings › Models says so, with the way there.
+      await expect(agentPage.locator('[data-unset]')).toHaveCount(1);
+      await expect(agentPage.locator('[data-unset="anthropic"]').getByRole('button', { name: 'anthropic is not set up: open Settings › Models' })).toHaveText('Not set up');
       await expect(agentPage.getByRole('table', { name: 'Routes' }).getByRole('row')).toHaveText(['forgeforge.internal', 'cachecache.internal']);
       await expect(agentPage.locator('[data-allow] .tag')).toHaveText(ALPHA.declaration.egress_allow);
       await expect(agentPage.getByRole('button', { name: '✓ healthy' })).toBeVisible();

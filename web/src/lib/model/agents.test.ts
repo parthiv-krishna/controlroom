@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RpcError, describeError, stoppedAgent } from '../api/errors';
 import { loadFixture } from '../../test/fixture';
-import type { Agent, ModelChoice, SessionSummary } from '../protocol';
-import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents } from './agents';
+import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
+import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents, unsetAccounts } from './agents';
 import { displayStatus, statusKind, statusLabel } from './status';
 
 const agent = (name: string, state: Agent['state'], accounts: string[] = []): Agent => ({
@@ -88,6 +88,35 @@ describe('agents', () => {
     expect(agentsUsing('work', [alpha, beta])).toEqual(['agent-alpha', 'agent-beta']);
     expect(agentsUsing('home', [alpha, beta])).toEqual(['agent-beta']);
     expect(agentsUsing('other', [alpha, beta])).toEqual([]);
+  });
+
+  it("an agent's accounts without a key, sign-in or gateway in Settings › Models aren't set up", () => {
+    const provider = (id: string, set: Partial<ModelProvider> = {}): ModelProvider => ({
+      id,
+      label: id,
+      source: 'ui',
+      takes_key: true,
+      token_prefix: null,
+      can_sign_in: false,
+      key: null,
+      signed_in: null,
+      gateway: null,
+      test: null,
+      account: null,
+      account_of: null,
+      can_add_account: false,
+      usage: null,
+      ...set,
+    });
+    const providers = [
+      provider('keyed', { key: { last4: 'abcd', added_at: 0, added_by: null, kind: 'api_key' } }),
+      provider('signed', { signed_in: { account: null, refreshed_at: null, problem: null } }),
+      provider('gw', { gateway: { base_url: 'https://gw.example.com/v1', models: [], auth_header: 'bearer' } }),
+      provider('empty'),
+    ];
+    const alpha = agent('agent-alpha', 'running', ['keyed', 'signed', 'gw', 'empty', 'unknown']);
+    expect(unsetAccounts(alpha, providers)).toEqual(['empty', 'unknown']);
+    expect(unsetAccounts(agent('agent-beta', 'running'), providers)).toEqual([]);
   });
 
   it('a call to a stopped agent names it, for a Start button', () => {

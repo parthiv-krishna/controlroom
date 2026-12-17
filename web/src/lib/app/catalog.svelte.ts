@@ -4,14 +4,16 @@
 // needs it. One that missed an agent's catalog (or a failed call) is asked again while online,
 // after 1 s, then twice as long each time up to 30 s (an agent's pi may still be listing its
 // models), and at once when the running agents changed or after a reconnect, which start the
-// waits over. Kept current by Settings › Models, which sees every change.
+// waits over. Kept current by Settings › Models, which sees every change. Its providers say which
+// accounts are set up (an agent's page marks the ones it declares that aren't).
 import { runningAgents } from '../model/agents';
-import type { ModelChoice, ModelsState } from '../protocol';
+import type { ModelChoice, ModelProvider, ModelsState } from '../protocol';
 import type { Client } from '../state/client.svelte';
 import { RetryDelay } from './retry';
 
 export class Catalog {
   models = $state<ModelChoice[]>([]);
+  providers = $state<ModelProvider[]>([]);
   /** A catalog arrived (complete or not). */
   ready = $state(false);
   /** The last catalog missed an agent's (or none arrived). */
@@ -53,6 +55,7 @@ export class Catalog {
   /** Takes a catalog: Settings › Models' state, or the one asked for with the agents `running` then. */
   update(state: ModelsState, running = runningAgents(this.client.feed.agentList)): void {
     this.models = state.models;
+    this.providers = state.providers;
     this.ready = true;
     this.partial = !!state.models_error;
     this.askedWith = running;

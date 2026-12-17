@@ -2231,7 +2231,7 @@
       }
      ],
      "egress_allow": [
-      "github.com",
+      "git.example.com",
       "*.example.org"
      ],
      "idle_stop_s": 1800
@@ -5856,7 +5856,7 @@
      "ts": 1767599985000,
      "kind": "connect",
      "method": "CONNECT",
-     "host": "github.com",
+     "host": "git.example.com",
      "port": 443,
      "route": null,
      "path": null,
