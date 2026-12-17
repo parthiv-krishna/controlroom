@@ -386,7 +386,7 @@
     "read_seq": 40,
     "last_turn_end_seq": 40,
     "unread": false,
-    "preview": "Contact “settings redesign: API”?",
+    "preview": "Run npm run docs:build?",
     "attention": "approval",
     "context": {
      "used": 42000,
