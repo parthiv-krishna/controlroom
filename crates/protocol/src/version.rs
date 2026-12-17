@@ -63,8 +63,6 @@ pub struct Capability(#[ts(type = "string")] pub Cow<'static, str>);
 impl Capability {
     /// The shared todo list and auto-continue: `todo.*` (agent daemon).
     pub const TODOS: Capability = Capability(Cow::Borrowed("todos"));
-    /// Subagents as child sessions (agent daemon).
-    pub const SUBAGENTS: Capability = Capability(Cow::Borrowed("subagents"));
     /// Schedules: `schedules.*` (controller).
     pub const SCHEDULES: Capability = Capability(Cow::Borrowed("schedules"));
 

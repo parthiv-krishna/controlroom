@@ -6,17 +6,17 @@
    ]},
   {"seq": 3,
    "ops": [
-     {"item":{"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000316},"op":"upsert"}
+     {"item":{"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000316},"op":"upsert"}
    ],
    "events": []},
   {"seq": 4,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"compaction-4","kind":"compaction","phase":"running","reason":"manual","seq_from":4,"seq_to":4,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},"op":"upsert"}
+     {"item":{"error":null,"id":"compaction-4","kind":"compaction","phase":"running","reason":"manual","seq_from":4,"seq_to":4,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},"op":"upsert"}
    ],
    "events": []},
   {"seq": 5,
    "ops": [
-     {"item":{"actor":"root","error":"Compaction failed: Nothing to compact (session too small)","id":"compaction-4","kind":"compaction","phase":"failed","reason":"manual","seq_from":4,"seq_to":5,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},"op":"upsert"}
+     {"item":{"error":"Compaction failed: Nothing to compact (session too small)","id":"compaction-4","kind":"compaction","phase":"failed","reason":"manual","seq_from":4,"seq_to":5,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},"op":"upsert"}
    ],
    "events": []},
   {"seq": 6,
@@ -32,14 +32,14 @@
    ]},
   {"seq": 8,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"Tell me something."}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000318},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"Tell me something."}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000318},"op":"upsert"}
    ],
    "events": [
      {"event":"user_message","item":"user-7","tag":{"op":"fixture-1","part":0}}
    ]},
   {"seq": 9,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-9","kind":"run","outcome":null,"seq_from":9,"seq_to":9,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},"op":"upsert"}
+     {"item":{"error":null,"id":"run-9","kind":"run","outcome":null,"seq_from":9,"seq_to":9,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-1","part":0},"event":"run_started"},
@@ -47,7 +47,7 @@
    ]},
   {"seq": 16,
    "ops": [
-     {"item":{"actor":"root","content":[],"id":"msg-15.0","kind":"message","origin":null,"role":"agent","seq_from":16,"seq_to":16,"streaming":true,"ts":1700000000364},"op":"upsert"}
+     {"item":{"content":[],"id":"msg-15.0","kind":"message","origin":null,"role":"agent","seq_from":16,"seq_to":16,"streaming":true,"ts":1700000000364},"op":"upsert"}
    ],
    "events": []},
   {"seq": 17,
@@ -77,7 +77,7 @@
    "events": []},
   {"seq": 22,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-22","kind":"usage","scope":"turn","seq_from":22,"seq_to":22,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000369},"op":"upsert"}
+     {"item":{"context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-22","kind":"usage","scope":"turn","seq_from":22,"seq_to":22,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000369},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":"mock","reply":true,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -85,7 +85,7 @@
    ]},
   {"seq": 25,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":25,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},"op":"upsert"}
+     {"item":{"error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":25,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"completed"}
@@ -97,14 +97,14 @@
    ]},
   {"seq": 27,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"Tell me more."}],"id":"user-26","kind":"message","origin":null,"role":"user","seq_from":26,"seq_to":27,"streaming":false,"ts":1700000000371},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"Tell me more."}],"id":"user-26","kind":"message","origin":null,"role":"user","seq_from":26,"seq_to":27,"streaming":false,"ts":1700000000371},"op":"upsert"}
    ],
    "events": [
      {"event":"user_message","item":"user-26","tag":{"op":"fixture-1b","part":0}}
    ]},
   {"seq": 28,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-28","kind":"run","outcome":null,"seq_from":28,"seq_to":28,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},"op":"upsert"}
+     {"item":{"error":null,"id":"run-28","kind":"run","outcome":null,"seq_from":28,"seq_to":28,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-1b","part":0},"event":"run_started"},
@@ -112,7 +112,7 @@
    ]},
   {"seq": 33,
    "ops": [
-     {"item":{"actor":"root","content":[],"id":"msg-32.0","kind":"message","origin":null,"role":"agent","seq_from":33,"seq_to":33,"streaming":true,"ts":1700000000418},"op":"upsert"}
+     {"item":{"content":[],"id":"msg-32.0","kind":"message","origin":null,"role":"agent","seq_from":33,"seq_to":33,"streaming":true,"ts":1700000000418},"op":"upsert"}
    ],
    "events": []},
   {"seq": 34,
@@ -132,7 +132,7 @@
    "events": []},
   {"seq": 37,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00024799999999999996,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-37","kind":"usage","scope":"turn","seq_from":37,"seq_to":37,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000419},"op":"upsert"}
+     {"item":{"context":{"cost":0.00024799999999999996,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-37","kind":"usage","scope":"turn","seq_from":37,"seq_to":37,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000419},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":"mock","reply":true,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -140,7 +140,7 @@
    ]},
   {"seq": 40,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-28","kind":"run","outcome":"completed","seq_from":28,"seq_to":40,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},"op":"upsert"}
+     {"item":{"error":null,"id":"run-28","kind":"run","outcome":"completed","seq_from":28,"seq_to":40,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"completed"}
@@ -152,12 +152,12 @@
    ]},
   {"seq": 42,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"compaction-42","kind":"compaction","phase":"running","reason":"manual","seq_from":42,"seq_to":42,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000420},"op":"upsert"}
+     {"item":{"error":null,"id":"compaction-42","kind":"compaction","phase":"running","reason":"manual","seq_from":42,"seq_to":42,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000420},"op":"upsert"}
    ],
    "events": []},
   {"seq": 43,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"compaction-42","kind":"compaction","phase":"done","reason":"manual","seq_from":42,"seq_to":43,"streaming":false,"tokens_after":1539,"tokens_before":112,"ts":1700000000420},"op":"upsert"}
+     {"item":{"error":null,"id":"compaction-42","kind":"compaction","phase":"done","reason":"manual","seq_from":42,"seq_to":43,"streaming":false,"tokens_after":1539,"tokens_before":112,"ts":1700000000420},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":null,"reply":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -175,7 +175,7 @@
    ]},
   {"seq": 46,
    "ops": [
-     {"item":{"actor":"root","context":null,"cost":0.00037199999999999993,"id":"usage-46","kind":"usage","scope":"session","seq_from":46,"seq_to":46,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":300,"output":36},"ts":1700000000466},"op":"upsert"}
+     {"item":{"context":null,"cost":0.00037199999999999993,"id":"usage-46","kind":"usage","scope":"session","seq_from":46,"seq_to":46,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":300,"output":36},"ts":1700000000466},"op":"upsert"}
    ],
    "events": [
      {"event":"accepted","tag":{"op":"fixture-3","part":0}}
@@ -187,17 +187,17 @@
    ]}
 ],
 "timeline": [
-  {"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000316},
-  {"actor":"root","error":"Compaction failed: Nothing to compact (session too small)","id":"compaction-4","kind":"compaction","phase":"failed","reason":"manual","seq_from":4,"seq_to":5,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},
-  {"actor":"root","content":[{"kind":"text","text":"Tell me something."}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000318},
-  {"actor":"root","error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":25,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},
-  {"actor":"root","content":[{"kind":"text","text":"Something worth summarizing."}],"id":"msg-15.0","kind":"message","origin":null,"role":"agent","seq_from":16,"seq_to":21,"streaming":false,"ts":1700000000364},
-  {"actor":"root","context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-22","kind":"usage","scope":"turn","seq_from":22,"seq_to":22,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000369},
-  {"actor":"root","content":[{"kind":"text","text":"Tell me more."}],"id":"user-26","kind":"message","origin":null,"role":"user","seq_from":26,"seq_to":27,"streaming":false,"ts":1700000000371},
-  {"actor":"root","error":null,"id":"run-28","kind":"run","outcome":"completed","seq_from":28,"seq_to":40,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},
-  {"actor":"root","content":[{"kind":"text","text":"Something else."}],"id":"msg-32.0","kind":"message","origin":null,"role":"agent","seq_from":33,"seq_to":36,"streaming":false,"ts":1700000000418},
-  {"actor":"root","context":{"cost":0.00024799999999999996,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-37","kind":"usage","scope":"turn","seq_from":37,"seq_to":37,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000419},
-  {"actor":"root","error":null,"id":"compaction-42","kind":"compaction","phase":"done","reason":"manual","seq_from":42,"seq_to":43,"streaming":false,"tokens_after":1539,"tokens_before":112,"ts":1700000000420},
-  {"actor":"root","context":null,"cost":0.00037199999999999993,"id":"usage-46","kind":"usage","scope":"session","seq_from":46,"seq_to":46,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":300,"output":36},"ts":1700000000466}
+  {"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000316},
+  {"error":"Compaction failed: Nothing to compact (session too small)","id":"compaction-4","kind":"compaction","phase":"failed","reason":"manual","seq_from":4,"seq_to":5,"streaming":false,"tokens_after":null,"tokens_before":null,"ts":1700000000318},
+  {"content":[{"kind":"text","text":"Tell me something."}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000318},
+  {"error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":25,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000321},
+  {"content":[{"kind":"text","text":"Something worth summarizing."}],"id":"msg-15.0","kind":"message","origin":null,"role":"agent","seq_from":16,"seq_to":21,"streaming":false,"ts":1700000000364},
+  {"context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-22","kind":"usage","scope":"turn","seq_from":22,"seq_to":22,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000369},
+  {"content":[{"kind":"text","text":"Tell me more."}],"id":"user-26","kind":"message","origin":null,"role":"user","seq_from":26,"seq_to":27,"streaming":false,"ts":1700000000371},
+  {"error":null,"id":"run-28","kind":"run","outcome":"completed","seq_from":28,"seq_to":40,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000372},
+  {"content":[{"kind":"text","text":"Something else."}],"id":"msg-32.0","kind":"message","origin":null,"role":"agent","seq_from":33,"seq_to":36,"streaming":false,"ts":1700000000418},
+  {"context":{"cost":0.00024799999999999996,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-37","kind":"usage","scope":"turn","seq_from":37,"seq_to":37,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000419},
+  {"error":null,"id":"compaction-42","kind":"compaction","phase":"done","reason":"manual","seq_from":42,"seq_to":43,"streaming":false,"tokens_after":1539,"tokens_before":112,"ts":1700000000420},
+  {"context":null,"cost":0.00037199999999999993,"id":"usage-46","kind":"usage","scope":"session","seq_from":46,"seq_to":46,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":300,"output":36},"ts":1700000000466}
 ],
 "view": {"last_outcome":"completed","last_seq":47,"last_ts":1700000000476,"native":null,"open_requests":[],"open_tools":0,"options":[],"ready":false,"run_active":false,"unanswered":[]}}

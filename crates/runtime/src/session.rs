@@ -12,8 +12,8 @@ use controlroom_drivers::{AgentView, Driver, FoldOut, LineTag};
 use controlroom_protocol::agent::AgentState;
 use controlroom_protocol::ids::{ItemId, OpId, RequestId, Seq, UnixMillis};
 use controlroom_protocol::session::{
-    AgentSession, Attention, AutoContinueStatus, ContextUsage, LiveWork, OpenNotice, Request,
-    RequestKind, RequestState, SessionDetail, SessionState,
+    AgentSession, Attention, AutoContinueStatus, ContextUsage, OpenNotice, Request, RequestKind,
+    RequestState, SessionDetail, SessionState,
 };
 use controlroom_protocol::session::{SessionSummary, SessionUsage};
 use controlroom_protocol::timeline::{MessageOrigin, RawFrame, RawStream, RunTrigger, TimelineOp};
@@ -360,13 +360,6 @@ impl Session {
         )
     }
 
-    /// Work that continues without the agent running and will wake it (children, mailbox
-    /// asks). Each feature adds its count here, and auto-continue waits while any is non-zero.
-    /// None of them is implemented yet, so it is always empty.
-    pub(crate) fn live_work(&self) -> LiveWork {
-        LiveWork::default()
-    }
-
     /// What the agent's extension sees (the `state` notification).
     pub(crate) fn agent_state(&self) -> AgentState {
         AgentState {
@@ -427,7 +420,6 @@ impl Session {
             queue: self.data.queue.iter().map(|e| e.to_item()).collect(),
             todos: self.data.todos.clone(),
             auto_continue: crate::auto::info(self),
-            peers: Vec::new(),
         }
     }
 }

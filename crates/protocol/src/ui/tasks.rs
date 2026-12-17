@@ -53,8 +53,7 @@ pub struct ChecklistItem {
     pub done: bool,
 }
 
-/// A session linked to a task, with the agent it runs on. Only sessions of one agent can ever
-/// contact each other, through a task or otherwise.
+/// A session linked to a task, with the agent it runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 pub struct TaskLink {
     /// The session's agent.

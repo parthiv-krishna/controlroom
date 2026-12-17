@@ -2,8 +2,7 @@
 //! 1024 (the controller reaches it through cloud-hypervisor's hybrid vsock socket; a local
 //! debugging client through the daemon's unix socket in the VM).
 //!
-//! The agent daemon runs every pi session of its agent and delivers mailbox messages between
-//! them itself, so it never calls the controller.
+//! The agent daemon runs every pi session of its agent and never calls the controller.
 //!
 //! **Connection lifecycle:**
 //! 1. `hello` first (`hello_required` otherwise), with the single-controller rule

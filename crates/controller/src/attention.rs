@@ -10,7 +10,7 @@
 use controlroom_protocol::Seq;
 use controlroom_protocol::ids::{ItemId, RequestId};
 use controlroom_protocol::session::{
-    Attention, OpenNotice, Request, RequestState, RunOutcome, SessionState, SessionSummary,
+    Attention, Request, RequestState, RunOutcome, SessionState, SessionSummary,
 };
 use controlroom_protocol::timeline::NoticeLevel;
 use controlroom_protocol::ui::PushState;
@@ -90,22 +90,17 @@ impl AttentionEvent {
                         _ => current.unread,
                     }
             }
-            Occurrence::Notice(id) => own_notices(current).any(|n| n.item_id == *id),
+            Occurrence::Notice(id) => current.notices.iter().any(|n| n.item_id == *id),
         }
     }
 }
 
-/// The session's own pending requests of one tier (descendants' roll up from their own
-/// summaries).
+/// The session's pending requests of one tier.
 fn pending(session: &SessionSummary, blocking: bool) -> impl Iterator<Item = &Request> {
-    session.requests.iter().filter(move |r| {
-        r.state == RequestState::Pending && r.blocking == blocking && r.origin_child.is_none()
-    })
-}
-
-/// The session's own open notices (descendants' roll up from their own summaries).
-fn own_notices(session: &SessionSummary) -> impl Iterator<Item = &OpenNotice> {
-    session.notices.iter().filter(|n| n.origin_child.is_none())
+    session
+        .requests
+        .iter()
+        .filter(move |r| r.state == RequestState::Pending && r.blocking == blocking)
 }
 
 /// The newest request of `current` in a tier that `previous` didn't have pending.
@@ -142,8 +137,8 @@ pub(crate) fn detect(
             });
         }
     }
-    for notice in own_notices(current) {
-        if previous.is_some_and(|p| own_notices(p).any(|old| old.item_id == notice.item_id)) {
+    for notice in current.notices.iter() {
+        if previous.is_some_and(|p| p.notices.iter().any(|old| old.item_id == notice.item_id)) {
             continue;
         }
         events.push(AttentionEvent {
@@ -182,7 +177,7 @@ pub(crate) fn detect(
 #[cfg(test)]
 pub(crate) mod tests {
     use controlroom_protocol::UnixMillis;
-    use controlroom_protocol::session::RequestKind;
+    use controlroom_protocol::session::{OpenNotice, RequestKind};
     use serde_json::json;
 
     use super::*;
@@ -192,13 +187,12 @@ pub(crate) mod tests {
         serde_json::from_value(json!({
             "id": "01HZY3K6W8Q9X2V4N7B5C1D3E6", "name": null, "title": null,
             "created_at": 0, "updated_at": 0, "closed_at": null,
-            "parent_id": null, "workdir": "~/work", "state": "idle", "last_outcome": null,
+            "workdir": "~/work", "state": "idle", "last_outcome": null,
             "last_error": null, "read_seq": 0, "last_turn_end_seq": 0, "unread": false,
             "preview": "", "attention": null,
-            "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0},
             "context": null,
             "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
-            "requests": [], "todo": null, "live_work": {"children": 0, "asks": 0},
+            "requests": [], "todo": null,
             "options": [], "agent_live": true, "resumable": true
         }))
         .unwrap()
@@ -221,7 +215,6 @@ pub(crate) mod tests {
             options: vec![],
             questions: vec![],
             answer: None,
-            origin_child: None,
             created_at: UnixMillis(id.len() as i64),
         }
     }
@@ -233,7 +226,6 @@ pub(crate) mod tests {
             level,
             text: "the backup unit failed".into(),
             created_at: UnixMillis(id.len() as i64),
-            origin_child: None,
         }
     }
 
@@ -250,13 +242,10 @@ pub(crate) mod tests {
         assert_eq!(keys(&events), ["notice:n1"]);
         assert_eq!(events[0].kind, AttentionKind::Notice(NoticeLevel::Warning));
         assert!(detect(Some(&warned), &warned).is_empty(), "unchanged");
-        // Each new one fires; a child's rolls up from its own summary.
+        // Each new one fires.
         let mut more = warned.clone();
         more.notices.push(notice("n22", NoticeLevel::Error));
         more.notices.push(notice("n333", NoticeLevel::Warning));
-        let mut child = notice("c1", NoticeLevel::Error);
-        child.origin_child = Some(idle.id);
-        more.notices.push(child);
         assert_eq!(
             keys(&detect(Some(&warned), &more)),
             ["notice:n22", "notice:n333"]
@@ -287,12 +276,9 @@ pub(crate) mod tests {
         let mut answered = two.clone();
         answered.requests.remove(0);
         assert!(detect(Some(&two), &answered).is_empty());
-        // Questions are their own tier; rolled-up child requests belong to the child.
+        // Questions are their own tier.
         let mut question = idle.clone();
         question.requests = vec![request("q1", false)];
-        let mut child = request("c1", true);
-        child.origin_child = Some(idle.id);
-        question.requests.push(child);
         assert_eq!(keys(&detect(Some(&idle), &question)), ["question:q1"]);
     }
 

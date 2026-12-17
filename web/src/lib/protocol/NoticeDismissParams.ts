@@ -14,7 +14,7 @@ export type NoticeDismissParams = {
  */
 op_id: OpId, 
 /**
- * The session the notice belongs to (for a rolled-up notice, the child session).
+ * The session the notice belongs to.
  */
 id: SessionId, 
 /**

@@ -223,12 +223,11 @@ impl Harness {
     }
 }
 
-/// `session.create` params without a name, parent or first prompt.
+/// `session.create` params without a name, working directory or first prompt.
 pub(crate) fn create_params() -> SessionCreateParams {
     SessionCreateParams {
         op_id: OpId::generate(),
         name: None,
-        parent_id: None,
         workdir: None,
         prompt: None,
     }

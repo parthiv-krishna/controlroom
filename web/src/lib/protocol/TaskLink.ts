@@ -3,8 +3,7 @@ import type { AgentId } from "./AgentId";
 import type { SessionId } from "./SessionId";
 
 /**
- * A session linked to a task, with the agent it runs on. Only sessions of one agent can ever
- * contact each other, through a task or otherwise.
+ * A session linked to a task, with the agent it runs on.
  */
 export type TaskLink = { 
 /**

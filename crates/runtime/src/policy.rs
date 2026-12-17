@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use controlroom_protocol::RpcError;
 use controlroom_protocol::ids::{SessionId, UnixMillis};
-use controlroom_protocol::session::LiveWork;
 
 use crate::core::{Core, Task};
 use crate::errors::internal;
@@ -73,7 +72,6 @@ impl Core {
             && session.data.injections.is_empty()
             // An open question doesn't keep the agent up: its answer resumes it.
             && !session.pending_requests().iter().any(|r| r.blocking)
-            && session.live_work() == LiveWork::default()
             && session.resumable()
             && view
                 .last_ts

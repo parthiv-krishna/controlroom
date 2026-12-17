@@ -1,17 +1,17 @@
-//! Requests: approve and deny, racing decisions, deny-and-steer, questions, roll-ups.
+//! Requests: approve and deny, racing decisions, deny-and-steer, questions.
 
 use controlroom_drivers::Capabilities;
 use controlroom_drivers::fake::wire::{Command, Output};
 use controlroom_drivers::fake::{FakeScript, FakeStep};
 use controlroom_protocol::ErrorData;
-use controlroom_protocol::agentd::{PromptResult, RequestRespondParams, SessionCreateParams};
+use controlroom_protocol::agentd::{PromptResult, RequestRespondParams};
 use controlroom_protocol::ids::{DeviceId, OpId, RequestId, SessionId};
 use controlroom_protocol::session::{
     Attention, DeviceRef, RequestKind, RequestState, Response, RunOutcome, SessionState,
 };
 use controlroom_transcript::Body;
 
-use super::{Harness, caps, create_params, text};
+use super::{Harness, caps, text};
 
 fn permission_script() -> FakeScript {
     FakeScript::default().default_turn([
@@ -239,29 +239,4 @@ async fn questions_are_non_blocking_and_can_be_dismissed() {
         s.last_outcome == Some(RunOutcome::Completed)
     })
     .await;
-}
-
-#[tokio::test]
-async fn child_attention_rolls_up_to_the_parent() {
-    let mut h = Harness::new(permission_script()).await;
-    let parent = h.create().await;
-    let child =
-        h.rt.create(SessionCreateParams {
-            name: Some("child".into()),
-            parent_id: Some(parent),
-            ..create_params()
-        })
-        .await
-        .unwrap()
-        .session
-        .id;
-    h.wait_state(child, SessionState::Idle).await;
-    h.prompt(child, "go").await;
-    h.wait_state(child, SessionState::AwaitingPermission).await;
-    let s = h
-        .wait(parent, "the roll-up", |s| s.rollup.approvals == 1)
-        .await;
-    assert_eq!(s.requests.len(), 1);
-    assert_eq!(s.requests[0].origin_child, Some(child));
-    assert_eq!(s.attention, None, "the parent itself needs nothing");
 }

@@ -3,7 +3,6 @@ import type { AgentId } from "./AgentId";
 import type { InitialPrompt } from "./InitialPrompt";
 import type { OpId } from "./OpId";
 import type { RemotePath } from "./RemotePath";
-import type { SessionId } from "./SessionId";
 import type { TaskId } from "./TaskId";
 
 /**
@@ -13,7 +12,7 @@ import type { TaskId } from "./TaskId";
  * The controller fills in the prompt's origin (the caller's device, replacing any value sent),
  * creates the session with its first prompt atomically on the agent's daemon, then links it to
  * every task in `task_ids`, moving tasks in `backlog` or `todo` to `doing`. Retrying with the
- * same `op_id` is safe. A subagent's parent must run on the same agent.
+ * same `op_id` is safe.
  */
 export type UiSessionCreateParams = { 
 /**
@@ -32,10 +31,6 @@ op_id: OpId,
  * A user-set name.
  */
 name?: string | null, 
-/**
- * The parent session, for subagents.
- */
-parent_id?: SessionId | null, 
 /**
  * pi's working directory in the agent's VM: an absolute path, or one under the agent's
  * home (`~/…`); created if missing. Default: `~/work/<name>-<id8>` (the name as a slug,

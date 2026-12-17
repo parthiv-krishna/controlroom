@@ -150,7 +150,6 @@ pub(crate) struct SessionData {
     pub name: Option<String>,
     pub created_at: UnixMillis,
     pub closed_at: Option<UnixMillis>,
-    pub parent_id: Option<SessionId>,
     /// pi's working directory: absolute, or under the agent's home (`~/…`).
     pub workdir: RemotePath,
     pub read_seq: Seq,
@@ -225,10 +224,9 @@ impl SessionData {
 pub(crate) const INJECT: &str = "inject:";
 
 /// An item delivered into the agent's next turn (spec §8, Injection): the single path for
-/// answers to questions, user edits of the todo list and auto-continue (later also child
-/// results and messages). While a run is active it is steered in; while the agent is
-/// idle a waking item starts a run (its trigger names the origin) and a non-waking one waits
-/// for the next run.
+/// answers to questions, user edits of the todo list and auto-continue. While a run is active
+/// it is steered in; while the agent is idle a waking item starts a run (its trigger names the
+/// origin) and a non-waking one waits for the next run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Injection {
     /// A ULID; the line tag is `inject:<id>`.

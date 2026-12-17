@@ -117,7 +117,7 @@ fn append_text(item: &mut TimelineItem, text: &str) {
 #[cfg(test)]
 mod tests {
     use controlroom_protocol::UnixMillis;
-    use controlroom_protocol::timeline::{Actor, MessageRole};
+    use controlroom_protocol::timeline::MessageRole;
 
     use super::*;
 
@@ -127,7 +127,6 @@ mod tests {
             id: ItemId::new("m1"),
             seq_from: Seq(1),
             seq_to: Seq(1),
-            actor: Actor::Root,
             ts: UnixMillis(0),
             streaming: true,
             body: ItemBody::Message {

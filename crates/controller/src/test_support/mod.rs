@@ -233,8 +233,6 @@ pub struct Mirror {
     pub devices: HashMap<String, Value>,
     /// Schedules.
     pub schedules: HashMap<String, Value>,
-    /// Contact grants.
-    pub contact_grants: HashMap<String, Value>,
     /// Agents, by name.
     pub agents: HashMap<String, Value>,
     /// How many `session_upserted` events each session got.
@@ -273,7 +271,6 @@ impl Mirror {
         self.tasks = index(&snapshot["tasks"]);
         self.devices = index(&snapshot["devices"]);
         self.schedules = index(&snapshot["schedules"]);
-        self.contact_grants = index(&snapshot["contact_grants"]);
         self.agents = index(&snapshot["agents"]);
     }
 
@@ -308,15 +305,6 @@ impl Mirror {
             }
             "schedule_removed" => {
                 self.schedules.remove(&id(&change["schedule_id"]));
-            }
-            "contact_grant_upserted" => {
-                self.contact_grants.insert(
-                    id(&change["contact_grant"]["id"]),
-                    change["contact_grant"].clone(),
-                );
-            }
-            "contact_grant_removed" => {
-                self.contact_grants.remove(&id(&change["contact_grant_id"]));
             }
             "agent_changed" => {
                 self.agents

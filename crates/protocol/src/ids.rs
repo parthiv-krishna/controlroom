@@ -103,7 +103,6 @@ ulid_id! {
 }
 ulid_id! {
     /// One agent daemon installation, generated on its first start and reported by `hello`.
-    /// Daemon-side references to sessions use it (see [`crate::session::PeerRef`]).
     DaemonId
 }
 ulid_id! {
@@ -115,17 +114,8 @@ ulid_id! {
     TodoId
 }
 ulid_id! {
-    /// A contact grant on the controller.
-    ContactGrantId
-}
-ulid_id! {
     /// A subscription sign-in running on the agent daemon (`models.login_start`).
     LoginId
-}
-ulid_id! {
-    /// A mailbox message, shared by the sender's and the receiver's timeline items so replies
-    /// can refer to it.
-    MessageId
 }
 ulid_id! {
     /// A subscription handle returned by a `*.subscribe` method and echoed in each of its

@@ -4,21 +4,16 @@ import type { CompactionReason } from "./CompactionReason";
 import type { ContentPart } from "./ContentPart";
 import type { ContextUsage } from "./ContextUsage";
 import type { ItemId } from "./ItemId";
-import type { MessageDirection } from "./MessageDirection";
-import type { MessageId } from "./MessageId";
 import type { MessageOrigin } from "./MessageOrigin";
-import type { MessageOutcome } from "./MessageOutcome";
 import type { MessageRole } from "./MessageRole";
 import type { NoticeDismissal } from "./NoticeDismissal";
 import type { NoticeLevel } from "./NoticeLevel";
-import type { PeerRef } from "./PeerRef";
 import type { Request } from "./Request";
 import type { RetryPhase } from "./RetryPhase";
 import type { RunOutcome } from "./RunOutcome";
 import type { RunState } from "./RunState";
 import type { RunTrigger } from "./RunTrigger";
 import type { Seq } from "./Seq";
-import type { SessionState } from "./SessionState";
 import type { Todo } from "./Todo";
 import type { TokenUsage } from "./TokenUsage";
 import type { ToolKind } from "./ToolKind";
@@ -43,10 +38,6 @@ seq_from: Seq,
  * The last transcript record it was folded from.
  */
 seq_to: Seq, 
-/**
- * Who it belongs to: `"root"` or a child session id.
- */
-actor: "root" | string, 
 /**
  * When it started.
  */
@@ -134,67 +125,7 @@ items: Array<Todo>, } | { "kind": "request",
 /**
  * The request.
  */
-request: Request, } | { "kind": "subagent", 
-/**
- * The child.
- */
-child: PeerRef, 
-/**
- * Its title.
- */
-title: string, 
-/**
- * Its agent key.
- */
-agent: string, 
-/**
- * Its current state.
- */
-state: SessionState, 
-/**
- * How its last run ended.
- */
-outcome: RunOutcome | null, 
-/**
- * Its token usage so far.
- */
-usage: TokenUsage | null, 
-/**
- * Its reported result, once done.
- */
-result: string | null, } | { "kind": "session_message", 
-/**
- * The message.
- */
-message_id: MessageId, 
-/**
- * Sent or received.
- */
-direction: MessageDirection, 
-/**
- * The other session.
- */
-peer: PeerRef, 
-/**
- * The text.
- */
-text: string, 
-/**
- * The message this replies to.
- */
-reply_to: MessageId | null, 
-/**
- * Whether the sender awaits a reply (an ask).
- */
-expects_reply: boolean, 
-/**
- * What happened to it; `null` while in flight.
- */
-outcome: MessageOutcome | null, 
-/**
- * A reply that arrived after the ask resolved (e.g. with `connection_lost`).
- */
-late: boolean, } | { "kind": "usage", 
+request: Request, } | { "kind": "usage", 
 /**
  * What it covers.
  */

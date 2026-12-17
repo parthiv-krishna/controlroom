@@ -39,7 +39,6 @@ origin: InjectOrigin,
  */
 label: string, 
 /**
- * What it is about, by id: the child session (`child`), the sending session
- * (`message`), the question's request (`answer`). `null` otherwise.
+ * What it is about, by id: the question's request (`answer`). `null` otherwise.
  */
 source: string | null, } | { "kind": "auto_continue" } | { "kind": "unknown" };

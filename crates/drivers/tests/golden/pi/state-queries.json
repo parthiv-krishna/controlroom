@@ -6,7 +6,7 @@
    ]},
   {"seq": 3,
    "ops": [
-     {"item":{"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000329},"op":"upsert"}
+     {"item":{"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000329},"op":"upsert"}
    ],
    "events": []},
   {"seq": 4,
@@ -55,14 +55,14 @@
    ]},
   {"seq": 12,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"Answer something."}],"id":"user-11","kind":"message","origin":null,"role":"user","seq_from":11,"seq_to":12,"streaming":false,"ts":1700000000331},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"Answer something."}],"id":"user-11","kind":"message","origin":null,"role":"user","seq_from":11,"seq_to":12,"streaming":false,"ts":1700000000331},"op":"upsert"}
    ],
    "events": [
      {"event":"user_message","item":"user-11","tag":{"op":"fixture-5","part":0}}
    ]},
   {"seq": 13,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-13","kind":"run","outcome":null,"seq_from":13,"seq_to":13,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},"op":"upsert"}
+     {"item":{"error":null,"id":"run-13","kind":"run","outcome":null,"seq_from":13,"seq_to":13,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-5","part":0},"event":"run_started"},
@@ -70,7 +70,7 @@
    ]},
   {"seq": 20,
    "ops": [
-     {"item":{"actor":"root","content":[],"id":"msg-19.0","kind":"message","origin":null,"role":"agent","seq_from":20,"seq_to":20,"streaming":true,"ts":1700000000360},"op":"upsert"}
+     {"item":{"content":[],"id":"msg-19.0","kind":"message","origin":null,"role":"agent","seq_from":20,"seq_to":20,"streaming":true,"ts":1700000000360},"op":"upsert"}
    ],
    "events": []},
   {"seq": 21,
@@ -95,7 +95,7 @@
    "events": []},
   {"seq": 25,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-25","kind":"usage","scope":"turn","seq_from":25,"seq_to":25,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000364},"op":"upsert"}
+     {"item":{"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-25","kind":"usage","scope":"turn","seq_from":25,"seq_to":25,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000364},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":"mock","reply":true,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -103,7 +103,7 @@
    ]},
   {"seq": 28,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-13","kind":"run","outcome":"completed","seq_from":13,"seq_to":28,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},"op":"upsert"}
+     {"item":{"error":null,"id":"run-13","kind":"run","outcome":"completed","seq_from":13,"seq_to":28,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"completed"}
@@ -115,7 +115,7 @@
    ]},
   {"seq": 30,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-30","kind":"usage","scope":"session","seq_from":30,"seq_to":30,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000367},"op":"upsert"}
+     {"item":{"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-30","kind":"usage","scope":"session","seq_from":30,"seq_to":30,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000367},"op":"upsert"}
    ],
    "events": [
      {"event":"accepted","tag":{"op":"fixture-6","part":0}},
@@ -158,7 +158,7 @@
    ]},
   {"seq": 38,
    "ops": [
-     {"item":{"actor":"root","id":"error-38","kind":"error","seq_from":38,"seq_to":38,"streaming":false,"text":"pi rejected get_entries: Entry not found: no-such-entry","ts":1700000000373},"op":"upsert"}
+     {"item":{"id":"error-38","kind":"error","seq_from":38,"seq_to":38,"streaming":false,"text":"pi rejected get_entries: Entry not found: no-such-entry","ts":1700000000373},"op":"upsert"}
    ],
    "events": [
      {"error":"Entry not found: no-such-entry","event":"rejected","tag":{"op":"fixture-10","part":0}}
@@ -180,14 +180,14 @@
    ]},
   {"seq": 42,
    "ops": [
-     {"item":{"actor":"root","id":"error-42","kind":"error","seq_from":42,"seq_to":42,"streaming":false,"text":"pi rejected no_such_command: Unknown command: no_such_command","ts":1700000000373},"op":"upsert"}
+     {"item":{"id":"error-42","kind":"error","seq_from":42,"seq_to":42,"streaming":false,"text":"pi rejected no_such_command: Unknown command: no_such_command","ts":1700000000373},"op":"upsert"}
    ],
    "events": [
      {"error":"Unknown command: no_such_command","event":"rejected","tag":{"op":"fixture-12","part":0}}
    ]},
   {"seq": 44,
    "ops": [
-     {"item":{"actor":"root","id":"error-44","kind":"error","seq_from":44,"seq_to":44,"streaming":false,"text":"pi rejected parse: Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)","ts":1700000000374},"op":"upsert"}
+     {"item":{"id":"error-44","kind":"error","seq_from":44,"seq_to":44,"streaming":false,"text":"pi rejected parse: Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)","ts":1700000000374},"op":"upsert"}
    ],
    "events": []},
   {"seq": 45,
@@ -197,14 +197,14 @@
    ]}
 ],
 "timeline": [
-  {"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000329},
-  {"actor":"root","content":[{"kind":"text","text":"Answer something."}],"id":"user-11","kind":"message","origin":null,"role":"user","seq_from":11,"seq_to":12,"streaming":false,"ts":1700000000331},
-  {"actor":"root","error":null,"id":"run-13","kind":"run","outcome":"completed","seq_from":13,"seq_to":28,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},
-  {"actor":"root","content":[{"kind":"text","text":"Answer for the stats."}],"id":"msg-19.0","kind":"message","origin":null,"role":"agent","seq_from":20,"seq_to":24,"streaming":false,"ts":1700000000360},
-  {"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-25","kind":"usage","scope":"turn","seq_from":25,"seq_to":25,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000364},
-  {"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-30","kind":"usage","scope":"session","seq_from":30,"seq_to":30,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000367},
-  {"actor":"root","id":"error-38","kind":"error","seq_from":38,"seq_to":38,"streaming":false,"text":"pi rejected get_entries: Entry not found: no-such-entry","ts":1700000000373},
-  {"actor":"root","id":"error-42","kind":"error","seq_from":42,"seq_to":42,"streaming":false,"text":"pi rejected no_such_command: Unknown command: no_such_command","ts":1700000000373},
-  {"actor":"root","id":"error-44","kind":"error","seq_from":44,"seq_to":44,"streaming":false,"text":"pi rejected parse: Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)","ts":1700000000374}
+  {"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000329},
+  {"content":[{"kind":"text","text":"Answer something."}],"id":"user-11","kind":"message","origin":null,"role":"user","seq_from":11,"seq_to":12,"streaming":false,"ts":1700000000331},
+  {"error":null,"id":"run-13","kind":"run","outcome":"completed","seq_from":13,"seq_to":28,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000333},
+  {"content":[{"kind":"text","text":"Answer for the stats."}],"id":"msg-19.0","kind":"message","origin":null,"role":"agent","seq_from":20,"seq_to":24,"streaming":false,"ts":1700000000360},
+  {"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-25","kind":"usage","scope":"turn","seq_from":25,"seq_to":25,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000364},
+  {"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-30","kind":"usage","scope":"session","seq_from":30,"seq_to":30,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000367},
+  {"id":"error-38","kind":"error","seq_from":38,"seq_to":38,"streaming":false,"text":"pi rejected get_entries: Entry not found: no-such-entry","ts":1700000000373},
+  {"id":"error-42","kind":"error","seq_from":42,"seq_to":42,"streaming":false,"text":"pi rejected no_such_command: Unknown command: no_such_command","ts":1700000000373},
+  {"id":"error-44","kind":"error","seq_from":44,"seq_to":44,"streaming":false,"text":"pi rejected parse: Failed to parse command: Expected property name or '}' in JSON at position 1 (line 1 column 2)","ts":1700000000374}
 ],
 "view": {"last_outcome":"completed","last_seq":45,"last_ts":1700000000384,"native":{"id":"00000000-0000-4000-8000-000000000002","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-197Z_00000000-0000-4000-8000-000000000002.jsonl"},"open_requests":[],"open_tools":0,"options":[{"id":"model","kind":"model","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"off","value":"off"},{"label":"minimal","value":"minimal"},{"label":"low","value":"low"},{"label":"medium","value":"medium"},{"label":"high","value":"high"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}

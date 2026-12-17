@@ -187,7 +187,6 @@ fn create(
     let created = client.call::<methods::SessionCreate>(SessionCreateParams {
         op_id: OpId::generate(),
         name,
-        parent_id: None,
         workdir: workdir.map(RemotePath::new),
         prompt: (!first_prompt.is_empty()).then(|| InitialPrompt {
             content: vec![ContentPart::text(first_prompt.join(" "))],

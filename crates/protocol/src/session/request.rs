@@ -7,8 +7,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{RemotePath, RequestId, SessionId, UnixMillis};
-use crate::session::{DeviceRef, PeerRef};
+use crate::ids::{RemotePath, RequestId, UnixMillis};
+use crate::session::DeviceRef;
 
 /// What a request asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -20,8 +20,6 @@ pub enum RequestKind {
     Question,
     /// One of the agent's own blocking dialogs (select, confirm or input).
     Dialog,
-    /// Contact with a session outside the policy (blocking; raised by the controller).
-    Contact,
     /// A request kind this build doesn't know.
     #[serde(other)]
     Unknown,
@@ -110,13 +108,6 @@ pub enum RequestBody {
         /// The new content.
         new: String,
     },
-    /// Contact with a session outside the policy (the requester is this session).
-    Contact {
-        /// The session to contact.
-        peer: PeerRef,
-        /// The agent's stated reason.
-        reason: Option<String>,
-    },
     /// A body kind this build doesn't know; use the request's title and detail.
     #[serde(other)]
     Unknown,
@@ -184,7 +175,7 @@ pub struct Request {
     pub blocking: bool,
     /// Lifecycle state.
     pub state: RequestState,
-    /// One-line summary, e.g. `"Contact the session \"Fix tests\"?"`.
+    /// One-line summary, e.g. `"Run \"npm test\"?"`.
     pub title: String,
     /// Longer explanation (Markdown).
     pub detail: Option<String>,
@@ -196,9 +187,6 @@ pub struct Request {
     pub questions: Vec<Question>,
     /// The answer, once resolved.
     pub answer: Option<RequestAnswer>,
-    /// Set when the request belongs to a child session and is rolled up to its parent; answer
-    /// it on the child session.
-    pub origin_child: Option<SessionId>,
     /// When it was raised.
     pub created_at: UnixMillis,
 }

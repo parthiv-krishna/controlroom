@@ -62,7 +62,7 @@ fn intents(driver: &PiDriver) -> Vec<Intent> {
             content: text.clone(),
         },
         Intent::Inject {
-            origin: controlroom_protocol::timeline::InjectOrigin::Child,
+            origin: controlroom_protocol::timeline::InjectOrigin::Answer,
             content: text,
             wake: true,
         },

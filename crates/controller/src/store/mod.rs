@@ -15,7 +15,6 @@
 
 mod agent_catalogs;
 mod auth_sessions;
-mod contact_grants;
 mod devices;
 mod prefs;
 mod push;
@@ -39,7 +38,6 @@ use serde::de::DeserializeOwned;
 
 pub use agent_catalogs::AgentCatalogs;
 pub use auth_sessions::{AuthSessionLookup, AuthSessionRow, AuthSessions, NewAuthSession};
-pub use contact_grants::ContactGrants;
 pub use devices::Devices;
 pub use prefs::Prefs;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
@@ -227,11 +225,6 @@ impl OwnerRepo<'_> {
     /// Tasks, their checklists and session links.
     pub fn tasks(&self) -> Tasks<'_> {
         Tasks::new(self.store, &self.owner)
-    }
-
-    /// Contact grants.
-    pub fn contact_grants(&self) -> ContactGrants<'_> {
-        ContactGrants::new(self.store, &self.owner)
     }
 
     /// Devices.

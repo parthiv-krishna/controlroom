@@ -6,7 +6,6 @@ import type { ChecklistAddParams } from "./ChecklistAddParams";
 import type { ChecklistRemoveParams } from "./ChecklistRemoveParams";
 import type { ChecklistUpdateParams } from "./ChecklistUpdateParams";
 import type { ClientFocusParams } from "./ClientFocusParams";
-import type { ContactGrantsRevokeParams } from "./ContactGrantsRevokeParams";
 import type { DaemonSettings } from "./DaemonSettings";
 import type { Device } from "./Device";
 import type { DeviceRefParams } from "./DeviceRefParams";
@@ -144,10 +143,6 @@ export type UiMethods = {
    * Remove a checklist entry.
    */
   "tasks.checklist_remove": { params: ChecklistRemoveParams, result: Task },
-  /**
-   * Revoke a contact grant.
-   */
-  "contact_grants.revoke": { params: ContactGrantsRevokeParams, result: Ack },
   /**
    * Register this browser (idempotent; the server's label wins).
    */

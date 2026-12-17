@@ -6,12 +6,12 @@
    ]},
   {"seq": 3,
    "ops": [
-     {"item":{"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000311},"op":"upsert"}
+     {"item":{"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000311},"op":"upsert"}
    ],
    "events": []},
   {"seq": 4,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"Run the guarded command."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000000},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"Run the guarded command."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000000},"op":"upsert"}
    ],
    "events": [
      {"event":"ready"},
@@ -19,7 +19,7 @@
    ]},
   {"seq": 5,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-5","kind":"run","outcome":null,"seq_from":5,"seq_to":5,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},"op":"upsert"}
+     {"item":{"error":null,"id":"run-5","kind":"run","outcome":null,"seq_from":5,"seq_to":5,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-1","part":0},"event":"run_started"},
@@ -27,17 +27,17 @@
    ]},
   {"seq": 12,
    "ops": [
-     {"item":{"actor":"root","duration_ms":null,"exit":null,"id":"msg-11.0","input":null,"kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":12,"status":"pending","streaming":true,"title":"bash","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
+     {"item":{"duration_ms":null,"exit":null,"id":"msg-11.0","input":null,"kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":12,"status":"pending","streaming":true,"title":"bash","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
    ],
    "events": []},
   {"seq": 15,
    "ops": [
-     {"item":{"actor":"root","duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":15,"status":"pending","streaming":true,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
+     {"item":{"duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":15,"status":"pending","streaming":true,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
    ],
    "events": []},
   {"seq": 16,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-16","kind":"usage","scope":"turn","seq_from":16,"seq_to":16,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000346},"op":"upsert"}
+     {"item":{"context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-16","kind":"usage","scope":"turn","seq_from":16,"seq_to":16,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000346},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":"mock","reply":true,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -45,15 +45,15 @@
    ]},
   {"seq": 17,
    "ops": [
-     {"item":{"actor":"root","duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":17,"status":"running","streaming":true,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
+     {"item":{"duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":null,"parent_tool_call_id":null,"seq_from":12,"seq_to":17,"status":"running","streaming":true,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
    ],
    "events": []},
   {"seq": 18,
    "ops": [
-     {"item":{"actor":"root","id":"dialog-18","kind":"request","request":{"answer":null,"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"origin_child":null,"questions":[],"state":"pending","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":18,"streaming":false,"ts":1700000000347},"op":"upsert"}
+     {"item":{"id":"dialog-18","kind":"request","request":{"answer":null,"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"questions":[],"state":"pending","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":18,"streaming":false,"ts":1700000000347},"op":"upsert"}
    ],
    "events": [
-     {"event":"request_opened","request":{"answer":null,"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"origin_child":null,"questions":[],"state":"pending","title":"Allow: echo fixture-guard?"}}
+     {"event":"request_opened","request":{"answer":null,"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"questions":[],"state":"pending","title":"Allow: echo fixture-guard?"}}
    ]},
   {"seq": 19,
    "ops": [],
@@ -74,7 +74,7 @@
    ]},
   {"seq": 22,
    "ops": [
-     {"item":{"actor":"root","id":"dialog-18","kind":"request","request":{"answer":{"at":1700000000348,"by":null,"label":"Allow","response":{"kind":"choice","option_id":"0"}},"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"origin_child":null,"questions":[],"state":"answered","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":22,"streaming":false,"ts":1700000000347},"op":"upsert"}
+     {"item":{"id":"dialog-18","kind":"request","request":{"answer":{"at":1700000000348,"by":null,"label":"Allow","response":{"kind":"choice","option_id":"0"}},"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"questions":[],"state":"answered","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":22,"streaming":false,"ts":1700000000347},"op":"upsert"}
    ],
    "events": [
      {"event":"written","tag":{"op":"fixture-00000000-0000-4000-8000-000000000002","part":0}},
@@ -82,7 +82,7 @@
    ]},
   {"seq": 23,
    "ops": [
-     {"item":{"actor":"root","duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":{"kind":"terminal","text":"Operation aborted"},"parent_tool_call_id":null,"seq_from":12,"seq_to":23,"status":"cancelled","streaming":false,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
+     {"item":{"duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":{"kind":"terminal","text":"Operation aborted"},"parent_tool_call_id":null,"seq_from":12,"seq_to":23,"status":"cancelled","streaming":false,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},"op":"upsert"}
    ],
    "events": []},
   {"seq": 29,
@@ -92,7 +92,7 @@
    ]},
   {"seq": 32,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":32,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},"op":"upsert"}
+     {"item":{"error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":32,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"cancelled"}
@@ -109,11 +109,11 @@
    ]}
 ],
 "timeline": [
-  {"actor":"root","content":[{"kind":"text","text":"Run the guarded command."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000000},
-  {"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000311},
-  {"actor":"root","error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":32,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},
-  {"actor":"root","duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":{"kind":"terminal","text":"Operation aborted"},"parent_tool_call_id":null,"seq_from":12,"seq_to":23,"status":"cancelled","streaming":false,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},
-  {"actor":"root","context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-16","kind":"usage","scope":"turn","seq_from":16,"seq_to":16,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000346},
-  {"actor":"root","id":"dialog-18","kind":"request","request":{"answer":{"at":1700000000348,"by":null,"label":"Allow","response":{"kind":"choice","option_id":"0"}},"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"origin_child":null,"questions":[],"state":"answered","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":22,"streaming":false,"ts":1700000000347}
+  {"content":[{"kind":"text","text":"Run the guarded command."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000000},
+  {"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000311},
+  {"error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":32,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000314},
+  {"duration_ms":null,"exit":null,"id":"msg-11.0","input":"echo fixture-guard","kind":"tool_call","name":"bash","output":{"kind":"terminal","text":"Operation aborted"},"parent_tool_call_id":null,"seq_from":12,"seq_to":23,"status":"cancelled","streaming":false,"title":"echo fixture-guard","tool_call_id":"call_guarded","tool_kind":"execute","ts":1700000000343},
+  {"context":{"cost":0.00012399999999999998,"size":null,"used":112},"cost":0.00012399999999999998,"id":"usage-16","kind":"usage","scope":"turn","seq_from":16,"seq_to":16,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000346},
+  {"id":"dialog-18","kind":"request","request":{"answer":{"at":1700000000348,"by":null,"label":"Allow","response":{"kind":"choice","option_id":"0"}},"blocking":true,"body":null,"created_at":1700000000347,"detail":null,"id":"dialog-18","kind":"dialog","options":[{"id":"0","label":"Allow","style":"neutral"},{"id":"1","label":"Block","style":"neutral"}],"questions":[],"state":"answered","title":"Allow: echo fixture-guard?"},"seq_from":18,"seq_to":22,"streaming":false,"ts":1700000000347}
 ],
 "view": {"last_outcome":"cancelled","last_seq":34,"last_ts":1700000000366,"native":{"id":"00000000-0000-4000-8000-000000000003","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-178Z_00000000-0000-4000-8000-000000000003.jsonl"},"open_requests":[],"open_tools":0,"options":[{"id":"model","kind":"model","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}

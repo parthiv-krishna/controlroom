@@ -234,8 +234,8 @@ fn intents_check_the_run_state() {
         content: text("later"),
     };
     let inject = Intent::Inject {
-        origin: InjectOrigin::Child,
-        content: text("child done"),
+        origin: InjectOrigin::Answer,
+        content: text("the answer"),
         wake: true,
     };
     assert!(matches!(
@@ -270,7 +270,7 @@ fn intents_check_the_run_state() {
     let busy_inject = session.driver.encode(&inject, &tag).expect("inject");
     assert_eq!(
         serde_json::from_str::<Value>(&busy_inject[0]).expect("json"),
-        json!({"id": "cr:op:0:a", "type": "prompt", "message": "child done", "streamingBehavior": "steer"})
+        json!({"id": "cr:op:0:a", "type": "prompt", "message": "the answer", "streamingBehavior": "steer"})
     );
     // A non-waking item waits in pi's queue for the next run if this one ends first.
     let notice = Intent::Inject {
@@ -378,8 +378,8 @@ fn an_injection_racing_the_end_of_a_run_starts_the_next_run() {
         part: 0,
     };
     let inject = Intent::Inject {
-        origin: InjectOrigin::Child,
-        content: text("child done"),
+        origin: InjectOrigin::Answer,
+        content: text("the answer"),
         wake: true,
     };
     let lines = session.send(&inject, &tag);

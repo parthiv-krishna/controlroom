@@ -321,15 +321,13 @@ pub fn session_summary(id: SessionId) -> SessionSummary {
     let now = UnixMillis::now();
     serde_json::from_value(json!({
         "id": id, "name": null, "title": null,
-        "created_at": now, "updated_at": now, "closed_at": null, "parent_id": null,
+        "created_at": now, "updated_at": now, "closed_at": null,
         "workdir": "~/work",
         "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
         "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
-        "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0},
         "context": null,
         "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
         "requests": [], "todo": null,
-        "live_work": {"children": 0, "asks": 0},
         "options": [], "agent_live": true, "resumable": true
     }))
     .unwrap()
@@ -386,7 +384,6 @@ fn handle(
             }
             let mut session = session_summary(SessionId::generate());
             session.name = p.name.clone();
-            session.parent_id = p.parent_id;
             let result = SessionCreateResult {
                 session: session.clone(),
                 prompt: p.prompt.as_ref().map(|_| PromptResult::Queued {
@@ -410,7 +407,7 @@ fn handle(
             st.peer = Some(peer);
             Ok(json!({
             "subscription_id": sub, "head_seq": 0,
-            "detail": {"agent_sessions": [], "queue": [], "todos": [], "peers": [],
+            "detail": {"agent_sessions": [], "queue": [], "todos": [],
                        "auto_continue": {"status": "off", "reason": null, "runs_used": 0, "budget": 0}},
             }))
         }

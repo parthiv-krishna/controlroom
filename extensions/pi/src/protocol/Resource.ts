@@ -3,4 +3,4 @@
 /**
  * What a `not_found` error refers to.
  */
-export type Resource = "queue_item" | "request" | "todo" | "contact_grant" | "agent" | "subscription" | "option" | "task" | "checklist_item" | "device" | "schedule" | "provider" | "sign_in" | "notice" | "terminal" | "unknown";
+export type Resource = "queue_item" | "request" | "todo" | "agent" | "subscription" | "option" | "task" | "checklist_item" | "device" | "schedule" | "provider" | "sign_in" | "notice" | "terminal" | "unknown";

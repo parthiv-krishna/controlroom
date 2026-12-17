@@ -177,7 +177,6 @@ impl Core {
             && session.data.injections.is_empty()
             && session.pending_requests().iter().all(|r| !r.blocking)
             && session.pending_agent_requests().is_empty()
-            && session.live_work() == Default::default()
             && session.resumable();
         if safe {
             self.replace(id, why);

@@ -2,7 +2,7 @@
 //! agent's daemon (never from what the guest says), and the first agent that reports a session
 //! id owns it while the session exists: the same id from another agent is refused (spec §3.1).
 //! The row goes when its agent deletes the session; rows naming a session elsewhere (task
-//! links, contact grants, schedules) name its agent themselves.
+//! links, schedules) name its agent themselves.
 //!
 //! The row keeps the session's last summary (bounded, as the controller showed it), so a
 //! restarted controller lists the sessions of an agent that isn't running; the agent's next

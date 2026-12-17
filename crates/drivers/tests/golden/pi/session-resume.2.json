@@ -6,7 +6,7 @@
    ]},
   {"seq": 3,
    "ops": [
-     {"item":{"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000595},"op":"upsert"}
+     {"item":{"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000595},"op":"upsert"}
    ],
    "events": []},
   {"seq": 4,
@@ -34,14 +34,14 @@
    ]},
   {"seq": 8,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"What was the word?"}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000597},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"What was the word?"}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000597},"op":"upsert"}
    ],
    "events": [
      {"event":"user_message","item":"user-7","tag":{"op":"fixture-3","part":0}}
    ]},
   {"seq": 9,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-9","kind":"run","outcome":null,"seq_from":9,"seq_to":9,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},"op":"upsert"}
+     {"item":{"error":null,"id":"run-9","kind":"run","outcome":null,"seq_from":9,"seq_to":9,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-3","part":0},"event":"run_started"},
@@ -49,7 +49,7 @@
    ]},
   {"seq": 14,
    "ops": [
-     {"item":{"actor":"root","content":[],"id":"msg-13.0","kind":"message","origin":null,"role":"agent","seq_from":14,"seq_to":14,"streaming":true,"ts":1700000000627},"op":"upsert"}
+     {"item":{"content":[],"id":"msg-13.0","kind":"message","origin":null,"role":"agent","seq_from":14,"seq_to":14,"streaming":true,"ts":1700000000627},"op":"upsert"}
    ],
    "events": []},
   {"seq": 15,
@@ -69,7 +69,7 @@
    "events": []},
   {"seq": 18,
    "ops": [
-     {"item":{"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-18","kind":"usage","scope":"turn","seq_from":18,"seq_to":18,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000630},"op":"upsert"}
+     {"item":{"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-18","kind":"usage","scope":"turn","seq_from":18,"seq_to":18,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000630},"op":"upsert"}
    ],
    "events": [
      {"cost":0.00012399999999999998,"event":"usage","provider":"mock","reply":true,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12}},
@@ -77,7 +77,7 @@
    ]},
   {"seq": 21,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":21,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},"op":"upsert"}
+     {"item":{"error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":21,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"completed"}
@@ -99,10 +99,10 @@
    ]}
 ],
 "timeline": [
-  {"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000595},
-  {"actor":"root","content":[{"kind":"text","text":"What was the word?"}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000597},
-  {"actor":"root","error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":21,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},
-  {"actor":"root","content":[{"kind":"text","text":"Resumed answer."}],"id":"msg-13.0","kind":"message","origin":null,"role":"agent","seq_from":14,"seq_to":17,"streaming":false,"ts":1700000000627},
-  {"actor":"root","context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-18","kind":"usage","scope":"turn","seq_from":18,"seq_to":18,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000630}
+  {"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000595},
+  {"content":[{"kind":"text","text":"What was the word?"}],"id":"user-7","kind":"message","origin":null,"role":"user","seq_from":7,"seq_to":8,"streaming":false,"ts":1700000000597},
+  {"error":null,"id":"run-9","kind":"run","outcome":"completed","seq_from":9,"seq_to":21,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000600},
+  {"content":[{"kind":"text","text":"Resumed answer."}],"id":"msg-13.0","kind":"message","origin":null,"role":"agent","seq_from":14,"seq_to":17,"streaming":false,"ts":1700000000627},
+  {"context":{"cost":0.00012399999999999998,"size":128000,"used":112},"cost":0.00012399999999999998,"id":"usage-18","kind":"usage","scope":"turn","seq_from":18,"seq_to":18,"streaming":false,"tokens":{"cache_read":0,"cache_write":0,"input":100,"output":12},"ts":1700000000630}
 ],
 "view": {"last_outcome":"completed","last_seq":24,"last_ts":1700000000638,"native":{"id":"00000000-0000-4000-8000-000000000001","path":"/home/alice/.pi/agent/sessions/--home-alice-work--/2023-11-14T22-13-20-181Z_00000000-0000-4000-8000-000000000001.jsonl"},"open_requests":[],"open_tools":0,"options":[{"id":"model","kind":"model","label":"Model","value":"mock/mock-model"},{"choices":[{"label":"medium","value":"medium"}],"id":"thinking","kind":"select","label":"Thinking","value":"medium"}],"ready":false,"run_active":false,"unanswered":[]}}

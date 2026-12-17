@@ -329,38 +329,6 @@ fn summary(body: &ItemBody) -> Option<String> {
             s
         }
         ItemBody::Request { request: r } => request(r),
-        ItemBody::Subagent {
-            child,
-            title,
-            agent,
-            state,
-            outcome,
-            ..
-        } => {
-            let mut line = format!(
-                "subagent {} ({agent}, {}): {}",
-                child.name,
-                name(state),
-                title
-            );
-            if let Some(outcome) = outcome {
-                line.push_str(&format!(" -> {}", name(outcome)));
-            }
-            line
-        }
-        ItemBody::SessionMessage {
-            direction,
-            peer,
-            text,
-            outcome,
-            ..
-        } => {
-            let mut line = format!("message {} {}: {text}", name(direction), peer.name);
-            if let Some(outcome) = outcome {
-                line.push_str(&format!(" ({})", name(outcome)));
-            }
-            line
-        }
         ItemBody::Usage {
             scope,
             tokens,

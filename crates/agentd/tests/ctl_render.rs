@@ -7,15 +7,14 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use controlroom_agentd::ctl::render::Renderer;
-use controlroom_protocol::ids::{DaemonId, ItemId, RequestId, SessionId, TodoId};
+use controlroom_protocol::ids::{ItemId, RequestId, TodoId};
 use controlroom_protocol::session::{
-    Author, ContentPart, OptionStyle, PeerRef, Request, RequestAnswer, RequestKind, RequestOption,
-    RequestState, Response, RunOutcome, SessionState, Todo, TodoStatus,
+    Author, ContentPart, OptionStyle, Request, RequestAnswer, RequestKind, RequestOption,
+    RequestState, Response, RunOutcome, Todo, TodoStatus,
 };
 use controlroom_protocol::timeline::{
-    Actor, CompactionPhase, CompactionReason, ItemBody, MessageDirection, MessageOutcome,
-    MessageRole, NoticeLevel, RetryPhase, RunState, RunTrigger, TimelineItem, TimelineOp,
-    TokenUsage, ToolKind, ToolOutput, ToolStatus, UsageScope,
+    CompactionPhase, CompactionReason, ItemBody, MessageRole, NoticeLevel, RetryPhase, RunState,
+    RunTrigger, TimelineItem, TimelineOp, TokenUsage, ToolKind, ToolOutput, ToolStatus, UsageScope,
 };
 use controlroom_protocol::{Seq, UnixMillis};
 
@@ -44,7 +43,6 @@ fn item(id: &str, seq: u64, streaming: bool, body: ItemBody) -> TimelineOp {
             id: ItemId::new(id),
             seq_from: Seq(seq),
             seq_to: Seq(seq),
-            actor: Actor::Root,
             ts: UnixMillis(1_700_000_000_000 + seq as i64),
             streaming,
             body,
@@ -133,7 +131,6 @@ fn request(state: RequestState, answer: Option<&str>) -> ItemBody {
                 by: None,
                 at: UnixMillis(1),
             }),
-            origin_child: None,
             created_at: UnixMillis(1),
         },
     }
@@ -147,14 +144,6 @@ fn todo(text: &str, status: TodoStatus) -> Todo {
         reason: None,
         updated_by: Author::Agent,
         updated_at: UnixMillis(1),
-    }
-}
-
-fn peer(name: &str) -> PeerRef {
-    PeerRef {
-        daemon_id: ULID.parse::<DaemonId>().unwrap(),
-        session_id: ULID.parse::<SessionId>().unwrap(),
-        name: name.into(),
     }
 }
 
@@ -224,37 +213,6 @@ fn session_ops() -> Vec<TimelineOp> {
             15,
             false,
             request(RequestState::Answered, Some("Allowed once")),
-        ),
-        item(
-            "sub",
-            17,
-            false,
-            ItemBody::Subagent {
-                child: peer("reviewer"),
-                title: "Review the diff".into(),
-                agent: "pi".into(),
-                state: SessionState::Idle,
-                outcome: Some(RunOutcome::Completed),
-                usage: None,
-                result: None,
-            },
-        ),
-        item(
-            "msg",
-            18,
-            false,
-            ItemBody::SessionMessage {
-                message_id: ULID
-                    .parse::<controlroom_protocol::ids::MessageId>()
-                    .unwrap(),
-                direction: MessageDirection::Sent,
-                peer: peer("backend"),
-                text: "API ready?".into(),
-                reply_to: None,
-                expects_reply: true,
-                outcome: Some(MessageOutcome::Delivered),
-                late: false,
-            },
         ),
         item(
             "rt",

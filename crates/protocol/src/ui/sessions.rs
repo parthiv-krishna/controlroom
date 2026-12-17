@@ -26,7 +26,7 @@ pub struct UiSessionSummary {
 /// The controller fills in the prompt's origin (the caller's device, replacing any value sent),
 /// creates the session with its first prompt atomically on the agent's daemon, then links it to
 /// every task in `task_ids`, moving tasks in `backlog` or `todo` to `doing`. Retrying with the
-/// same `op_id` is safe. A subagent's parent must run on the same agent.
+/// same `op_id` is safe.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct UiSessionCreateParams {
     /// The agent.

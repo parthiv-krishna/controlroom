@@ -582,7 +582,6 @@ async fn warning_and_error_notices_stay_open_until_dismissed_across_a_restart() 
         [NoticeLevel::Warning, NoticeLevel::Error],
         "oldest first"
     );
-    assert!(s.notices.iter().all(|n| n.origin_child.is_none()));
     let (warning, error) = (s.notices[0].item_id.clone(), s.notices[1].item_id.clone());
 
     // Open notices survive a restart; reading the session dismisses nothing.

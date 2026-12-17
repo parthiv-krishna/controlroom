@@ -2,7 +2,7 @@
 //!
 //! Sessions live on the agent daemon, and session commands pass through to it unchanged. The
 //! state feed (`state.subscribe`) aggregates the agent daemon's sessions and the controller's
-//! own data: tasks, contact grants, devices, schedules and push. `doctor.report` goes to the
+//! own data: tasks, devices, schedules and push. `doctor.report` goes to the
 //! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]); `terminal.*` go
 //! to the named agent's daemon, and their bytes flow on a stream of their own
 //! ([`crate::terminal`]).
@@ -77,9 +77,6 @@ pub mod methods {
         TasksChecklistUpdate = "tasks.checklist_update" (ChecklistUpdateParams) -> Task;
         /// Remove a checklist entry.
         TasksChecklistRemove = "tasks.checklist_remove" (ChecklistRemoveParams) -> Task;
-
-        /// Revoke a contact grant.
-        ContactGrantsRevoke = "contact_grants.revoke" (ContactGrantsRevokeParams) -> Ack;
 
         /// Register this browser (idempotent; the server's label wins).
         DevicesRegister = "devices.register" (DevicesRegisterParams) -> Device;

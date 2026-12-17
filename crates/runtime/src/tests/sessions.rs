@@ -183,16 +183,8 @@ async fn create_prompt_reply_idle() {
 }
 
 #[tokio::test]
-async fn unknown_parents_and_sessions() {
+async fn unknown_sessions() {
     let h = Harness::new(FakeScript::default()).await;
-    let err =
-        h.rt.create(SessionCreateParams {
-            parent_id: Some(SessionId::generate()),
-            ..create_params()
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(kind(&err), ErrorData::UnknownSession { .. }));
     let err = h.rt.cancel(h.op(SessionId::generate())).await.unwrap_err();
     assert!(matches!(kind(&err), ErrorData::UnknownSession { .. }));
 }
@@ -620,8 +612,8 @@ async fn preview_only_changes_are_throttled_to_one_a_second() {
     assert_eq!(last_emitted(&h), "second");
 }
 
-/// A session's working directory: by default `~/work/<name>-<id8>`, else the typed one; a
-/// subagent works in its parent's; it stays when the session is renamed and relaunched.
+/// A session's working directory: by default `~/work/<name>-<id8>`, else the typed one; it
+/// stays when the session is renamed and relaunched.
 #[tokio::test]
 async fn working_directories() {
     let mut h = Harness::new(FakeScript::default()).await;
@@ -644,16 +636,7 @@ async fn working_directories() {
         .unwrap()
         .session
         .id;
-    let child =
-        h.rt.create(SessionCreateParams {
-            parent_id: Some(typed),
-            ..create_params()
-        })
-        .await
-        .unwrap()
-        .session
-        .id;
-    for id in [named, typed, child] {
+    for id in [named, typed] {
         h.wait_state(id, SessionState::Idle).await;
     }
     assert_eq!(
@@ -661,7 +644,6 @@ async fn working_directories() {
         [format!("~/work/fix-the-build-{id8}")]
     );
     assert_eq!(h.host.launch_workdirs(typed), ["/srv/repo"]);
-    assert_eq!(h.host.launch_workdirs(child), ["/srv/repo"]);
 
     // A relative or escaping path is refused.
     for bad in ["repo", "/srv/../etc"] {

@@ -6,12 +6,12 @@
    ]},
   {"seq": 3,
    "ops": [
-     {"item":{"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000314},"op":"upsert"}
+     {"item":{"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000314},"op":"upsert"}
    ],
    "events": []},
   {"seq": 4,
    "ops": [
-     {"item":{"actor":"root","content":[{"kind":"text","text":"Write a long answer."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000001},"op":"upsert"}
+     {"item":{"content":[{"kind":"text","text":"Write a long answer."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000001},"op":"upsert"}
    ],
    "events": [
      {"event":"ready"},
@@ -19,7 +19,7 @@
    ]},
   {"seq": 5,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-5","kind":"run","outcome":null,"seq_from":5,"seq_to":5,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},"op":"upsert"}
+     {"item":{"error":null,"id":"run-5","kind":"run","outcome":null,"seq_from":5,"seq_to":5,"state":"running","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},"op":"upsert"}
    ],
    "events": [
      {"cause":{"op":"fixture-1","part":0},"event":"run_started"},
@@ -27,7 +27,7 @@
    ]},
   {"seq": 12,
    "ops": [
-     {"item":{"actor":"root","content":[],"id":"msg-11.0","kind":"message","origin":null,"role":"agent","seq_from":12,"seq_to":12,"streaming":true,"ts":1700000000353},"op":"upsert"}
+     {"item":{"content":[],"id":"msg-11.0","kind":"message","origin":null,"role":"agent","seq_from":12,"seq_to":12,"streaming":true,"ts":1700000000353},"op":"upsert"}
    ],
    "events": []},
   {"seq": 13,
@@ -52,7 +52,7 @@
    ]},
   {"seq": 19,
    "ops": [
-     {"item":{"actor":"root","error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":19,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},"op":"upsert"}
+     {"item":{"error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":19,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},"op":"upsert"}
    ],
    "events": [
      {"error":null,"event":"run_settled","outcome":"cancelled"}
@@ -69,9 +69,9 @@
    ]}
 ],
 "timeline": [
-  {"actor":"root","content":[{"kind":"text","text":"Write a long answer."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000001},
-  {"actor":"root","id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000314},
-  {"actor":"root","error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":19,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},
-  {"actor":"root","content":[{"kind":"text","text":"Partial text"}],"id":"msg-11.0","kind":"message","origin":null,"role":"agent","seq_from":12,"seq_to":15,"streaming":false,"ts":1700000000353}
+  {"content":[{"kind":"text","text":"Write a long answer."}],"id":"user-2","kind":"message","origin":null,"role":"user","seq_from":2,"seq_to":4,"streaming":false,"ts":1700000000001},
+  {"id":"notice-3","kind":"notice","level":"info","seq_from":3,"seq_to":3,"streaming":false,"text":"fixture: ready","ts":1700000000314},
+  {"error":null,"id":"run-5","kind":"run","outcome":"cancelled","seq_from":5,"seq_to":19,"state":"settled","streaming":false,"trigger":{"device":null,"kind":"user"},"ts":1700000000318},
+  {"content":[{"kind":"text","text":"Partial text"}],"id":"msg-11.0","kind":"message","origin":null,"role":"agent","seq_from":12,"seq_to":15,"streaming":false,"ts":1700000000353}
 ],
 "view": {"last_outcome":"cancelled","last_seq":21,"last_ts":1700000000371,"native":null,"open_requests":[],"open_tools":0,"options":[],"ready":false,"run_active":false,"unanswered":[]}}

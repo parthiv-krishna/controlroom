@@ -7,12 +7,12 @@ use crate::agentd::PromptResult;
 use crate::ids::{ItemId, OpId, RequestId, SessionId, TodoId};
 use crate::session::{ContentPart, DeviceRef, Request, Response, Todo, TodoStatus};
 
-/// Params of `request.respond`: answer a permission, question, dialog or contact request. The first answer wins; later ones get `already_resolved` with the winner.
+/// Params of `request.respond`: answer a permission, question or dialog request. The first answer wins; later ones get `already_resolved` with the winner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct RequestRespondParams {
     /// Idempotency key; `then` is applied atomically under it.
     pub op_id: OpId,
-    /// The session the request belongs to (for a rolled-up request, the child session).
+    /// The session the request belongs to.
     pub id: SessionId,
     /// The request.
     pub request_id: RequestId,
@@ -43,7 +43,7 @@ pub struct RequestRespondResult {
 pub struct NoticeDismissParams {
     /// Idempotency key.
     pub op_id: OpId,
-    /// The session the notice belongs to (for a rolled-up notice, the child session).
+    /// The session the notice belongs to.
     pub id: SessionId,
     /// The notice's timeline item ([`crate::session::OpenNotice::item_id`]).
     pub item_id: ItemId,

@@ -28,9 +28,7 @@ use std::time::Duration;
 
 use controlroom_protocol::agentd::SessionEventsParams;
 use controlroom_protocol::error::Resource;
-use controlroom_protocol::ids::{
-    AgentId, ContactGrantId, DeviceId, ScheduleId, SessionId, SubscriptionId, TaskId,
-};
+use controlroom_protocol::ids::{AgentId, DeviceId, ScheduleId, SessionId, SubscriptionId, TaskId};
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::ui::notifications::{SessionEvents, StateEvents};
 use controlroom_protocol::ui::{
@@ -507,7 +505,6 @@ impl Hub {
         Ok(StateSnapshot {
             sessions: st.sessions.feed(),
             tasks: repo.tasks().list().map_err(store_error)?,
-            contact_grants: repo.contact_grants().list().map_err(store_error)?,
             schedules: repo.schedules().list().map_err(store_error)?,
             devices: repo.devices().list().map_err(store_error)?,
             agents: st.agents_info(),
@@ -595,11 +592,6 @@ impl HubState {
     /// Emits a schedule's removal.
     pub(crate) fn emit_schedule_removed(&mut self, schedule_id: ScheduleId) {
         self.emit(StateEvent::ScheduleRemoved { schedule_id });
-    }
-
-    /// Emits a contact grant's removal.
-    pub(crate) fn emit_contact_grant_removed(&mut self, contact_grant_id: ContactGrantId) {
-        self.emit(StateEvent::ContactGrantRemoved { contact_grant_id });
     }
 
     /// Sends timeline deliveries to their clients.

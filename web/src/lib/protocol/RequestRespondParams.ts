@@ -7,7 +7,7 @@ import type { Response } from "./Response";
 import type { SessionId } from "./SessionId";
 
 /**
- * Params of `request.respond`: answer a permission, question, dialog or contact request. The first answer wins; later ones get `already_resolved` with the winner.
+ * Params of `request.respond`: answer a permission, question or dialog request. The first answer wins; later ones get `already_resolved` with the winner.
  */
 export type RequestRespondParams = { 
 /**
@@ -15,7 +15,7 @@ export type RequestRespondParams = {
  */
 op_id: OpId, 
 /**
- * The session the request belongs to (for a rolled-up request, the child session).
+ * The session the request belongs to.
  */
 id: SessionId, 
 /**

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::agentd::{InitialPrompt, PromptResult};
-use crate::ids::{OpId, RemotePath, SessionId};
+use crate::ids::{OpId, RemotePath};
 use crate::session::SessionSummary;
 
 /// Params of `session.create`: create a session and start its agent (pi, in the agent's VM, in
@@ -16,9 +16,6 @@ pub struct SessionCreateParams {
     /// A user-set name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// The parent session, for subagents.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_id: Option<SessionId>,
     /// pi's working directory in the agent's VM: an absolute path, or one under the agent's
     /// home (`~/…`); created if missing. Default: `~/work/<name>-<id8>` (the name as a slug,
     /// the last eight characters of the session id).

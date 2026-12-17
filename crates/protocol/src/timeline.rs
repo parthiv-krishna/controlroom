@@ -12,44 +12,11 @@
 //! raw view can link back. Raw transcript frames ([`RawFrame`]) are only sent to subscribers that
 //! ask for them.
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{ItemId, MessageId, ScheduleId, Seq, SessionId, UnixMillis};
-use crate::session::{
-    ContentPart, ContextUsage, DeviceRef, PeerRef, Request, RunOutcome, SessionState, Todo,
-};
-
-/// Who an item belongs to: the session itself or one of its child sessions (rolled up into the
-/// parent's timeline). On the wire `"root"` or the child's session id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Actor {
-    /// The session's own agent.
-    Root,
-    /// A child session.
-    Child(SessionId),
-}
-
-impl Serialize for Actor {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self {
-            Actor::Root => serializer.serialize_str("root"),
-            Actor::Child(id) => id.serialize(serializer),
-        }
-    }
-}
-
-impl<'de> Deserialize<'de> for Actor {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        if raw == "root" {
-            return Ok(Actor::Root);
-        }
-        raw.parse()
-            .map(Actor::Child)
-            .map_err(|_| serde::de::Error::custom(format!("invalid actor {raw:?}")))
-    }
-}
+use crate::ids::{ItemId, ScheduleId, Seq, UnixMillis};
+use crate::session::{ContentPart, ContextUsage, DeviceRef, Request, RunOutcome, Todo};
 
 /// Where an injected item came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -57,10 +24,6 @@ impl<'de> Deserialize<'de> for Actor {
 pub enum InjectOrigin {
     /// A user edit delivered into the next turn.
     User,
-    /// A child session's result.
-    Child,
-    /// A mailbox message.
-    Message,
     /// The answer to a non-blocking question.
     Answer,
     /// A todo change made by the user.
@@ -91,7 +54,7 @@ pub enum RunTrigger {
         /// The sending device.
         device: Option<DeviceRef>,
     },
-    /// An injected item (child result, message, answer, ...).
+    /// An injected item (an answer, a todo edit, ...).
     Inject {
         /// Where it came from.
         origin: InjectOrigin,
@@ -152,16 +115,14 @@ pub enum MessageOrigin {
         #[serde(default)]
         name: String,
     },
-    /// Input the agent daemon wrote for the agent: a child's result, a peer's message, a
-    /// question's answer, the user's todo edits.
+    /// Input the agent daemon wrote for the agent: a question's answer, the user's todo edits.
     Inject {
         /// What kind of injection.
         origin: InjectOrigin,
         /// A short label, e.g. `"answer: Which branch?"`.
         #[serde(default)]
         label: String,
-        /// What it is about, by id: the child session (`child`), the sending session
-        /// (`message`), the question's request (`answer`). `null` otherwise.
+        /// What it is about, by id: the question's request (`answer`). `null` otherwise.
         #[serde(default)]
         source: Option<String>,
     },
@@ -264,38 +225,6 @@ pub enum ToolOutput {
         text: String,
     },
     /// An output kind this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-/// A mailbox message's direction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum MessageDirection {
-    /// Sent by this session.
-    Sent,
-    /// Received from the peer.
-    Received,
-    /// A direction this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-/// What happened to a mailbox operation. Every operation reports one to the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum MessageOutcome {
-    /// Delivered to the peer.
-    Delivered,
-    /// Held for delivery until its expiry (only with `queue_if_offline`).
-    Queued,
-    /// The controller is unreachable; nothing was delivered.
-    ConnectionLost,
-    /// Refused by the contact policy or the user.
-    Denied,
-    /// A queued message expired undelivered.
-    Expired,
-    /// An outcome this build doesn't know.
     #[serde(other)]
     Unknown,
 }
@@ -469,42 +398,6 @@ pub enum ItemBody {
         /// The request.
         request: Request,
     },
-    /// A child session spawned by this one.
-    Subagent {
-        /// The child.
-        child: PeerRef,
-        /// Its title.
-        title: String,
-        /// Its agent key.
-        agent: String,
-        /// Its current state.
-        state: SessionState,
-        /// How its last run ended.
-        outcome: Option<RunOutcome>,
-        /// Its token usage so far.
-        usage: Option<TokenUsage>,
-        /// Its reported result, once done.
-        result: Option<String>,
-    },
-    /// A mailbox message.
-    SessionMessage {
-        /// The message.
-        message_id: MessageId,
-        /// Sent or received.
-        direction: MessageDirection,
-        /// The other session.
-        peer: PeerRef,
-        /// The text.
-        text: String,
-        /// The message this replies to.
-        reply_to: Option<MessageId>,
-        /// Whether the sender awaits a reply (an ask).
-        expects_reply: bool,
-        /// What happened to it; `null` while in flight.
-        outcome: Option<MessageOutcome>,
-        /// A reply that arrived after the ask resolved (e.g. with `connection_lost`).
-        late: bool,
-    },
     /// A usage report.
     Usage {
         /// What it covers.
@@ -588,9 +481,6 @@ pub struct TimelineItem {
     pub seq_from: Seq,
     /// The last transcript record it was folded from.
     pub seq_to: Seq,
-    /// Who it belongs to: `"root"` or a child session id.
-    #[ts(type = "\"root\" | string")]
-    pub actor: Actor,
     /// When it started.
     pub ts: UnixMillis,
     /// Text is still being appended; cleared by an `end` op.

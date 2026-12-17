@@ -4,10 +4,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{
-    AgentId, ContactGrantId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId,
-};
-use crate::ui::{Agent, ContactGrant, Device, Schedule, Task, UiSessionSummary};
+use crate::ids::{AgentId, DeviceId, Epoch, Rev, ScheduleId, SessionId, SubscriptionId, TaskId};
+use crate::ui::{Agent, Device, Schedule, Task, UiSessionSummary};
 
 /// A position in the state feed. A new `epoch` (the controller restarted) invalidates every
 /// `rev`.
@@ -26,16 +24,13 @@ pub struct StateSubscribeParams {
     pub since: Option<StateCursor>,
 }
 
-/// Everything the state feed describes. Contact requests are the `contact` requests in the
-/// sessions' `requests`.
+/// Everything the state feed describes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct StateSnapshot {
     /// Every session of every agent.
     pub sessions: Vec<UiSessionSummary>,
     /// Every task.
     pub tasks: Vec<Task>,
-    /// Every contact grant.
-    pub contact_grants: Vec<ContactGrant>,
     /// Every schedule.
     pub schedules: Vec<Schedule>,
     /// Every device of the user.
@@ -80,16 +75,6 @@ pub enum StateEvent {
     TaskRemoved {
         /// The task.
         task_id: TaskId,
-    },
-    /// A contact grant was created.
-    ContactGrantUpserted {
-        /// The contact grant.
-        contact_grant: ContactGrant,
-    },
-    /// A contact grant was revoked or used up.
-    ContactGrantRemoved {
-        /// The contact grant.
-        contact_grant_id: ContactGrantId,
     },
     /// A schedule was created or changed (including its runs).
     ScheduleUpserted {

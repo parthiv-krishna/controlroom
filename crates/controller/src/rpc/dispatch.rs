@@ -58,7 +58,6 @@ pub(super) async fn dispatch(
         UiRequest::TasksChecklistUpdate(p) => reply(board::checklist_update(conn, p)?),
         UiRequest::TasksChecklistRemove(p) => reply(board::checklist_remove(conn, p)?),
 
-        UiRequest::ContactGrantsRevoke(p) => reply(people::contact_grants_revoke(conn, p)?),
         UiRequest::DevicesRegister(p) => reply(people::devices_register(conn, p)?),
         UiRequest::DevicesRename(p) => reply(people::devices_rename(conn, p)?),
         UiRequest::DevicesRemove(p) => reply(people::devices_remove(conn, p)?),
@@ -110,9 +109,8 @@ pub(super) async fn dispatch(
 /// `session.create`: the agent's daemon creates the session with its first prompt (atomically,
 /// under the `op_id`), then the controller links it to the tasks, moving tasks in `backlog` or
 /// `todo` to `doing`. The controller fills in the prompt's origin (this connection's device),
-/// replacing whatever a client sent. A subagent's parent must be the agent's. The new session
-/// is the agent's from here on (it came over the agent's link). Links are set-like, so a retry
-/// is safe.
+/// replacing whatever a client sent. The new session is the agent's from here on (it came over
+/// the agent's link). Links are set-like, so a retry is safe.
 async fn create(
     conn: &Arc<Conn>,
     p: UiSessionCreateParams,
@@ -126,14 +124,6 @@ async fn create(
         prompt.origin = PromptOrigin::User {
             device: conn.device_ref(),
         };
-    }
-    if let Some(parent) = create.parent_id
-        && hub.session_agent(parent)? != p.agent
-    {
-        return Err(invalid_params(format!(
-            "session {parent} doesn't run on agent {}",
-            p.agent
-        )));
     }
     let created = hub
         .agent_ready(&p.agent)
@@ -243,7 +233,6 @@ mod tests {
         ];
         let namespaces = [
             "tasks.",
-            "contact_grants.",
             "devices.",
             "notifications.",
             "client.",

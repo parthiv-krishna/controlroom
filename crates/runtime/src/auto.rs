@@ -2,8 +2,6 @@
 //! or in progress), the daemon starts a continue run, unless
 //!
 //! - a question is open (its answer will wake the agent instead);
-//! - background work is running (its wake will wake the agent instead: see
-//!   [`crate::session::Session::live_work`]);
 //! - an approval is pending, the run failed or was cancelled, or the queue (or an injection)
 //!   has items: they go first;
 //! - auto-continue is off for the session.
@@ -214,13 +212,6 @@ pub(crate) fn waiting_on(session: &Session) -> Option<String> {
     }
     if !pending.is_empty() {
         return Some("waiting on an answer".into());
-    }
-    let work = session.live_work();
-    if work.children > 0 {
-        return Some("waiting on a subagent".into());
-    }
-    if work.asks > 0 {
-        return Some("waiting on a reply".into());
     }
     if !session.data.queue.is_empty() {
         return Some("queued prompts go first".into());

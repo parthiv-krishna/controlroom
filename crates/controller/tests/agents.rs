@@ -139,16 +139,6 @@ async fn each_agent_has_its_own_sessions_and_calls_go_to_it_only() {
     assert_eq!(alpha.calls("session.cancel").len(), 1);
     assert!(beta.calls("session.cancel").is_empty());
 
-    // A subagent runs on its parent's agent: contact never crosses agents.
-    laptop
-        .err(
-            "session.create",
-            json!({"op_id": op(), "agent": BETA, "parent_id": a}),
-            "invalid_params",
-        )
-        .await;
-    assert!(beta.calls("session.create").is_empty());
-
     // A task links sessions of both agents, each with its agent.
     let task = laptop.ok("tasks.create", json!({"title": "ship"})).await;
     for s in [a, b] {

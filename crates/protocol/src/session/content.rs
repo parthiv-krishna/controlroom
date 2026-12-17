@@ -1,9 +1,9 @@
-//! Prompt content and the references used for attribution: devices, peers and authors.
+//! Prompt content and the references used for attribution: devices and authors.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::ids::{DaemonId, DeviceId, ScheduleId, SessionId};
+use crate::ids::{DeviceId, ScheduleId};
 
 /// One part of a prompt or message. Neutral: drivers translate to and from the agent's format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -51,46 +51,6 @@ pub struct DeviceRef {
     pub device_id: DeviceId,
     /// Its label when it acted, e.g. `"Laptop (Firefox on Linux)"`.
     pub label: String,
-}
-
-/// A session as the agent daemon refers to it: by the daemon's [`DaemonId`] and the session's
-/// id. Every session is local to the agent daemon, so `daemon_id` is always its own id.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-pub struct PeerRef {
-    /// The daemon the session lives on.
-    pub daemon_id: DaemonId,
-    /// The session.
-    pub session_id: SessionId,
-    /// The session's display name when the reference was made.
-    pub name: String,
-}
-
-/// A session's relation to a peer it may contact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PeerRelation {
-    /// Linked to the same task.
-    Task,
-    /// The parent session.
-    Parent,
-    /// A child session.
-    Child,
-    /// A user-approved contact grant.
-    ContactGrant,
-    /// A relation this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-/// One entry of a session's contact directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct Peer {
-    /// The peer session.
-    pub peer: PeerRef,
-    /// Why it may be contacted.
-    pub relation: PeerRelation,
-    /// The shared task's title, for `task` peers.
-    pub task: Option<String>,
 }
 
 /// Who changed something that both the agent and the user can edit (todos, for example).

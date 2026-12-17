@@ -82,8 +82,6 @@ pub enum Resource {
     Request,
     /// A todo entry.
     Todo,
-    /// A contact grant.
-    ContactGrant,
     /// An agent key not in `agents.toml`.
     Agent,
     /// A subscription on this connection.

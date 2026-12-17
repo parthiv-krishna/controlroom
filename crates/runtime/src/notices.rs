@@ -61,7 +61,6 @@ impl Core {
                 level: params.level,
                 text: text.to_owned(),
                 created_at: now,
-                origin_child: None,
             });
         }
         let body = ItemBody::Notice {
@@ -135,7 +134,6 @@ pub(crate) fn open(item: &TimelineItem) -> Option<OpenNotice> {
             level: *level,
             text: text.clone(),
             created_at: item.ts,
-            origin_child: None,
         }),
         _ => None,
     }

@@ -8,7 +8,7 @@
 
 use controlroom_protocol::RpcError;
 use controlroom_protocol::ids::{ItemId, Seq, SessionId};
-use controlroom_protocol::timeline::{Actor, ItemBody, TimelineItem, TimelineOp};
+use controlroom_protocol::timeline::{ItemBody, TimelineItem, TimelineOp};
 
 use crate::core::Core;
 use crate::errors::internal;
@@ -46,7 +46,6 @@ impl Core {
             id: item_id,
             seq_from: seq,
             seq_to: seq,
-            actor: Actor::Root,
             ts,
             streaming: false,
             body,

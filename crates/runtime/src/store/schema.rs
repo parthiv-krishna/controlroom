@@ -21,7 +21,6 @@ CREATE TABLE sessions (
     name TEXT,
     created_at INTEGER NOT NULL,
     closed_at INTEGER,
-    parent_id TEXT,
     read_seq INTEGER NOT NULL,
     last_turn_end_seq INTEGER NOT NULL,
     last_outcome TEXT,

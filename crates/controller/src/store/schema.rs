@@ -5,11 +5,11 @@
 //!
 //! Every table except `owners` and `installation` carries a non-null `owner_id`. Child tables
 //! reference their parents through composite `(id, owner_id)` keys, so a row can never point at
-//! another owner's row. Task links and contact grants deliberately have no foreign key to
-//! sessions: they survive session purges and render as "missing session". Sessions are the agent
-//! daemons'; `session_agents` records which agent each session id belongs to (the first agent
-//! that reported it) and the session's last summary, and every row naming a session names its
-//! agent too.
+//! another owner's row. Task links deliberately have no foreign key to sessions: they survive
+//! session purges and render as "missing session". Sessions are the agent daemons';
+//! `session_agents` records which agent each session id belongs to (the first agent that
+//! reported it) and the session's last summary, and every row naming a session names its agent
+//! too.
 
 use rusqlite::Connection;
 
@@ -74,19 +74,6 @@ CREATE TABLE task_links (
     FOREIGN KEY (task_id, owner_id) REFERENCES tasks (id, owner_id) ON DELETE CASCADE
 ) STRICT;
 CREATE INDEX task_links_session ON task_links (owner_id, session_id);
-
-CREATE TABLE contact_grants (
-    id            TEXT PRIMARY KEY NOT NULL,
-    owner_id      TEXT NOT NULL REFERENCES owners(id),
-    agent_id      TEXT NOT NULL,
-    from_session  TEXT NOT NULL,
-    to_session    TEXT NOT NULL,
-    scope         TEXT NOT NULL,
-    granted_at    INTEGER NOT NULL,
-    by_device     TEXT,
-    by_label      TEXT
-) STRICT;
-CREATE INDEX contact_grants_owner ON contact_grants (owner_id);
 
 CREATE TABLE devices (
     owner_id    TEXT NOT NULL REFERENCES owners(id),

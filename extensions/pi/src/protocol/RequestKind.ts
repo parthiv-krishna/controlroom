@@ -3,4 +3,4 @@
 /**
  * What a request asks for.
  */
-export type RequestKind = "permission" | "question" | "dialog" | "contact" | "unknown";
+export type RequestKind = "permission" | "question" | "dialog" | "unknown";

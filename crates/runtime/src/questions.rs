@@ -63,7 +63,6 @@ impl Core {
             options: Vec::new(),
             questions,
             answer: None,
-            origin_child: None,
             created_at: now,
         };
         let raised = Raised {

@@ -35,14 +35,10 @@ impl Core {
         id: SessionId,
     ) -> Result<SessionCreateResult, RpcError> {
         let name = params.name.clone().filter(|n| !n.is_empty());
-        let workdir = match (&params.workdir, params.parent_id) {
-            (Some(dir), _) => typed_workdir(dir)?,
-            (None, Some(parent)) => self.session(parent)?.data.workdir.clone(),
-            (None, None) => default_workdir(name.as_deref(), id),
+        let workdir = match &params.workdir {
+            Some(dir) => typed_workdir(dir)?,
+            None => default_workdir(name.as_deref(), id),
         };
-        if let Some(parent) = params.parent_id {
-            self.session(parent)?;
-        }
         if let Some(prompt) = &params.prompt {
             validate_content(&prompt.content)?;
         }
@@ -52,7 +48,6 @@ impl Core {
             name,
             created_at: self.clock.now(),
             closed_at: None,
-            parent_id: params.parent_id,
             workdir,
             read_seq: Seq(0),
             last_turn_end_seq: Seq(0),

@@ -1,9 +1,9 @@
-//! Contact grants, devices, notifications and focus.
+//! Devices, notifications and focus.
 
 use controlroom_protocol::error::Resource;
 use controlroom_protocol::ui::{
-    ContactGrantsRevokeParams, Device, DeviceRefParams, DevicesRegisterParams, DevicesRenameParams,
-    NotificationPreferences, NotificationsSetPreferencesParams, NotificationsSubscribeParams,
+    Device, DeviceRefParams, DevicesRegisterParams, DevicesRenameParams, NotificationPreferences,
+    NotificationsSetPreferencesParams, NotificationsSubscribeParams,
 };
 use controlroom_protocol::{Ack, RpcError};
 
@@ -30,24 +30,6 @@ fn device(conn: &Conn, id: &controlroom_protocol::ids::DeviceId) -> Result<Devic
         .get(id)
         .map_err(store_error)?
         .ok_or_else(|| not_found(Resource::Device, id))
-}
-
-pub(super) fn contact_grants_revoke(
-    conn: &Conn,
-    p: ContactGrantsRevokeParams,
-) -> Result<Ack, RpcError> {
-    let mut st = conn.hub.lock();
-    if !conn
-        .hub
-        .repo()
-        .contact_grants()
-        .delete(p.contact_grant_id)
-        .map_err(store_error)?
-    {
-        return Err(not_found(Resource::ContactGrant, p.contact_grant_id));
-    }
-    st.emit_contact_grant_removed(p.contact_grant_id);
-    Ok(Ack {})
 }
 
 /// `devices.register`: idempotent; a known device keeps the server's label. Binds the

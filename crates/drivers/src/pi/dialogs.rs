@@ -111,7 +111,6 @@ pub(crate) fn request(id: RequestId, kind: DialogKind, ui: &UiRequest, at: UnixM
         options,
         questions,
         answer: None,
-        origin_child: None,
         created_at: at,
     }
 }

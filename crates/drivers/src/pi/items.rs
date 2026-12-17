@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use controlroom_protocol::ids::ItemId;
 use controlroom_protocol::session::ContentPart;
-use controlroom_protocol::timeline::{Actor, ItemBody, TimelineItem, TimelineOp, ToolOutput};
+use controlroom_protocol::timeline::{ItemBody, TimelineItem, TimelineOp, ToolOutput};
 use controlroom_protocol::{Seq, UnixMillis};
 
 /// Where a change comes from: the record being folded.
@@ -57,7 +57,6 @@ impl Items {
             id: ItemId::new(id.as_str()),
             seq_from: from.seq,
             seq_to: to,
-            actor: Actor::Root,
             ts: from.ts,
             streaming,
             body,

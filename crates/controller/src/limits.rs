@@ -84,10 +84,6 @@ fn bound_request(r: &mut Request) -> bool {
             cut(old, DIFF);
             cut(new, DIFF);
         }
-        Some(RequestBody::Contact { peer, reason }) => {
-            cut(&mut peer.name, SHORT);
-            cut_opt(reason, LONG);
-        }
         Some(RequestBody::Unknown) | None => {}
     }
     for option in &mut r.options {
@@ -317,9 +313,9 @@ impl Bucket {
 mod tests {
     use controlroom_protocol::UnixMillis;
     use controlroom_protocol::accounts::ModelChoice;
-    use controlroom_protocol::ids::{DaemonId, DeviceId, ItemId, RemotePath, RequestId, SessionId};
+    use controlroom_protocol::ids::{DeviceId, ItemId, RemotePath, RequestId};
     use controlroom_protocol::session::{
-        CredentialProblem, DeviceRef, ModelUnreachable, PeerRef, RequestAnswer,
+        CredentialProblem, DeviceRef, ModelUnreachable, RequestAnswer,
     };
     use controlroom_protocol::timeline::NoticeLevel;
 
@@ -332,7 +328,6 @@ mod tests {
             level: NoticeLevel::Warning,
             text: text.into(),
             created_at: UnixMillis(0),
-            origin_child: None,
         }
     }
 
@@ -341,7 +336,7 @@ mod tests {
             "id": id, "kind": "permission", "blocking": true, "state": "pending",
             "title": "Run bash?", "detail": null, "body": null,
             "options": [{"id": "allow", "label": "Allow", "style": "allow"}],
-            "questions": [], "answer": null, "origin_child": null, "created_at": 0
+            "questions": [], "answer": null, "created_at": 0
         }))
         .unwrap()
     }
@@ -378,15 +373,6 @@ mod tests {
     #[test]
     fn every_guest_string_is_cut_and_long_ids_are_refused() {
         let huge = "z".repeat(1 << 20);
-        let mut contact = request("contact");
-        contact.body = Some(RequestBody::Contact {
-            peer: PeerRef {
-                daemon_id: DaemonId::generate(),
-                session_id: SessionId::generate(),
-                name: huge.clone(),
-            },
-            reason: Some(huge.clone()),
-        });
         let mut answered = request("answered");
         answered.answer = Some(RequestAnswer {
             response: Response::Choice {
@@ -413,7 +399,6 @@ mod tests {
         let mut s = summary();
         s.requests = vec![
             diff("diff", &huge),
-            contact,
             answered,
             request(&huge),
             long_option,
@@ -423,19 +408,12 @@ mod tests {
         let s = BoundedSummary::new(s).unwrap().into_inner();
 
         let ids: Vec<&str> = s.requests.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, ["diff", "contact", "answered"]);
+        assert_eq!(ids, ["diff", "answered"]);
         let Some(RequestBody::Diff { path, old, new }) = &s.requests[0].body else {
             panic!("a diff");
         };
         assert_eq!((path.0.len(), old.len(), new.len()), (LONG, DIFF, DIFF));
-        let Some(RequestBody::Contact { peer, reason }) = &s.requests[1].body else {
-            panic!("a contact");
-        };
-        assert_eq!(
-            (peer.name.len(), reason.as_ref().map(String::len)),
-            (SHORT, Some(LONG))
-        );
-        let answer = s.requests[2].answer.as_ref().unwrap();
+        let answer = s.requests[1].answer.as_ref().unwrap();
         assert_eq!(answer.label.len(), SHORT);
         assert_eq!(answer.by.as_ref().map(|b| b.label.len()), Some(SHORT));
         let notices: Vec<&str> = s.notices.iter().map(|n| n.item_id.as_str()).collect();

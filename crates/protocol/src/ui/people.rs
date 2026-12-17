@@ -1,11 +1,10 @@
-//! Devices, push notifications and contact grants.
+//! Devices and push notifications.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
-use crate::ids::{AgentId, ContactGrantId, DeviceId, SessionId, UnixMillis};
-use crate::session::DeviceRef;
+use crate::ids::{DeviceId, UnixMillis};
 
 /// A browser the user signed in from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -125,44 +124,4 @@ pub struct NotificationsSubscribeParams {
     /// The browser's `PushSubscription.toJSON()`.
     #[ts(type = "unknown")]
     pub subscription: Value,
-}
-
-/// How long a contact grant lasts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ContactScope {
-    /// One operation.
-    Once,
-    /// The pair of sessions, until revoked.
-    Pair,
-    /// A scope this build doesn't know.
-    #[serde(other)]
-    Unknown,
-}
-
-/// A user-approved permission for two sessions of one agent to contact each other outside the
-/// default policy (same task, parent and child). Contact never crosses agents.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ContactGrant {
-    /// The contact grant.
-    pub id: ContactGrantId,
-    /// The agent both sessions run on.
-    pub agent: AgentId,
-    /// The requesting session.
-    pub from: SessionId,
-    /// The contacted session.
-    pub to: SessionId,
-    /// How long it lasts.
-    pub scope: ContactScope,
-    /// When it was granted.
-    pub granted_at: UnixMillis,
-    /// The granting device.
-    pub by: Option<DeviceRef>,
-}
-
-/// Params of `contact_grants.revoke`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ContactGrantsRevokeParams {
-    /// The contact grant.
-    pub contact_grant_id: ContactGrantId,
 }

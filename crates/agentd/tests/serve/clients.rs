@@ -31,11 +31,6 @@ fn hello_required_and_errors() {
         "invalid_request",
     );
 
-    raw.call_err(
-        "session.create",
-        json!({"op_id": op(), "parent_id": ulid::Ulid::generate().to_string()}),
-        "unknown_session",
-    );
     raw.call_err("session.nope", json!({}), "method_not_found");
     raw.call_err("session.prompt", json!({"id": 3}), "invalid_params");
     raw.call_err(

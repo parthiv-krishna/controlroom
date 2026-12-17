@@ -1,6 +1,6 @@
 //! The session summary: what every client knows about every session, fed by the agent
-//! daemon's `sessions.subscribe`. Attention and roll-ups are computed by the agent daemon;
-//! clients derive nothing.
+//! daemon's `sessions.subscribe`. Attention and the todo roll-up are computed by the agent
+//! daemon; clients derive nothing.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -75,23 +75,6 @@ pub enum Attention {
     Unknown,
 }
 
-/// Attention counts over a session's descendants (child sessions), so a collapsed parent can
-/// show what its subtree needs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct AttentionRollup {
-    /// Descendants needing an approval.
-    pub approvals: u32,
-    /// Descendants with an open question.
-    pub questions: u32,
-    /// Descendants with a problem.
-    pub problems: u32,
-    /// Descendants with unread output.
-    pub unread: u32,
-    /// Descendants with an open agent notice.
-    #[serde(default)]
-    pub notices: u32,
-}
-
 /// The agent's warning or error notice that the user hasn't dismissed yet: pinned in the
 /// session's request tray (its timeline item shows a stub) until `notice.dismiss`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -104,9 +87,6 @@ pub struct OpenNotice {
     pub text: String,
     /// When the agent sent it.
     pub created_at: UnixMillis,
-    /// Set when the notice belongs to a child session and is rolled up to its parent; dismiss
-    /// it on the child session.
-    pub origin_child: Option<SessionId>,
 }
 
 /// An account whose credential the agent's model requests can't get: the egress couldn't produce
@@ -146,15 +126,6 @@ pub struct TodoRollup {
     pub total: u32,
     /// Auto-continue status.
     pub auto_continue: AutoContinueStatus,
-}
-
-/// Work that continues without the agent running, and that will wake it later.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct LiveWork {
-    /// Running child sessions.
-    pub children: u32,
-    /// Outstanding mailbox asks awaiting a reply.
-    pub asks: u32,
 }
 
 /// Context window usage, from the agent's usage reports.
@@ -261,8 +232,6 @@ pub struct SessionSummary {
     pub updated_at: UnixMillis,
     /// When it was closed, while closed.
     pub closed_at: Option<UnixMillis>,
-    /// The parent session, for subagents.
-    pub parent_id: Option<SessionId>,
     /// Its working directory, fixed at creation (`~/` is the agent's home); a terminal opened
     /// from the session starts there.
     pub workdir: RemotePath,
@@ -283,8 +252,6 @@ pub struct SessionSummary {
     pub preview: String,
     /// What the session needs from the user, if anything.
     pub attention: Option<Attention>,
-    /// What its descendants need.
-    pub rollup: AttentionRollup,
     /// Context usage, once reported.
     pub context: Option<ContextUsage>,
     /// Cumulative token usage and cost (zero until the first report).
@@ -292,15 +259,13 @@ pub struct SessionSummary {
     pub usage: SessionUsage,
     /// Queue state.
     pub queue: QueueStatus,
-    /// Pending requests, including descendants' (with `origin_child`).
+    /// Pending requests.
     pub requests: Vec<Request>,
-    /// Open agent notices, oldest first, including descendants' (with `origin_child`).
+    /// Open agent notices, oldest first.
     #[serde(default)]
     pub notices: Vec<OpenNotice>,
     /// The todo roll-up; `null` while the list is empty.
     pub todo: Option<TodoRollup>,
-    /// Background work that will wake the agent (children, asks).
-    pub live_work: LiveWork,
     /// Agent options (model, thinking level, ...).
     pub options: Vec<SessionOption>,
     /// A live, ready agent process is attached: options can be changed and the agent's own

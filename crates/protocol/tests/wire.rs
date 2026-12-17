@@ -67,7 +67,6 @@ fn request() -> Request {
         ],
         questions: vec![],
         answer: None,
-        origin_child: None,
         created_at: UnixMillis(2_000),
     }
 }
@@ -80,7 +79,6 @@ fn summary() -> SessionSummary {
         created_at: UnixMillis(1_000),
         updated_at: UnixMillis(2_000),
         closed_at: None,
-        parent_id: None,
         workdir: RemotePath::new("~/work/fix-flaky-test-01hzy000"),
         state: SessionState::AwaitingPermission,
         last_outcome: Some(RunOutcome::Completed),
@@ -90,7 +88,6 @@ fn summary() -> SessionSummary {
         unread: true,
         preview: "Edit README.md?".into(),
         attention: Some(Attention::Approval),
-        rollup: AttentionRollup::default(),
         context: Some(ContextUsage {
             used: 41_000,
             size: Some(200_000),
@@ -118,17 +115,12 @@ fn summary() -> SessionSummary {
             level: NoticeLevel::Warning,
             text: "devbox has a **failed** unit".into(),
             created_at: UnixMillis(1_500),
-            origin_child: None,
         }],
         todo: Some(TodoRollup {
             done: 2,
             total: 5,
             auto_continue: AutoContinueStatus::On,
         }),
-        live_work: LiveWork {
-            children: 1,
-            asks: 0,
-        },
         options: vec![
             SessionOption {
                 id: "model".into(),
@@ -164,7 +156,6 @@ fn summary_json() -> Value {
         "created_at": 1000,
         "updated_at": 2000,
         "closed_at": null,
-        "parent_id": null,
         "workdir": "~/work/fix-flaky-test-01hzy000",
         "state": "awaiting_permission",
         "last_outcome": "completed",
@@ -174,7 +165,6 @@ fn summary_json() -> Value {
         "unread": true,
         "preview": "Edit README.md?",
         "attention": "approval",
-        "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0, "notices": 0},
         "context": {"used": 41000, "size": 200000, "cost": 0.25},
         "usage": {
             "tokens": {"input": 430000, "output": 378000, "cache_read": 303000000, "cache_write": 54000000},
@@ -196,18 +186,15 @@ fn summary_json() -> Value {
             ],
             "questions": [],
             "answer": null,
-            "origin_child": null,
             "created_at": 2000
         }],
         "notices": [{
             "item_id": "notice-1",
             "level": "warning",
             "text": "devbox has a **failed** unit",
-            "created_at": 1500,
-            "origin_child": null
+            "created_at": 1500
         }],
         "todo": {"done": 2, "total": 5, "auto_continue": "on"},
-        "live_work": {"children": 1, "asks": 0},
         "options": [{"id": "model", "label": "Model", "kind": "model", "value": "work/m1"}, {
             "id": "thinking",
             "label": "Thinking",
@@ -298,7 +285,6 @@ fn golden_session_events_with_timeline_ops() {
                     id: ItemId::new("run-5"),
                     seq_from: Seq(5),
                     seq_to: Seq(5),
-                    actor: Actor::Root,
                     ts: UnixMillis(3_000),
                     streaming: false,
                     body: ItemBody::Run {
@@ -335,7 +321,7 @@ fn golden_session_events_with_timeline_ops() {
             "head_seq": 8,
             "ops": [
                 {"op": "upsert", "item": {
-                    "id": "run-5", "seq_from": 5, "seq_to": 5, "actor": "root", "ts": 3000,
+                    "id": "run-5", "seq_from": 5, "seq_to": 5, "ts": 3000,
                     "streaming": false, "kind": "run",
                     "trigger": {"kind": "schedule", "schedule_id": "01HZY3K6W8Q9X2V4N7B5C1D3EB", "name": "Inbox triage"},
                     "state": "running", "outcome": null, "error": null
@@ -467,7 +453,6 @@ fn golden_session_create_with_a_first_prompt() {
     let params = SessionCreateParams {
         op_id: OpId::new("op-3"),
         name: None,
-        parent_id: None,
         workdir: None,
         prompt: Some(InitialPrompt {
             content: vec![ContentPart::text("fix the flaky test")],
@@ -585,20 +570,6 @@ fn golden_state_event() {
 }
 
 #[test]
-fn actors_are_root_or_a_child_id() {
-    assert_eq!(serde_json::to_value(Actor::Root).unwrap(), json!("root"));
-    assert_eq!(
-        serde_json::to_value(Actor::Child(sid())).unwrap(),
-        json!(SID)
-    );
-    assert_eq!(
-        serde_json::from_value::<Actor>(json!(SID)).unwrap(),
-        Actor::Child(sid())
-    );
-    assert!(serde_json::from_value::<Actor>(json!("nobody")).is_err());
-}
-
-#[test]
 fn optional_params_may_be_omitted() {
     let params: SessionPromptParams = serde_json::from_value(json!({
         "op_id": "op-2", "id": SID, "content": [{"kind": "text", "text": "hi"}]
@@ -673,11 +644,11 @@ fn unknown_timeline_kinds_and_ops_decode_as_unknown() {
         "head_seq": 20,
         "ops": [
             {"op": "upsert", "item": {
-                "id": "t-1", "seq_from": 19, "seq_to": 19, "actor": "root", "ts": 1,
+                "id": "t-1", "seq_from": 19, "seq_to": 19, "ts": 1,
                 "streaming": false, "kind": "terminal_session", "term_id": "x"
             }},
             {"op": "upsert", "item": {
-                "id": "t-2", "seq_from": 19, "seq_to": 20, "actor": "root", "ts": 1,
+                "id": "t-2", "seq_from": 19, "seq_to": 20, "ts": 1,
                 "streaming": false, "kind": "run",
                 "trigger": {"kind": "webhook", "url": "https://example.com"},
                 "state": "paused", "outcome": null, "error": null
@@ -796,8 +767,8 @@ fn newer_result_variants_and_fields_still_decode() {
     );
     // Capabilities this daemon advertises are plain strings.
     assert_eq!(
-        serde_json::to_value(&Capability::SUBAGENTS).unwrap(),
-        json!("subagents")
+        serde_json::to_value(&Capability::TODOS).unwrap(),
+        json!("todos")
     );
 }
 
@@ -831,7 +802,6 @@ fn request_items_round_trip() {
         id: ItemId::new(id),
         seq_from: Seq(7),
         seq_to: Seq(9),
-        actor: Actor::Root,
         ts: UnixMillis(1_000),
         streaming: false,
         body,
@@ -977,10 +947,8 @@ fn models_wire_shapes() {
 fn a_summary_without_notices_decodes_with_none_open() {
     let mut older = summary_json();
     older.as_object_mut().unwrap().remove("notices");
-    older["rollup"].as_object_mut().unwrap().remove("notices");
     let decoded: SessionSummary = serde_json::from_value(older).unwrap();
     assert!(decoded.notices.is_empty());
-    assert_eq!(decoded.rollup.notices, 0);
 }
 
 #[test]
@@ -1163,14 +1131,13 @@ fn the_agents_model_configuration() {
     // A session in the feed carries its agent next to the agent daemon's summary.
     let summary: SessionSummary = serde_json::from_value(json!({
         "id": "01HZY0000000000000000000S1", "name": null, "title": null,
-        "created_at": 1, "updated_at": 1, "closed_at": null, "parent_id": null,
+        "created_at": 1, "updated_at": 1, "closed_at": null,
         "workdir": "~/work/s1",
         "state": "idle", "last_outcome": null, "last_error": null, "read_seq": 0,
         "last_turn_end_seq": 0, "unread": false, "preview": "", "attention": null,
-        "rollup": {"approvals": 0, "questions": 0, "problems": 0, "unread": 0, "notices": 0},
         "context": null,
         "queue": {"len": 0, "paused": false, "auto_send": true, "send_now_pending": false},
-        "requests": [], "notices": [], "todo": null, "live_work": {"children": 0, "asks": 0},
+        "requests": [], "notices": [], "todo": null,
         "options": [], "agent_live": false, "resumable": true,
         "usage": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0},
                   "cost": 0.0, "latest_cache_hit": null}

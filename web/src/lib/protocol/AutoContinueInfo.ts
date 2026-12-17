@@ -11,7 +11,7 @@ export type AutoContinueInfo = {
 status: AutoContinueStatus, 
 /**
  * Why it is paused, or why an `on` auto-continue isn't starting a run right now (e.g.
- * "waiting on a child session"); `null` when nothing is in the way.
+ * "waiting on an answer"); `null` when nothing is in the way.
  */
 reason: string | null, 
 /**

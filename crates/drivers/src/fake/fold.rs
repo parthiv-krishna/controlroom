@@ -9,8 +9,8 @@ use controlroom_protocol::session::{
     Response, RunOutcome,
 };
 use controlroom_protocol::timeline::{
-    Actor, ItemBody, MessageRole, RunState, RunTrigger, TimelineItem, TimelineOp, ToolKind,
-    ToolOutput, ToolStatus,
+    ItemBody, MessageRole, RunState, RunTrigger, TimelineItem, TimelineOp, ToolKind, ToolOutput,
+    ToolStatus,
 };
 use controlroom_protocol::{Seq, UnixMillis};
 use controlroom_transcript::{Body, Record};
@@ -323,7 +323,6 @@ impl FakeDriver {
                     options,
                     questions,
                     answer: None,
-                    origin_child: None,
                     created_at: ts(rec),
                 };
                 self.view.open_requests.push(request.id.clone());
@@ -517,7 +516,6 @@ fn new_item(rec: &Record, prefix: &str, streaming: bool, body: ItemBody) -> Time
         id: ItemId::new(format!("{prefix}{}", rec.seq)),
         seq_from: Seq(rec.seq),
         seq_to: Seq(rec.seq),
-        actor: Actor::Root,
         ts: ts(rec),
         streaming,
         body,

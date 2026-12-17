@@ -18,7 +18,7 @@ use controlroom_protocol::Seq;
 use controlroom_protocol::agent::AgentState;
 use controlroom_protocol::agentd::{DaemonSettings, SessionsChange, SessionsEvent};
 use controlroom_protocol::ids::{DaemonId, Rev, SessionId};
-use controlroom_protocol::session::{AttentionRollup, OpenNotice, SessionDetail, SessionSummary};
+use controlroom_protocol::session::{SessionDetail, SessionSummary};
 use tokio::sync::broadcast;
 
 use crate::credentials::AgentDirChanges;
@@ -310,19 +310,9 @@ impl Core {
         self.emit_summaries()
     }
 
-    /// Emits the summaries (and details) of touched sessions and their ancestors.
+    /// Emits the summaries (and details) of touched sessions.
     fn emit_summaries(&mut self) -> rusqlite::Result<()> {
-        let mut ids = BTreeSet::new();
         for id in std::mem::take(&mut self.tx.touched) {
-            let mut next = Some(id);
-            while let Some(id) = next {
-                if !ids.insert(id) {
-                    break;
-                }
-                next = self.sessions.get(&id).and_then(|s| s.data.parent_id);
-            }
-        }
-        for id in ids {
             self.emit_session(id, false)?;
         }
         Ok(())
@@ -485,37 +475,13 @@ impl Core {
     // Summaries
     // -----------------------------------------------------------------------------------------
 
-    /// The session's summary, with roll-ups over its descendants.
+    /// The session's summary.
     pub(crate) fn summary(&self, id: SessionId) -> SessionSummary {
         let session = &self.sessions[&id];
         let data = &session.data;
         let state = session.state();
-        let mut rollup = AttentionRollup::default();
-        let mut requests = session.pending_requests();
-        let mut notices = session.open_notices().to_vec();
-        for other in self.sessions.values() {
-            if !self.is_descendant(other.data.id, id) {
-                continue;
-            }
-            use controlroom_protocol::session::Attention;
-            match other.attention(other.state()) {
-                Some(Attention::Approval) => rollup.approvals += 1,
-                Some(Attention::Question) => rollup.questions += 1,
-                Some(Attention::Problem) => rollup.problems += 1,
-                Some(Attention::Notice) => rollup.notices += 1,
-                Some(Attention::Unread) => rollup.unread += 1,
-                Some(Attention::Unknown) | None => {}
-            }
-            requests.extend(other.pending_requests().into_iter().map(|mut r| {
-                r.origin_child = Some(other.data.id);
-                r
-            }));
-            notices.extend(other.open_notices().iter().map(|n| OpenNotice {
-                origin_child: Some(other.data.id),
-                ..n.clone()
-            }));
-        }
-        notices.sort_by_key(|n| n.created_at);
+        let requests = session.pending_requests();
+        let notices = session.open_notices().to_vec();
         let view = session.view();
         let send_now_pending = data.waiting().next().is_some_and(|(_, head)| {
             head.send_now
@@ -534,7 +500,6 @@ impl Core {
                 .as_ref()
                 .map_or(data.created_at, |s| s.updated_at),
             closed_at: data.closed_at,
-            parent_id: data.parent_id,
             workdir: data.workdir.clone(),
             state,
             last_outcome: data.last_outcome,
@@ -544,7 +509,6 @@ impl Core {
             unread: session.unread(),
             preview: session.preview(state),
             attention: session.attention(state),
-            rollup,
             context: session.derived.context,
             usage: session.derived.usage,
             queue: controlroom_protocol::session::QueueStatus {
@@ -556,30 +520,12 @@ impl Core {
             requests,
             notices,
             todo: crate::todos::rollup(data),
-            live_work: session.live_work(),
             options: view.options.clone(),
             agent_live: session.agent_live(),
             resumable: session.resumable(),
             model_unreachable: data.heal.problem.clone(),
             credential_problem: data.heal.credential.clone(),
         }
-    }
-
-    /// Whether `id` is a strict descendant of `ancestor`.
-    fn is_descendant(&self, id: SessionId, ancestor: SessionId) -> bool {
-        let mut next = self.sessions.get(&id).and_then(|s| s.data.parent_id);
-        let mut hops = 0;
-        while let Some(parent) = next {
-            if parent == ancestor {
-                return true;
-            }
-            hops += 1;
-            if hops > self.sessions.len() {
-                return false;
-            }
-            next = self.sessions.get(&parent).and_then(|s| s.data.parent_id);
-        }
-        false
     }
 
     /// Writes the session's timeline cache now (before serving it from the store).

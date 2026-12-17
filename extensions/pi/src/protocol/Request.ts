@@ -6,7 +6,6 @@ import type { RequestId } from "./RequestId";
 import type { RequestKind } from "./RequestKind";
 import type { RequestOption } from "./RequestOption";
 import type { RequestState } from "./RequestState";
-import type { SessionId } from "./SessionId";
 import type { UnixMillis } from "./UnixMillis";
 
 /**
@@ -31,7 +30,7 @@ blocking: boolean,
  */
 state: RequestState, 
 /**
- * One-line summary, e.g. `"Contact the session \"Fix tests\"?"`.
+ * One-line summary, e.g. `"Run \"npm test\"?"`.
  */
 title: string, 
 /**
@@ -54,11 +53,6 @@ questions: Array<Question>,
  * The answer, once resolved.
  */
 answer: RequestAnswer | null, 
-/**
- * Set when the request belongs to a child session and is rolled up to its parent; answer
- * it on the child session.
- */
-origin_child: SessionId | null, 
 /**
  * When it was raised.
  */

@@ -1,6 +1,6 @@
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::ids::{AgentId, DeviceId, SessionId};
-use controlroom_protocol::ui::{AuthMode, ContactScope, Priority, Task, TaskLink, TaskStatus};
+use controlroom_protocol::ui::{AuthMode, Priority, Task, TaskLink, TaskStatus};
 
 use super::*;
 
@@ -239,45 +239,6 @@ fn auth_sessions_slide_and_expire() {
             .is_none()
     );
     assert_eq!(lookup.purge_expired(UnixMillis(600)).unwrap(), 1);
-}
-
-#[test]
-fn contact_grants_are_listed_and_revoked() {
-    let (store, owner) = store();
-    let repo = store.owner(&owner);
-    let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
-    let (a, b, c) = (
-        SessionId::generate(),
-        SessionId::generate(),
-        SessionId::generate(),
-    );
-    for (session, agent) in [(a, &alpha), (b, &alpha), (c, &beta)] {
-        assert_eq!(
-            repo.session_agents().claim(session, agent).unwrap(),
-            Claim::Granted
-        );
-    }
-    let contact_grant = repo
-        .contact_grants()
-        .insert(a, b, ContactScope::Pair, None)
-        .unwrap();
-    assert_eq!(contact_grant.agent, alpha);
-    // Contact never crosses agents, nor reaches a session no agent has.
-    for (from, to) in [(a, c), (c, b), (a, SessionId::generate())] {
-        let refused = repo
-            .contact_grants()
-            .insert(from, to, ContactScope::Once, None);
-        assert!(
-            matches!(refused, Err(StoreError::Conflict(_))),
-            "{refused:?}"
-        );
-    }
-    assert_eq!(
-        repo.contact_grants().list().unwrap(),
-        std::slice::from_ref(&contact_grant)
-    );
-    assert!(repo.contact_grants().delete(contact_grant.id).unwrap());
-    assert!(!repo.contact_grants().delete(contact_grant.id).unwrap());
 }
 
 #[test]

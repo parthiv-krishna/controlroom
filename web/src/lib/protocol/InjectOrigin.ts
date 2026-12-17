@@ -3,4 +3,4 @@
 /**
  * Where an injected item came from.
  */
-export type InjectOrigin = "user" | "child" | "message" | "answer" | "todo" | "continue" | "unknown";
+export type InjectOrigin = "user" | "answer" | "todo" | "continue" | "unknown";

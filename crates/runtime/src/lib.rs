@@ -33,9 +33,6 @@
 //! (auto-continue), `attribution` (message origins and run triggers from the runtime's own
 //! knowledge), `items` (daemon-made timeline items), `notices` (the agent's notices; warnings and
 //! errors pinned until dismissed) and `agent` (the agent API the daemon's agent socket serves).
-//!
-//! **Not yet here** (later phases add them as new modules and tables): children, the
-//! mailbox and contact policy.
 
 mod agent;
 mod attribution;

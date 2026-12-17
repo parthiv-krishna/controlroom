@@ -14,7 +14,7 @@ use super::{Store, json};
 use super::{int, int_usize, uint};
 use crate::model::{AgentSessionRow, Decision, Raised, SessionData};
 
-const SESSION_COLUMNS: &str = "id, driver, name, created_at, closed_at, parent_id, read_seq,
+const SESSION_COLUMNS: &str = "id, driver, name, created_at, closed_at, read_seq,
     last_turn_end_seq, last_outcome, last_error, queue_paused, auto_send, pending_start,
     history_note, resume_failed, applied_seq, timeline_seq, auto_continue, run_triggers, workdir";
 
@@ -43,25 +43,20 @@ fn session_row(row: &Row<'_>) -> rusqlite::Result<SessionData> {
         name: row.get(2)?,
         created_at: UnixMillis(row.get(3)?),
         closed_at: millis(4)?,
-        parent_id: row
-            .get::<_, Option<String>>(5)?
-            .as_deref()
-            .map(session_id)
-            .transpose()?,
-        read_seq: Seq(uint(row.get(6)?)),
-        last_turn_end_seq: Seq(uint(row.get(7)?)),
-        last_outcome: decode_opt(row.get(8)?)?,
-        last_error: row.get(9)?,
-        queue_paused: row.get(10)?,
-        auto_send: row.get(11)?,
-        pending_start: decode_opt(row.get(12)?)?,
-        history_note: row.get::<_, Option<String>>(13)?.map(RemotePath::new),
-        resume_failed: row.get(14)?,
-        applied_seq: Seq(uint(row.get(15)?)),
-        timeline_seq: Seq(uint(row.get(16)?)),
-        auto: decode(&text(17)?)?,
-        lines: decode(&text(18)?)?,
-        workdir: RemotePath::new(text(19)?),
+        read_seq: Seq(uint(row.get(5)?)),
+        last_turn_end_seq: Seq(uint(row.get(6)?)),
+        last_outcome: decode_opt(row.get(7)?)?,
+        last_error: row.get(8)?,
+        queue_paused: row.get(9)?,
+        auto_send: row.get(10)?,
+        pending_start: decode_opt(row.get(11)?)?,
+        history_note: row.get::<_, Option<String>>(12)?.map(RemotePath::new),
+        resume_failed: row.get(13)?,
+        applied_seq: Seq(uint(row.get(14)?)),
+        timeline_seq: Seq(uint(row.get(15)?)),
+        auto: decode(&text(16)?)?,
+        lines: decode(&text(17)?)?,
+        workdir: RemotePath::new(text(18)?),
         agent_sessions: Vec::new(),
         queue: Vec::new(),
         decisions: BTreeMap::new(),
@@ -248,7 +243,7 @@ impl Store {
             &format!(
                 "INSERT OR REPLACE INTO sessions ({SESSION_COLUMNS}) VALUES
                  (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                  ?18, ?19, ?20)"
+                  ?18, ?19)"
             ),
             params![
                 d.id.to_string(),
@@ -256,7 +251,6 @@ impl Store {
                 d.name,
                 d.created_at.0,
                 d.closed_at.map(|t| t.0),
-                d.parent_id.map(|p| p.to_string()),
                 int(d.read_seq.0),
                 int(d.last_turn_end_seq.0),
                 d.last_outcome.as_ref().map(json),
