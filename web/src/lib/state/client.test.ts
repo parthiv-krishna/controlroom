@@ -155,6 +155,34 @@ describe('Client sync', () => {
     expect(errors).toEqual([]);
   });
 
+  it('resumes the session feeds after a reconnect only once the page is shown', async () => {
+    const f = loadFixture();
+    const t = new FakeTransport();
+    t.subscribeResult = () => ({ subscription_id: 'sub-1', cursor: f.cursor, snapshot: f.snapshot });
+    const client = new Client(t, device);
+    t.set('open');
+    await settle();
+    client.sessions.acquire(f.snapshot.sessions[0].id, true);
+    const subscribes = () => t.calls.filter((c) => c.method === 'session.subscribe').length;
+    expect(subscribes()).toBe(1);
+    const shown = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      shown('hidden');
+      t.set('closed');
+      t.set('open');
+      await settle();
+      expect(t.calls.filter((c) => c.method === 'state.subscribe')).toHaveLength(2);
+      expect(subscribes()).toBe(1);
+      shown('visible');
+      expect(subscribes()).toBe(2);
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+
   it('stays in one offline state across failed reconnect attempts', async () => {
     const f = loadFixture();
     const t = new FakeTransport();

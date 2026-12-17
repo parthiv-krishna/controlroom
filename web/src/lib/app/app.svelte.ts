@@ -93,14 +93,23 @@ export class App {
 
   // -------------------------------------------------------------------------------- navigation
 
-  /** Opens a session. */
-  open(ref: SessionRef): void {
+  /**
+   * Opens a session. The user's opening loads its transcript even if its agent sleeps (it wakes);
+   * one restored on the first load (`load: false`) waits for the agent to run.
+   */
+  open(ref: SessionRef, { load = true } = {}): void {
     if (!this.view.keep.includes(ref.id)) this.view.keep = [];
     this.view.current = { id: ref.id };
     this.view.agentPage = null;
     this.view.page = 'sessions';
     this.view.phoneDetail = true;
     if (typeof history !== 'undefined') history.replaceState(null, '', deepLinkHash(ref.id));
+    if (load) this.loadTranscript(ref);
+  }
+
+  /** Loads a session's transcript, waking its agent if it sleeps. */
+  loadTranscript(ref: SessionRef): void {
+    this.client.sessions.load(ref.id, this.client.online);
   }
 
   openTask(id: string): void {

@@ -1,9 +1,10 @@
 <script lang="ts">
   // An agent's page (#/a/<agent>), in place of the session (a full screen with ‹ back on phones):
   // its name, state (a failure's reason, a waiting update), memory, vCPUs and when it sleeps
-  // (read-only, from its Nix file), and Start, Wake, or Stop and Restart; what else its Nix file
-  // declares (the model accounts it may use, its routes, the hosts it may reach); while it runs,
-  // its session settings and its daemon's checks; and its egress log.
+  // (read-only, from its Nix file; never while a terminal is open), and Start, Wake, or Stop and
+  // Restart; what else its Nix file declares (the model accounts it may use, its routes, the hosts
+  // it may reach); while it runs, its session settings and its daemon's checks; and its egress
+  // log.
   // "Terminal" opens a shell in its VM (in the home directory; it wakes a sleeping agent); its
   // terminals dock below the page.
   import { useApp } from '../app/app.svelte';
@@ -53,6 +54,7 @@
     <div class="small muted">Not declared</div>
   {:else}
     {@const d = agent.declaration}
+    {#if idleStopLabel(agent)}<div class="small muted" data-idle-terminals>It never sleeps while a terminal is open: close terminals with ×.</div>{/if}
     {#if agent.state === 'failed' && agent.error}<div class="small bad-t" role="status">{agent.error}</div>{/if}
     <div class="sec-h">Model accounts</div>
     <div class="facts" data-accounts>

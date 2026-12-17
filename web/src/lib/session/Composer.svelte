@@ -25,6 +25,8 @@
     const text = (app.view.drafts[key] ?? '').trim();
     if (!text || disabled || sending) return;
     sending = true;
+    // Sending wakes a sleeping agent: its transcript loads too.
+    app.loadTranscript(s);
     const r = await app.client.call('session.prompt', { ...onSession(s), content: textContent(text), origin: { kind: 'user', device: app.client.deviceRef }, if_busy: 'queue' });
     sending = false;
     if (!r) return;

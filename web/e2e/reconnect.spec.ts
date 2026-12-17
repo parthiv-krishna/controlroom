@@ -1,75 +1,11 @@
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import fixture from '../fixtures/controlroom.json' with { type: 'json' };
 import { S } from './helpers';
+import { Server } from './server';
 
 // The real WebSocket transport (`?ws`) against a mocked server socket: a dropped connection shows
 // the one offline indicator, never a "Connection lost" toast, and resyncs quietly (cut-off calls
 // that are safe to repeat go out again); a page coming back reconnects at once.
-
-interface Call {
-  id: number;
-  method: string;
-  params: Record<string, unknown>;
-  /** The connection it came on, from 0. */
-  socket: number;
-}
-
-const EMPTY_DETAIL = { agent_sessions: [], queue: [], todos: [], auto_continue: { status: 'off', reason: null, runs_used: 0, budget: 0 }, peers: [] };
-
-/** The web server's side of `auth/session` and `api/ws`, answering from the committed fixture. */
-class Server {
-  readonly sockets: WebSocketRoute[] = [];
-  readonly calls: Call[] = [];
-  /** Methods left unanswered (in flight). */
-  held = new Set<string>();
-  /** Whether `auth/session` answers (a down server refuses the connection). */
-  up = true;
-  /** Connection attempts refused while down. */
-  refused = 0;
-  private subs = 0;
-
-  async install(page: Page): Promise<void> {
-    await page.route('**/auth/session', (route) => {
-      if (this.up) return route.fulfill({ json: { csrf_token: 'c1' } });
-      this.refused++;
-      return route.abort('connectionrefused');
-    });
-    await page.routeWebSocket(/\/api\/ws$/, (ws) => {
-      const socket = this.sockets.push(ws) - 1;
-      ws.onMessage((raw) => {
-        const msg = JSON.parse(String(raw)) as Omit<Call, 'socket'>;
-        this.calls.push({ ...msg, socket });
-        if (!this.held.has(msg.method)) ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: this.result(msg) }));
-      });
-    });
-  }
-
-  /** The methods of the calls on connection `socket`. */
-  methods(socket: number): string[] {
-    return this.calls.filter((c) => c.socket === socket).map((c) => c.method);
-  }
-
-  /** Drops the current connection, as a network change or the OS does. */
-  drop(): void {
-    void this.sockets.at(-1)?.close();
-  }
-
-  private result(msg: Omit<Call, 'socket'>): unknown {
-    const responses = fixture.responses as Record<string, unknown>;
-    switch (msg.method) {
-      case 'hello':
-        return fixture.hello;
-      case 'state.subscribe':
-        return { subscription_id: `state-${++this.subs}`, cursor: fixture.cursor, snapshot: fixture.snapshot };
-      case 'session.subscribe': {
-        const details = fixture.details as Record<string, unknown>;
-        return { subscription_id: `session-${++this.subs}`, head_seq: 0, detail: details[msg.params.id as string] ?? EMPTY_DETAIL };
-      }
-      default:
-        return responses[msg.method] ?? {};
-    }
-  }
-}
 
 const indicator = (page: Page) => page.getByRole('status').filter({ hasText: "Can't reach server" });
 const toasts = (page: Page) => page.locator('.toasts > *');

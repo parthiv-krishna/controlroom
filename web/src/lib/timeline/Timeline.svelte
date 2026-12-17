@@ -5,9 +5,11 @@
   // agent reply from its top when the rest doesn't fit below it. Open requests and notices act
   // where they occur; those without an item here (a subagent's, or not arrived yet) follow the
   // last row (`OpenCards`). A "Started fresh" divider precedes the first row of each agent
-  // session started fresh. The raw view replaces the list while it is open.
+  // session started fresh. The raw view replaces the list while it is open. A sleeping agent's
+  // session whose transcript isn't loaded offers to load it (waking the agent).
   import { onDestroy, untrack } from 'svelte';
   import { useApp } from '../app/app.svelte';
+  import { namesAgents } from '../model/agents';
   import { freshDividers } from '../model/fresh';
   import { HeightIndex, visibleRange } from '../model/heights';
   import type { SessionSummary, TimelineItem } from '../protocol';
@@ -25,6 +27,9 @@
   const rows = $derived(timeline.rows);
   const raw = $derived(app.view.raw[key] ?? null);
   let active = $state<string | null>(null);
+  const agent = $derived(app.client.feed.agents.get(app.client.feed.sessions.get(s.id)?.agent ?? ''));
+  const unloaded = $derived(!rows.length && !feed?.detail && agent?.state === 'sleeping');
+  const agentName = $derived(agent && namesAgents(app.client.feed.agentList) ? agent.name : 'the agent');
 
   provideTimeline({
     get s() {
@@ -231,6 +236,9 @@
         <div class="placeholder">
           {#if s.preview && !s.requests.length}<p class="preview">{s.preview}</p>{/if}
           {#if s.state === 'starting'}<p class="muted"><span class="spin"></span> starting agent…</p>{/if}
+          {#if unloaded}
+            <button class="btn sm load" data-load-transcript title="Wakes {agentName}" aria-label="Load the transcript, waking {agentName}" disabled={!app.client.online} onclick={() => app.loadTranscript(s)}>Load transcript</button>
+          {/if}
         </div>
       {/if}
       <div style:height="{padTop}px" aria-hidden="true"></div>
@@ -256,6 +264,7 @@
   .row:has(:global(.run.bare)) { padding: 0; }
   .placeholder { display: flex; flex-direction: column; }
   .preview { color: var(--fg); margin: 0; }
+  .load { align-self: flex-start; margin-top: 8px; }
   .trimmed { text-align: center; padding: 6px; }
   .fresh { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; font-size: 12px; color: var(--muted); }
   .fresh::before, .fresh::after { content: ''; flex: 1; border-top: 1px dashed var(--line); }

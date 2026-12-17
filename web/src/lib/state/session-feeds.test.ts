@@ -154,6 +154,47 @@ describe('SessionFeeds', () => {
     expect(feed.timeline.raw.frames).toEqual([]);
   });
 
+  it('defers the feed of a sleeping agent until it runs or the user asks for it', async () => {
+    const r = rpc();
+    const sleeping = new Set(['s']);
+    const feeds = new SessionFeeds(r, (id) => sleeping.has(id));
+    const feed = feeds.acquire('s', true);
+    feeds.resubscribeAll();
+    expect(r.subscribe).not.toHaveBeenCalled();
+    // The agent runs again: the feed subscribes.
+    sleeping.delete('s');
+    feeds.resume();
+    expect(r.subscribe).toHaveBeenCalledTimes(1);
+    r.resolveAll();
+    await tick();
+    feeds.receive({ id: 's', subscription_id: 'sub-1', head_seq: 40, ops: [{ op: 'upsert', item: message('kept', 30, 'x') }] });
+    // Asleep again, then a reconnect: the timeline stays, and nothing subscribes.
+    sleeping.add('s');
+    feeds.resubscribeAll();
+    feeds.resume();
+    expect(r.subscribe).toHaveBeenCalledTimes(1);
+    expect(feed.timeline.get('kept')).toBeDefined();
+    // The user asks for it: it subscribes once (waking the agent), from its head.
+    feeds.load('s', true);
+    expect(r.subscribe).toHaveBeenLastCalledWith('s', 40, null);
+    r.resolveAll();
+    await tick();
+    feeds.resubscribeAll();
+    expect(r.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it('subscribes a session the user opened while its agent sleeps once it is held', () => {
+    const r = rpc();
+    const feeds = new SessionFeeds(r, () => true);
+    feeds.load('s', true);
+    feeds.acquire('s', true);
+    expect(r.subscribe).toHaveBeenCalledTimes(1);
+    // Released and held again: no longer asked for.
+    feeds.release(feeds.get('s')!);
+    feeds.acquire('s', true);
+    expect(r.subscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('resets the timeline when a fresh subscribe reports an earlier head', async () => {
     const r = rpc();
     const feeds = new SessionFeeds(r);

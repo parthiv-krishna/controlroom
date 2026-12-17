@@ -5,6 +5,10 @@
 // A released feed is unsubscribed but parked with its timeline, so reopening a recent session
 // resumes from its head instead of reloading; the least recently released are evicted beyond
 // MAX_PARKED. Raw frames are opt-in: `showRaw` resubscribes with `raw_since`, `hideRaw` without.
+//
+// A feed whose agent sleeps waits (subscribing would wake the agent, its transcript is in its VM):
+// it keeps the timeline it has and subscribes once the agent runs again (`resume`), or when the
+// user asks for it (`load`: opening the session, sending, Load transcript), which wakes the agent.
 import type { SessionDetail, SessionEventsParams, SessionId } from '../protocol';
 import { SvelteMap } from 'svelte/reactivity';
 import { Timeline } from './timeline.svelte';
@@ -53,7 +57,14 @@ export class SessionFeeds {
   /** Released feeds, oldest first. */
   private readonly parked = new Map<string, SessionFeed>();
 
-  constructor(private readonly rpc: FeedRpc) {}
+  /** Sessions the user asked to see while their agent sleeps: subscribed anyway, once. */
+  private readonly asked = new Set<string>();
+
+  /** `waits(id)`: whether a session's feed waits for its agent (it sleeps). */
+  constructor(
+    private readonly rpc: FeedRpc,
+    private readonly waits: (id: SessionId) => boolean = () => false,
+  ) {}
 
   /** The held feed of a session, if any. */
   get(id: SessionId): SessionFeed | undefined {
@@ -75,14 +86,23 @@ export class SessionFeeds {
       this.feeds.set(key, feed);
     }
     feed.refs++;
-    if (online) this.ensure(feed);
+    if (online) this.start(feed);
     return feed;
+  }
+
+  /** The user asks to see a session's transcript: it subscribes even if its agent sleeps (waking it). */
+  load(id: SessionId, online: boolean): void {
+    const feed = this.feeds.get(id);
+    if (feed?.subscriptionId || feed?.inflight) return;
+    this.asked.add(id);
+    if (feed && online) this.start(feed);
   }
 
   release(feed: SessionFeed): void {
     if (--feed.refs > 0) return;
     const key = feed.id;
     this.feeds.delete(key);
+    this.asked.delete(key);
     this.end(feed);
     feed.rawSince = null;
     feed.timeline.raw.clear();
@@ -121,18 +141,29 @@ export class SessionFeeds {
     this.resubscribe(feed);
   }
 
-  /** After a (re)connect: the old subscriptions died with the socket; resume every held feed. */
-  resubscribeAll(): void {
+  /** After a (re)connect: the old subscriptions died with the socket. */
+  reconnected(): void {
     for (const feed of this.feeds.values()) {
       feed.subscriptionId = null;
       feed.inflight = null;
-      this.ensure(feed);
     }
+  }
+
+  /** Subscribes every held feed that has no subscription, unless it waits for its agent. */
+  resume(): void {
+    for (const feed of this.feeds.values()) this.start(feed);
+  }
+
+  /** After a (re)connect: resumes every held feed that doesn't wait for its agent. */
+  resubscribeAll(): void {
+    this.reconnected();
+    this.resume();
   }
 
   /** Forgets a removed session's feed, held or parked. */
   drop(id: SessionId): void {
     this.parked.delete(id);
+    this.asked.delete(id);
     const feed = this.feeds.get(id);
     if (!feed) return;
     this.feeds.delete(id);
@@ -146,8 +177,12 @@ export class SessionFeeds {
     feed.inflight = null;
   }
 
-  private ensure(feed: SessionFeed): void {
-    if (!feed.subscriptionId && !feed.inflight) this.subscribe(feed);
+  /** Subscribes a feed without a subscription, unless it waits for its agent and nobody asked. */
+  private start(feed: SessionFeed): void {
+    if (feed.subscriptionId || feed.inflight) return;
+    if (this.waits(feed.id) && !this.asked.has(feed.id)) return;
+    this.asked.delete(feed.id);
+    this.subscribe(feed);
   }
 
   /** Replaces a live subscription (new raw settings); offline feeds pick them up on reconnect. */

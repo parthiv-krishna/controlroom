@@ -1,5 +1,6 @@
 // The sync engine: on every (re)connect it says hello, registers this device, subscribes to the
-// state feed from the last cursor and resumes the open session feeds. Calls go through `call`
+// state feed from the last cursor and resumes the open session feeds (only while the page is
+// visible, and not those whose agent sleeps: see session-feeds). Calls go through `call`
 // (a user's action: a failure is reported through `onError` and resolves to undefined) or
 // `fire` (a background report: failures stay silent), typed by UiMethods.
 //
@@ -38,10 +39,13 @@ export class Client {
     device: LocalDevice,
   ) {
     this.device = device;
-    this.sessions = new SessionFeeds({
-      subscribe: (id, since_seq, raw_since) => this.request('session.subscribe', { id, since_seq, raw_since }),
-      unsubscribe: (subscription_id) => this.transport.request('unsubscribe', { subscription_id }),
-    });
+    this.sessions = new SessionFeeds(
+      {
+        subscribe: (id, since_seq, raw_since) => this.request('session.subscribe', { id, since_seq, raw_since }),
+        unsubscribe: (subscription_id) => this.transport.request('unsubscribe', { subscription_id }),
+      },
+      (id) => asleep(this.feed.agents.get(this.feed.sessions.get(id)?.agent ?? '')),
+    );
     this.conn = transport.state;
     this.auth = transport.auth;
     transport.onAuth((a) => (this.auth = a));
@@ -52,7 +56,14 @@ export class Client {
       if (this.feed.apply(p.changes) === 'gap') this.syncState().catch(() => {});
       // A removed session's timeline is never shown again.
       for (const c of p.changes) if (c.kind === 'session_removed') this.sessions.drop(c.session_id);
+      // An agent that runs again: the feeds that waited for it subscribe.
+      if (p.changes.some((c) => c.kind === 'agent_changed') && this.online && pageVisible()) this.sessions.resume();
     });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (this.online && pageVisible()) this.sessions.resume();
+      });
+    }
     transport.subscribe('session.events', (p) => this.sessions.receive(p));
     if (transport.state === 'open') void this.sync();
     else if (transport.state === 'closed') this.offlineSince = Date.now();
@@ -145,7 +156,9 @@ export class Client {
       });
       await this.transport.request('devices.register', { device_id: this.device.id, label: this.device.label });
       await this.syncState();
-      this.sessions.resubscribeAll();
+      // A hidden page resumes its feeds once it is shown.
+      if (pageVisible()) this.sessions.resubscribeAll();
+      else this.sessions.reconnected();
       this.everConnected = true;
       this.offlineSince = null;
     } catch (e) {
@@ -164,3 +177,6 @@ export class Client {
     else this.feed.resume(r.cursor);
   }
 }
+
+/** Whether the page is shown (always, outside a browser). */
+const pageVisible = (): boolean => typeof document === 'undefined' || document.visibilityState === 'visible';

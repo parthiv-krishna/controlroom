@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import fixture from '../fixtures/controlroom.json' with { type: 'json' };
+import type { UiSessionSummary } from '../src/lib/protocol';
 import { S, agent, calls, emitState, moveTo, start } from './helpers';
+import { Server } from './server';
 
 // Idle agents: a sleeping agent's sessions keep their actions (sending wakes it). With two or more
 // agents its section says "Sleeping" and its rows are dimmed as asleep; with one agent nothing does
@@ -80,6 +83,7 @@ for (const v of VIEWPORTS) {
       const agentPage = page.locator('[data-agent-page="agent-alpha"]');
       await expect(agentPage.locator('.state')).toHaveText('Sleeping');
       await expect(agentPage.locator('[data-idle-stop]')).toHaveText('Sleeps after 30 min idle');
+      await expect(agentPage.locator('[data-idle-terminals]')).toHaveText('It never sleeps while a terminal is open: close terminals with ×.');
       await expect(agentPage.getByRole('button', { name: 'Start agent-alpha' })).toHaveCount(0);
       await expect(agentPage.getByText('Session settings', { exact: true })).toHaveCount(0);
       await agentPage.getByRole('button', { name: 'Wake agent-alpha' }).click();
@@ -87,3 +91,85 @@ for (const v of VIEWPORTS) {
     });
   });
 }
+
+// A page load, a reload and a reconnect never wake a sleeping agent: its sessions aren't opened
+// for the user, and an open one keeps what it shows until the user opens it, sends or loads its
+// transcript (each wakes the agent). Against the real transport and a mocked server.
+test.describe('a sleeping agent across reloads and reconnects', () => {
+  // Every session but one is on the sleeping agent-alpha, listed first.
+  const sessions = (fixture.snapshot.sessions as UiSessionSummary[]).map((s) => (s.id === S.blog ? { ...s, agent: 'agent-beta' } : s));
+  const snapshot = { ...fixture.snapshot, sessions, agents: [agent('agent-alpha', 'sleeping'), agent('agent-beta', 'running')] };
+  const subscribed = (server: Server) => server.calls.filter((c) => c.method === 'session.subscribe').map((c) => c.params.id);
+  const wakes = (server: Server) => server.calls.filter((c) => c.method === 'agent.start');
+  /** Waits for `method` on `id` (sent after anything the page did before). */
+  const gate = (server: Server, method: string, id: string, after = 0) =>
+    expect.poll(() => server.calls.slice(after).some((c) => c.method === method && c.params.id === id)).toBe(true);
+
+  async function load(page: Page, server: Server, session?: string): Promise<void> {
+    await server.install(page);
+    await page.goto(`/?ws${session ? `#/s/${session}` : ''}`);
+    await expect(list(page)).toBeVisible();
+  }
+
+  test('a page load opens the most urgent session of a running agent', async ({ page }) => {
+    const server = new Server(snapshot);
+    await load(page, server);
+    await expect.poll(() => subscribed(server)).toEqual([S.blog]);
+    await expect(page.locator(`[data-session="${S.blog}"]`)).toHaveAttribute('aria-selected', 'true');
+    // Opening one of the sleeping agent's sessions is the user's: it wakes the agent.
+    await page.locator(`[data-session="${S.flaky}"]`).click();
+    await expect.poll(() => subscribed(server)).toEqual([S.blog, S.flaky]);
+    expect(wakes(server)).toEqual([]);
+  });
+
+  test('reloading or reconnecting on its open session subscribes nothing until the user loads it', async ({ page }) => {
+    const server = new Server(snapshot);
+    // The open session is unread: its read mark follows anything the page subscribes on load.
+    await load(page, server, S.svelte);
+    await gate(server, 'session.mark_read', S.svelte);
+    const loadButton = page.getByRole('button', { name: 'Load the transcript, waking agent-alpha' });
+    await expect(loadButton).toHaveText('Load transcript');
+    await page.reload();
+    await expect(list(page)).toBeVisible();
+    await gate(server, 'session.mark_read', S.svelte, server.calls.findIndex((c) => c.socket === 1));
+    await expect(loadButton).toBeVisible();
+    // A reconnect: the resync, then a read mark sent after it.
+    const before = server.calls.length;
+    server.drop();
+    await expect.poll(() => server.sockets.length).toBe(3);
+    await expect.poll(() => server.methods(2)).toContain('state.subscribe');
+    await page.getByRole('button', { name: 'Settings' }).first().click();
+    await expect.poll(() => server.methods(2)).toContain('models.list');
+    await page.keyboard.press('Escape');
+    expect(server.calls.length).toBeGreaterThan(before);
+    expect(subscribed(server)).toEqual([]);
+    expect(wakes(server)).toEqual([]);
+    await expect(loadButton).toBeVisible();
+
+    await loadButton.click();
+    await expect.poll(() => subscribed(server)).toEqual([S.svelte]);
+    await expect(loadButton).toHaveCount(0);
+  });
+
+  test('its open session subscribes once the agent runs again', async ({ page }) => {
+    const server = new Server(snapshot);
+    await load(page, server, S.svelte);
+    await gate(server, 'session.mark_read', S.svelte);
+    expect(subscribed(server)).toEqual([]);
+    server.emitState([{ kind: 'agent_changed', agent: agent('agent-alpha', 'running') }]);
+    await expect.poll(() => subscribed(server)).toEqual([S.svelte]);
+    expect(wakes(server)).toEqual([]);
+  });
+
+  test('sending to its open session loads the transcript too', async ({ page }) => {
+    const server = new Server(snapshot);
+    await load(page, server, S.svelte);
+    await gate(server, 'session.mark_read', S.svelte);
+    expect(subscribed(server)).toEqual([]);
+    const composer = page.locator('[data-pane="composer"]');
+    await composer.getByLabel('Message').fill('Still there?');
+    await composer.getByRole('button', { name: /Send|Queue/ }).click();
+    await expect.poll(() => server.calls.filter((c) => c.method === 'session.prompt').map((c) => c.params.id)).toEqual([S.svelte]);
+    await expect.poll(() => subscribed(server)).toEqual([S.svelte]);
+  });
+});

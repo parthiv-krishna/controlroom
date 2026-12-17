@@ -8,6 +8,7 @@
   import Help from './lib/keys/Help.svelte';
   import Palette from './lib/keys/Palette.svelte';
   import ModalHost from './lib/modals/ModalHost.svelte';
+  import { asleep } from './lib/model/agents';
   import { parseAgentLink, parseDeepLink } from './lib/model/misc';
   import { attentionOf } from './lib/model/status';
   import Settings from './lib/settings/Settings.svelte';
@@ -47,8 +48,8 @@
     document.title = (n ? `(${n}) ` : '') + 'controlroom';
   });
 
-  // First load: open the deep-linked session or agent page, else the most urgent session
-  // (desktop only).
+  // First load: open the deep-linked session or agent page, else the most urgent session whose
+  // agent doesn't sleep (desktop only). Neither wakes an agent: a sleeping agent's session waits.
   let opened = false;
   $effect(() => {
     if (opened || !client.feed.loaded) return;
@@ -56,11 +57,11 @@
     if (agentLink && client.feed.agents.has(agentLink)) return app.openAgent(agentLink);
     if (deepLink) {
       const linked = client.feed.sessions.get(deepLink.id);
-      if (linked) return app.open(linked);
+      if (linked) return app.open(linked, { load: false });
       app.toasts.show('That session is no longer available', 'error');
     }
-    const first = app.orderedSessions()[0];
-    if (first && app.desk) app.open(first);
+    const first = app.orderedSessions().find((s) => !asleep(client.feed.agents.get(client.feed.sessions.get(s.id)?.agent ?? '')));
+    if (first && app.desk) app.open(first, { load: false });
   });
 
   // Hold the open session's feed (detail) while it is shown.
