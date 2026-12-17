@@ -481,6 +481,38 @@ def agents() -> None:
     assert "After the restart?" in conversation()[-1]
 
 
+
+def idle() -> None:
+    """agent-beta, stopped after a minute without work (a host switch to `beta-idle` declares it;
+    nothing restarts), sleeps: its VM unit stops and the UI says so. A prompt from the browser wakes
+    it and is answered in that one action (the call waits for the agent); asleep again, a
+    schedule's due time wakes it."""
+    mock(say("Awake again."), say("Woken by the schedule."))
+    unit = f"microvm@{BETA}"
+    running, current = invocation(unit), vm_link(BETA, "current")
+    server.succeed("/run/booted-system/specialisation/beta-idle/bin/switch-to-configuration test")
+    assert invocation(unit) == running and vm_link(BETA, "current") == current, "the switch restarted agent-beta"
+    manifest = json.loads(server.succeed("cat /etc/controlroom/agents.json"))
+    assert {a["name"]: a["idle_stop_s"] for a in manifest["agents"]} == {ALPHA: 1800, BETA: 60}, manifest
+    spec = Spec("idle")
+    for asleep, woken in (("asleep", "woken"), ("asleep-again", "scheduled")):
+        spec.step(asleep)
+        server.wait_until_succeeds(f"test $(systemctl show -p ActiveState --value {unit}) = inactive", timeout=120)
+        spec.release(asleep)
+        spec.step(woken)
+        assert server.succeed(f"systemctl show -p ActiveState --value {unit}").strip() == "active"
+        spec.release(woken)
+    spec.finish()
+    mock_done()
+    assert "Wake up and report" in conversation()[-1]
+    log = f"journalctl -u controlroom | grep 'agent={BETA}'"
+    stops = int(server.succeed(f"{log} | grep -c 'stopping the agent: it is idle'").strip())
+    wakes = int(server.succeed(f"{log} | grep -c 'waking the agent'").strip())
+    assert stops >= 2 and wakes == 2, (stops, wakes)
+    # agent-alpha, which never idled for its half hour, never slept.
+    server.fail(f"journalctl -u controlroom | grep 'agent={ALPHA}' | grep -q 'stopping the agent: it is idle'")
+
+
 try:
     boot()
     models()
@@ -491,6 +523,7 @@ try:
     schedules()
     credential()
     agents()
+    idle()
 except Exception:
     collect_logs()
     raise

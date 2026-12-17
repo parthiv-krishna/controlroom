@@ -154,6 +154,14 @@ let
         default = false;
         description = "Start with the host (else controlroom starts the agent).";
       };
+      idleStop = mkOption {
+        type = types.nullOr types.ints.unsigned;
+        default = 30;
+        description = ''
+          Minutes without work after which controlroom stops the agent's VM to free its memory
+          (it sleeps, and anything addressed to it starts it again); `null` or 0: never.
+        '';
+      };
       models.accounts = mkOption {
         type = types.listOf (types.strMatching "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
         default = [ ];
@@ -326,6 +334,7 @@ let
       }) (routesOf agent);
       accounts = agent.models.accounts;
       egress_allow = agent.egress.allow;
+      idle_stop_s = if agent.idleStop == null || agent.idleStop == 0 then null else agent.idleStop * 60;
     }) cfg.agents;
   };
 

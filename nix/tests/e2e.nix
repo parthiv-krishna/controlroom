@@ -6,7 +6,8 @@
 # gateway the models scenario adds to the fixture tool's mock model, which requires its key);
 # agent-alpha also `openai-codex` (an expired sign-in the credential scenario adds). The
 # specialisation `beta-changed` declares another configuration of agent-beta, which the agents
-# scenario switches to. A mock push service stands in for Web Push. Headless Chromium drives the
+# scenario switches to; `beta-idle` (the idle scenario's) the same one, stopped after a minute
+# without work. A mock push service stands in for Web Push. Headless Chromium drives the
 # UI (web/e2e-vm).
 #
 # The test script (./e2e.py) runs one Playwright spec per scenario and does what a user or an
@@ -107,6 +108,9 @@ let
 
   secretsUnit = [ "controlroom-e2e-secrets.service" ];
 
+  # agent-beta's AGENTS.md after the agents scenario's host switch.
+  betaChangedMd = "Work in your session's directory. Keep it tidy.";
+
   test = pkgs.testers.runNixOSTest {
     name = "controlroom-e2e";
 
@@ -180,7 +184,13 @@ let
       # Another configuration of agent-beta, as a host switch would declare it: the running VM
       # keeps the one it booted until the controller restarts it.
       specialisation.beta-changed.configuration.services.controlroom.agents.agent-beta.pi.agentsMd =
-        pkgs.lib.mkForce "Work in your session's directory. Keep it tidy.";
+        pkgs.lib.mkForce betaChangedMd;
+      # The same agent-beta, stopped after a minute without work: only the manifest changes (the
+      # VM's configuration is beta-changed's), so the switch restarts nothing.
+      specialisation.beta-idle.configuration.services.controlroom.agents.agent-beta = {
+        pi.agentsMd = pkgs.lib.mkForce betaChangedMd;
+        idleStop = 1;
+      };
       systemd.services.controlroom = {
         requires = secretsUnit;
         after = secretsUnit;

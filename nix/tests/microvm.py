@@ -115,6 +115,8 @@ with subtest("the manifest lists the declared agents"):
         "loopback.example.com:4000",
         "self.example.com:8443",
     ], alpha
+    # Stopped after the default 30 idle minutes; beta never.
+    assert alpha["idle_stop_s"] == 1800 and agents[BETA]["idle_stop_s"] is None, manifest
     print(json.dumps(manifest, indent=1))
 
 with subtest("the controller's user starts the agent (polkit) and reaches its vsock"):
