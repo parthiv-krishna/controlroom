@@ -11,7 +11,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 /// One agent VM's egress proxy.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(name = "controlroom-egress", version)]
 struct Args {
     /// The agent's proxy config (JSON).
     #[arg(long)]
@@ -34,7 +34,8 @@ async fn main() -> Result<()> {
     });
     let listener = Egress::bind(&config.listen)?;
     eprintln!(
-        "egress for {} listening on {}",
+        "controlroom-egress {} for {} listening on {}",
+        env!("CARGO_PKG_VERSION"),
         config.agent,
         config.listen.display()
     );

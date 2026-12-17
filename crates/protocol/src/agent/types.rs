@@ -15,7 +15,7 @@ pub struct AgentHelloParams {
     pub protocol_version: ProtocolVersion,
     /// The session's token (`CONTROLROOM_AGENT_TOKEN`).
     pub token: String,
-    /// A short label for logs, e.g. `"@controlroom/pi 0.0.5"`.
+    /// A short label for logs, e.g. `"@controlroom/pi"`.
     pub client_name: String,
 }
 

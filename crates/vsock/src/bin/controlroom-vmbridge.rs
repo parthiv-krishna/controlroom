@@ -11,7 +11,7 @@ use tokio_vsock::{VsockAddr, VsockStream};
 
 /// Bridges local TCP listeners to the host's egress proxy over vsock.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(name = "controlroom-vmbridge", version)]
 struct Args {
     /// An address to listen on (repeatable).
     #[arg(long, required = true)]

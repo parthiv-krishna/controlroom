@@ -1,6 +1,6 @@
 {
   "name": "@controlroom/pi",
-  "version": "0.0.5",
+  "version": "0.1.0",
   "description": "controlroom's pi extension: ask_user, todo and notify_user, backed by the controlroom agent daemon",
   "private": true,
   "type": "module",

@@ -10,7 +10,7 @@ use controlroom_vsock::notify;
 
 /// Filters an agent VM's service notifications.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(name = "controlroom-vmnotify", version)]
 struct Args {
     /// The socket to receive the forwarded notifications on.
     #[arg(long)]

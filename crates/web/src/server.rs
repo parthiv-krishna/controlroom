@@ -243,7 +243,7 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
         }
     };
     let purge = tokio::spawn(purge_logins(controller.clone()));
-    tracing::info!(listen = %settings.listen, %public_origin, "controlroom-web started");
+    tracing::info!(listen = %settings.listen, %public_origin, "controlroom-web {VERSION} started");
     Ok(Server {
         local_addr,
         public_origin,
@@ -281,7 +281,7 @@ fn router(state: Arc<AppState>) -> Router {
             "/api/stream/terminal/{agent}/{terminal}",
             get(terminal::upgrade),
         )
-        // Reserved (spec §19): file transfer, served with `nosniff` and
+        // Reserved (spec §17): file transfer, served with `nosniff` and
         // `Content-Security-Policy: sandbox` from a separate content origin.
         .route("/api/files/{*rest}", any(static_files::reserved))
         .fallback(static_files::serve)
