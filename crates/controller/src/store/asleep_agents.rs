@@ -1,6 +1,7 @@
 //! The agents the idle policy stopped (spec §12): asleep until something is addressed to them.
-//! Recorded so a restarted controller still tells a sleeping agent (started on demand) from a
-//! stopped one (started only by the user).
+//! Recorded from the idle stop until the agent runs again (not only until a wake begins), so a
+//! restarted controller still tells a sleeping agent (started on demand) from a stopped one
+//! (started only by the user), also while it woke.
 
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::ids::AgentId;
@@ -28,7 +29,7 @@ impl<'a> AsleepAgents<'a> {
         Ok(())
     }
 
-    /// `agent` is no longer asleep (it was woken, or the user started or stopped it).
+    /// `agent` is awake again (it runs after a wake, or the user started or stopped it).
     pub fn clear(&self, agent: &AgentId) -> StoreResult<()> {
         self.store.lock().execute(
             "DELETE FROM asleep_agents WHERE owner_id = ?1 AND agent_id = ?2",

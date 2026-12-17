@@ -9,7 +9,9 @@
 //! subject removed from the allow-list closes the connection); `hello` must come first and is
 //! handled before the next frame is read; the [`order`] contract decides what runs
 //! concurrently; at most [`crate::Tuning::max_concurrent_requests`] requests run at once, and
-//! the connection isn't read further while at the cap.
+//! the connection isn't read further while at the cap. A request held for a sleeping agent to
+//! wake gives its place up ([`release_permit`]): it counts against that agent's held calls
+//! instead.
 
 mod board;
 mod dispatch;
@@ -29,7 +31,7 @@ use controlroom_protocol::session::DeviceRef;
 use controlroom_protocol::{ErrorData, Message, RpcError, RpcRequest, RpcResponse};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 
 pub(crate) use passthrough::agentd_error;
 pub(crate) use subscriptions::resubscribe;
@@ -40,6 +42,18 @@ use crate::hub::{ClientId, ClientSink, CloseReason, Hub};
 
 /// Frames buffered from the shell before it waits.
 const INCOMING_QUEUE: usize = 64;
+
+tokio::task_local! {
+    /// The running request's place among its connection's concurrent requests.
+    static PERMIT: Mutex<Option<OwnedSemaphorePermit>>;
+}
+
+/// Gives the running request's place among its connection's concurrent requests up, if this
+/// task runs one: it waits for an agent to wake (up to [`crate::Tuning::wake_deadline`]), and
+/// the connection's other requests (`ping` too) go on meanwhile.
+pub(crate) fn release_permit() {
+    let _ = PERMIT.try_with(|permit| permit.lock().unwrap_or_else(|p| p.into_inner()).take());
+}
 
 /// One UI connection, as the shell sees it.
 pub struct UiClient {
@@ -276,12 +290,11 @@ async fn serve(
         };
         let mut turn = sequencer.enter(order::order_key(&method, &request.params));
         let conn = conn.clone();
-        tokio::spawn(async move {
+        tokio::spawn(PERMIT.scope(Mutex::new(Some(permit)), async move {
             turn.ready().await;
             run(&conn, request).await;
             drop(turn);
-            drop(permit);
-        });
+        }));
     }
     conn.hub.remove_client(conn.client);
 }

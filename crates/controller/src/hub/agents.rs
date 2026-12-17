@@ -20,12 +20,14 @@ use crate::agentd::client::DaemonClient;
 use crate::agents::{ConfigLinks, UnitState, UnitStatus};
 use crate::store::OwnerRepo;
 
-/// What the idle policy did to an agent (spec §12, "Idle stop").
+/// What the idle policy did to an agent (spec §12, "Idle stop"). Anything but `Awake` is
+/// recorded in the store, so a controller restarted meanwhile takes the agent for asleep (and a
+/// call wakes it again) rather than for stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Rest {
     /// Nothing: the agent's state is its VM's and its link's.
     Awake,
-    /// The idle policy stopped it (recorded in the store): a call to it wakes it.
+    /// The idle policy stopped it: a call to it wakes it.
     Asleep,
     /// A call (or the user) started it while it slept: calls are held until its feed is in
     /// sync, and it failed to wake if it isn't back `until`.
@@ -68,7 +70,7 @@ pub(crate) struct AgentEntry {
     /// Serializes the lifecycle actions on its VM unit (the user's, idle stops and wakes), so
     /// a wake can't overtake the idle stop it follows.
     pub lifecycle_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Its last model catalog, shown in Settings › Models while it sleeps.
+    /// Its last model catalog (also in the store), shown in Settings › Models while it sleeps.
     pub catalog: Option<ModelsCatalog>,
     /// `session.mark_read` calls kept while it sleeps, the furthest per session, for its next
     /// connection.
@@ -78,7 +80,12 @@ pub(crate) struct AgentEntry {
 }
 
 impl AgentEntry {
-    fn new(manifest: ManifestAgent, asleep: bool, now: UnixMillis) -> Self {
+    fn new(
+        manifest: ManifestAgent,
+        asleep: bool,
+        catalog: Option<ModelsCatalog>,
+        now: UnixMillis,
+    ) -> Self {
         Self {
             manifest,
             client: None,
@@ -93,7 +100,7 @@ impl AgentEntry {
             held: 0,
             last_active: now,
             lifecycle_lock: Arc::default(),
-            catalog: None,
+            catalog,
             read_marks: BTreeMap::new(),
             shown: None,
         }
@@ -184,9 +191,9 @@ impl HubState {
         self.agents_changed.send_replace(());
     }
 
-    /// Sets what the idle policy did to `name`, recording in the store whether it is asleep
-    /// (a store that can't be written is logged: the agent is then taken for stopped after a
-    /// restart), and emits its state.
+    /// Sets what the idle policy did to `name`, recording in the store whether it is anything but
+    /// awake (a store that can't be written is logged: the agent is then taken for stopped after
+    /// a restart), and emits its state.
     pub(crate) fn set_rest(
         &mut self,
         repo: &OwnerRepo<'_>,
@@ -197,7 +204,7 @@ impl HubState {
         let Some(entry) = self.agents.get_mut(name) else {
             return;
         };
-        let (was, is) = (entry.rest == Rest::Asleep, rest == Rest::Asleep);
+        let (was, is) = (entry.rest != Rest::Awake, rest != Rest::Awake);
         entry.rest = rest;
         let saved = match (was, is) {
             (false, true) => repo.asleep_agents().set(name, now),
@@ -210,8 +217,9 @@ impl HubState {
         self.refresh_agent(name);
     }
 
-    /// Takes the manifest's agents: new ones are added (asleep if the store says so), gone ones
-    /// removed with their sessions (from the feed only: their ids stay theirs), changed
+    /// Takes the manifest's agents: new ones are added (asleep if the store says so, with their
+    /// last catalog), gone ones removed with their sessions (from the feed only: their ids stay
+    /// theirs) and catalogs, changed
     /// declarations replaced. Returns the agents whose link must (re)start: new ones and those
     /// whose vsock socket moved.
     pub(crate) fn set_agents(
@@ -234,6 +242,9 @@ impl HubState {
             }
             self.drop_agent_sessions(&name);
             self.terminal_owners.agent_gone(&name);
+            if let Err(e) = repo.agent_catalogs().remove(&name) {
+                tracing::warn!(agent = %name, error = %e, "forgetting the agent's catalog");
+            }
             self.emit(StateEvent::AgentRemoved { name });
             self.agents_changed.send_replace(());
         }
@@ -256,7 +267,12 @@ impl HubState {
                         .inspect_err(|e| tracing::warn!(error = %e, "reading the sleeping agents"))
                         .unwrap_or_default()
                         .contains(&name);
-                    let entry = AgentEntry::new(manifest, asleep, now);
+                    let catalog = repo
+                        .agent_catalogs()
+                        .get(&name)
+                        .inspect_err(|e| tracing::warn!(error = %e, "reading the agent's catalog"))
+                        .unwrap_or_default();
+                    let entry = AgentEntry::new(manifest, asleep, catalog, now);
                     self.agents.insert(name.clone(), entry);
                     self.restore_agent_sessions(&name);
                     relink.push(name.clone());

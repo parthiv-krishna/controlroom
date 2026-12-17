@@ -1,8 +1,10 @@
 //! Idle stop and start on demand against a fake agent daemon and a fake `systemctl`, on a manual
-//! clock: an agent idle for its window is stopped and sleeps (also across a controller restart);
-//! each idle condition keeps it awake; a call to it starts it and is held until it is back,
-//! within a deadline and a bound; a due schedule wakes it; a read mark waits for it without
-//! waking it; a stopped or failed agent is never started by a call.
+//! clock: an agent idle for its window is stopped and sleeps (also across a controller restart,
+//! even one while it woke); each idle condition keeps it awake; a stop `systemctl` refuses leaves
+//! it running; a call to it starts it and is held until it is back, within a deadline and a
+//! bound, without holding up its connection's other calls; a due schedule wakes it; a read mark
+//! and closing a terminal wait for it without waking it; a stopped or failed agent is never
+//! started by a call; its last model catalog is shown while it sleeps.
 #![cfg(unix)]
 
 mod support;
@@ -14,11 +16,13 @@ use controlroom_controller::test_support::{
     FakeAccounts, FakeAgentd, FakeSystemctl, UiDriver, op, session_summary, text, wait_until,
     write_manifest,
 };
-use controlroom_controller::{Clock, Controller, ControllerConfig, Identity, ManualClock, Tuning};
-use controlroom_protocol::UnixMillis;
+use controlroom_controller::{
+    Backoff, Clock, Controller, ControllerConfig, Identity, ManualClock, Tuning,
+};
 use controlroom_protocol::agentd::Terminal;
 use controlroom_protocol::ids::{AgentId, RemotePath, SessionId, TerminalId};
 use controlroom_protocol::session::SessionState;
+use controlroom_protocol::{ErrorData, RpcError, UnixMillis};
 use serde_json::{Value, json};
 use support::{config, ui};
 
@@ -173,6 +177,13 @@ async fn an_idle_agent_sleeps_and_a_prompt_wakes_it_and_waits_for_it() {
         laptop.mirror.sessions.contains_key(&id.to_string()),
         "its sessions stay"
     );
+    // Its terminals died with its VM: closing one doesn't wake it.
+    laptop
+        .ok(
+            "terminal.close",
+            json!({"agent": ALPHA, "id": TerminalId::generate()}),
+        )
+        .await;
     two_looks(&systemctl).await;
     assert_eq!(
         systemctl.calls(),
@@ -272,16 +283,25 @@ async fn whatever_runs_or_is_about_to_keeps_an_agent_awake() {
         controller.terminal_streams(&principal.owner) == 0
     })
     .await;
+    // The shell lives on without a stream, and a daemon that can't say counts as one.
+    stays_awake(&time, &systemctl, "its daemon lists a terminal").await;
+    alpha.terminals().exit(terminal, 0);
+    alpha.refuse(
+        "terminal.list",
+        RpcError::new(ErrorData::InternalError, "the terminals can't be listed"),
+    );
+    stays_awake(&time, &systemctl, "its terminals can't be listed").await;
+    alpha.accept("terminal.list");
 
-    // A schedule due within the window (also one due again and again), but not one after it.
+    // A schedule due within the lead time (also one due again and again), but not one after it.
     let schedule = laptop
         .ok(
             "schedules.create",
-            json!({"session_id": id, "name": "inbox", "spec": {"kind": "interval", "every_s": 300},
+            json!({"session_id": id, "name": "inbox", "spec": {"kind": "interval", "every_s": 60},
                    "timezone": "UTC", "message": "check"}),
         )
         .await;
-    stays_awake(&time, &systemctl, "a schedule is due within the window").await;
+    stays_awake(&time, &systemctl, "a schedule is due within the lead time").await;
     laptop
         .ok(
             "schedules.update",
@@ -558,4 +578,161 @@ async fn settings_models_show_a_sleeping_agents_last_catalog_without_waking_it()
     );
     two_looks(&systemctl).await;
     assert!(!started(&systemctl), "asking for its models woke it");
+
+    // A restarted controller still has it.
+    drop(laptop);
+    controller.shutdown().await;
+    let mut config = configured(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let controller = Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    let state = laptop.ok("models.list", json!({})).await;
+    assert_eq!(
+        (&state["models"], &state["models_error"]),
+        (&models, &Value::Null)
+    );
+    two_looks(&systemctl).await;
+    assert!(!started(&systemctl), "asking for its models woke it");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_hourly_schedule_lets_its_agent_sleep_between_runs() {
+    let (alpha, systemctl) = idle_agent().await;
+    alpha.set_idle_stop(1800);
+    let (clock, time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    let schedule = laptop
+        .ok(
+            "schedules.create",
+            json!({"session_id": id, "name": "inbox", "spec": {"kind": "interval", "every_s": 3600},
+                   "timezone": "UTC", "message": "check"}),
+        )
+        .await;
+    let next_run = schedule["next_run"].as_i64().unwrap();
+    // Idle for its 30-minute window, with the next run within another: it sleeps all the same.
+    two_looks(&systemctl).await;
+    time.advance(Duration::from_secs(1801));
+    assert!(time.now().0 + 1_800_000 > next_run);
+    wait_until("the idle stop", || stopped(&systemctl)).await;
+    alpha.set_down(true);
+    wait_state(&mut laptop, "sleeping").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_stop_systemctl_refuses_leaves_the_agent_running() {
+    let (alpha, systemctl) = idle_agent().await;
+    let (clock, time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    // The link would dial again at once, but it parks for the sleep before systemctl answers.
+    let tuning = Tuning {
+        backoff: Backoff {
+            initial: Duration::from_millis(1),
+            max: Duration::from_millis(1),
+        },
+        ..support::tuning()
+    };
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, tuning);
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    systemctl.refuse("stop");
+    two_looks(&systemctl).await;
+    time.advance(WINDOW);
+    wait_until("the idle stop", || stopped(&systemctl)).await;
+    // Its VM still runs: its link dials it again, and its window starts over.
+    alpha.wait_connected(2).await;
+    wait_state(&mut laptop, "running").await;
+    two_looks(&systemctl).await;
+    assert_eq!(stops(&systemctl), 1, "stopped again at once");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_whose_wake_a_controller_restart_cut_short_still_sleeps_and_wakes_again() {
+    let (alpha, systemctl) = idle_agent().await;
+    let (clock, time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    falls_asleep(&mut laptop, &time, &systemctl, &alpha).await;
+
+    // The controller goes down while the wake waits for systemctl.
+    systemctl.hold("start");
+    let prompt = json!({"op_id": op(), "id": id, "content": text("still there?")});
+    laptop.send("session.prompt", prompt.clone()).await;
+    wait_state(&mut laptop, "waking").await;
+    wait_until("the wake", || started(&systemctl)).await;
+    drop(laptop);
+    controller.shutdown().await;
+
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    // A call wakes it again.
+    let again = laptop.send("session.prompt", prompt).await;
+    wait_state(&mut laptop, "waking").await;
+    systemctl.release("start");
+    alpha.set_down(false);
+    let answer = laptop.response(again).await;
+    assert!(answer.get("error").is_none(), "{answer}");
+    wait_state(&mut laptop, "running").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn calls_held_for_a_waking_agent_leave_the_connections_other_calls_alone() {
+    let (alpha, systemctl) = idle_agent().await;
+    let beta = FakeAgentd::named("agent-beta").await;
+    systemctl.set("microvm@agent-beta.service", "active");
+    let (clock, time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = configured(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    write_manifest(config.agents_manifest.as_ref().unwrap(), &[&alpha, &beta]);
+    config.tuning.max_concurrent_requests = 8;
+    let controller = Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("agent-beta running", |m| {
+            m.agent_state("agent-beta") == "running"
+        })
+        .await;
+    falls_asleep(&mut laptop, &time, &systemctl, &alpha).await;
+
+    // More calls held than the connection runs at once.
+    let mut held = Vec::new();
+    for _ in 0..9 {
+        held.push(
+            laptop
+                .send("session.create", json!({"op_id": op(), "agent": ALPHA}))
+                .await,
+        );
+    }
+    wait_until("the wake", || started(&systemctl)).await;
+    laptop.ok("ping", json!({})).await;
+    laptop
+        .ok(
+            "session.create",
+            json!({"op_id": op(), "agent": "agent-beta"}),
+        )
+        .await;
+    assert_eq!(beta.calls("session.create").len(), 1);
+    assert!(alpha.calls("session.create").is_empty());
+
+    alpha.set_down(false);
+    for call in held {
+        let answer = laptop.response(call).await;
+        assert!(answer.get("error").is_none(), "{answer}");
+    }
+    assert_eq!(alpha.calls("session.create").len(), 9);
 }

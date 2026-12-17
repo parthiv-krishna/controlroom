@@ -26,6 +26,7 @@ use controlroom_protocol::NoParams;
 use controlroom_protocol::accounts::ModelsConfigurationParams;
 use controlroom_protocol::accounts::methods::ModelsConfiguration;
 use controlroom_protocol::accounts::{AccountUsage, ModelsState};
+use controlroom_protocol::agentd::ModelsCatalog;
 use controlroom_protocol::agentd::methods::{ModelsCatalogGet, ModelsConfigure};
 use controlroom_protocol::ids::AgentId;
 use serde_json::Value;
@@ -210,9 +211,7 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
         match catalog {
             Ok(mut catalog) => {
                 crate::limits::bound_catalog(&mut catalog);
-                if let Some(entry) = hub.lock().agents.get_mut(agent) {
-                    entry.catalog = Some(catalog.clone());
-                }
+                remember_catalog(hub, agent, &catalog);
                 for model in catalog.models {
                     if state.models.len() < crate::limits::MODELS
                         && !state
@@ -241,6 +240,22 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
         provider.usage = usage.get(&provider.id).copied();
     }
     state
+}
+
+/// Keeps `agent`'s latest catalog for while it sleeps, in the store too (so a restarted
+/// controller has it); a store that can't be written is logged.
+fn remember_catalog(hub: &Hub, agent: &AgentId, catalog: &ModelsCatalog) {
+    let mut st = hub.lock();
+    let Some(entry) = st.agents.get_mut(agent) else {
+        return;
+    };
+    if entry.catalog.as_ref() == Some(catalog) {
+        return;
+    }
+    entry.catalog = Some(catalog.clone());
+    if let Err(e) = hub.repo().agent_catalogs().set(agent, catalog) {
+        tracing::warn!(%agent, error = %e, "recording the agent's catalog");
+    }
 }
 
 /// Adds `more` to `total`.

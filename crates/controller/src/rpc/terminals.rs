@@ -1,7 +1,7 @@
 //! `terminal.*`: an agent's terminals, on its own daemon. The controller records which agent
 //! reported each terminal (the hub's owner index), refuses a terminal through another agent,
 //! and logs every opening and closing with the device. A stopped, failed or sleeping agent has
-//! no terminals: they died with its VM. Opening or closing one wakes a sleeping agent; listing
+//! no terminals: they died with its VM. Opening one wakes a sleeping agent; listing or closing
 //! them doesn't.
 
 use controlroom_protocol::agentd::methods::{TerminalClose, TerminalListMethod, TerminalOpen};
@@ -64,7 +64,8 @@ pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, R
     })
 }
 
-/// `terminal.close`: on the agent that owns the terminal only.
+/// `terminal.close`: on the agent that owns the terminal only. A sleeping or waking agent's
+/// terminals died with its VM: closing one is done at once.
 pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError> {
     let hub = &conn.hub;
     if hub
@@ -79,6 +80,10 @@ pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError
             },
             format!("agent {} has no terminal {}", p.agent, p.id),
         ));
+    }
+    if matches!(hub.rest(&p.agent), Some(Rest::Asleep | Rest::Waking { .. })) {
+        hub.terminal_ended(p.id);
+        return Ok(Ack {});
     }
     hub.agent_ready(&p.agent)
         .await?

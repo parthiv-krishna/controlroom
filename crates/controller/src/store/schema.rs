@@ -167,6 +167,14 @@ CREATE TABLE asleep_agents (
     PRIMARY KEY (owner_id, agent_id)
 ) STRICT;
 
+-- Each declared agent's last model catalog (JSON), shown while it sleeps.
+CREATE TABLE agent_catalogs (
+    owner_id  TEXT NOT NULL REFERENCES owners(id),
+    agent_id  TEXT NOT NULL,
+    catalog   TEXT NOT NULL,
+    PRIMARY KEY (owner_id, agent_id)
+) STRICT;
+
 -- Per-owner UI and notification preferences (JSON values).
 CREATE TABLE prefs (
     owner_id  TEXT NOT NULL REFERENCES owners(id),

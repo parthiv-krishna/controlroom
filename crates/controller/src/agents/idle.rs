@@ -7,9 +7,11 @@
 //!
 //! - no session is starting, working or waiting on a blocking request, and none has anything
 //!   queued;
-//! - no terminal stream is open into its VM;
-//! - no schedule of it is due before the idle window would end again (a pending or retried
-//!   due time counts as due now), so it isn't stopped right before a schedule fires.
+//! - no terminal stream is open into its VM, and its daemon lists no terminal (a shell lives on
+//!   without a browser attached; asked right before the stop, a failed answer counts as one);
+//! - no schedule of it is due within [`SCHEDULE_LEAD`] (or its idle window, if shorter; a
+//!   pending or retried due time counts as due now), so it isn't stopped right before a
+//!   schedule fires. A schedule due later wakes it when due.
 //!
 //! (Background jobs would count too; agents have none.) The idle window starts over whenever
 //! the agent isn't idle at a look, gets a call, or a session of it changes, so a short run
@@ -19,13 +21,22 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use controlroom_protocol::UnixMillis;
+use controlroom_protocol::agentd::methods::TerminalListMethod;
 use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::session::SessionSummary;
 use controlroom_protocol::ui::Schedule;
+use controlroom_protocol::{NoParams, UnixMillis};
 
 use super::{Verb, upgrade};
+use crate::agentd::client::{CallOptions, CallTimeout};
 use crate::hub::{Hub, HubState, Rest};
+
+/// How long before a schedule's due time its agent isn't stopped: about a cold boot, since the
+/// due time wakes it anyway.
+const SCHEDULE_LEAD: Duration = Duration::from_secs(120);
+
+/// How long the idle stop waits for an agent's daemon to list its terminals.
+const LIST_TERMINALS: Duration = Duration::from_secs(5);
 
 /// The earliest due time of `agent`'s enabled schedules (a pending one is due now).
 fn next_due(schedules: &[Schedule], agent: &AgentId, now: UnixMillis) -> Option<UnixMillis> {
@@ -42,7 +53,8 @@ fn next_due(schedules: &[Schedule], agent: &AgentId, now: UnixMillis) -> Option<
         .min()
 }
 
-/// Whether nothing of an agent runs or is about to within `window` (see the module doc).
+/// Whether nothing of an agent runs or is about to, for an idle window of `window` (see the
+/// module doc).
 fn quiet<'a>(
     synced: bool,
     sessions: impl Iterator<Item = &'a SessionSummary>,
@@ -51,10 +63,10 @@ fn quiet<'a>(
     now: UnixMillis,
     window: Duration,
 ) -> bool {
-    let window = i64::try_from(window.as_millis()).unwrap_or(i64::MAX);
+    let lead = i64::try_from(window.min(SCHEDULE_LEAD).as_millis()).unwrap_or(i64::MAX);
     synced
         && terminal_streams == 0
-        && next_due.is_none_or(|at| at.0 > now.0.saturating_add(window))
+        && next_due.is_none_or(|at| at.0 > now.0.saturating_add(lead))
         && upgrade::safe_point(sessions)
 }
 
@@ -96,12 +108,13 @@ pub(crate) fn stop_due(
 }
 
 /// Stops `name` if it is still due (looked at again under its lifecycle lock, so no wake or user
-/// action runs meanwhile): it is recorded as asleep, its daemon connection is dropped (its link
-/// doesn't dial a sleeping agent), and its VM unit is stopped. A stop `systemctl` refuses leaves
-/// it awake.
-pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) {
+/// action runs meanwhile) and its daemon lists no terminal: it is recorded as asleep, its daemon
+/// connection is dropped (its link doesn't dial a sleeping agent), and its VM unit is stopped.
+/// A terminal (or no answer) starts its idle window over. A stop `systemctl` refuses leaves it
+/// awake, with its window started over; then this returns true: its link must dial it again.
+pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) -> bool {
     let Some(systemctl) = &hub.services.systemctl else {
-        return;
+        return false;
     };
     let Some((unit, lock, window)) = hub.lock().agents.get(name).map(|a| {
         (
@@ -110,10 +123,16 @@ pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) {
             a.manifest.idle_stop_s,
         )
     }) else {
-        return;
+        return false;
     };
     // A lifecycle action runs: the next look decides again.
-    let Ok(_turn) = lock.try_lock() else { return };
+    let Ok(_turn) = lock.try_lock() else {
+        return false;
+    };
+    if has_terminals(hub, name).await {
+        restart_window(hub, name);
+        return false;
+    }
     let now = hub.services.tuning.clock.now();
     let schedules = hub.repo().schedules().list().unwrap_or_else(|e| {
         tracing::warn!(error = %e, "reading the schedules");
@@ -122,7 +141,7 @@ pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) {
     {
         let mut st = hub.lock();
         if !stop_due(&mut st, &schedules, name, now) {
-            return;
+            return false;
         }
         st.set_rest(&hub.repo(), name, Rest::Asleep, now);
         st.drop_connection(name);
@@ -131,7 +150,38 @@ pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) {
     if let Err(e) = systemctl.act(Verb::Stop, &unit).await {
         tracing::warn!(agent = %name, "stopping the idle agent: {e}");
         hub.lock().set_rest(&hub.repo(), name, Rest::Awake, now);
-        hub.agents_wake.notify_one();
+        restart_window(hub, name);
+        return true;
+    }
+    false
+}
+
+/// Whether `name`'s daemon lists a terminal, or can't say.
+async fn has_terminals(hub: &Hub, name: &AgentId) -> bool {
+    let Ok(client) = hub.agent_client(name) else {
+        return true;
+    };
+    let options = CallOptions {
+        timeout: CallTimeout::After(LIST_TERMINALS),
+        ..CallOptions::default()
+    };
+    match client
+        .call_with::<TerminalListMethod>(&NoParams {}, options)
+        .await
+    {
+        Ok(list) => !list.terminals.is_empty(),
+        Err(e) => {
+            tracing::warn!(agent = %name, "listing the terminals before an idle stop: {e}");
+            true
+        }
+    }
+}
+
+/// Starts `name`'s idle window over, now.
+fn restart_window(hub: &Hub, name: &AgentId) {
+    let now = hub.services.tuning.clock.now();
+    if let Some(entry) = hub.lock().agents.get_mut(name) {
+        entry.last_active = now;
     }
 }
 
@@ -195,6 +245,26 @@ mod tests {
             "a schedule within the window"
         );
         assert!(quiet_with(true, &[&idle], 0, due(60_001)), "one after it");
+    }
+
+    #[test]
+    fn only_a_schedule_due_within_the_lead_time_keeps_an_agent_awake() {
+        // An hourly schedule that last ran at :05, seen at :35 by a 30-minute window.
+        let now = UnixMillis(35 * 60_000);
+        let quiet_due = |at: i64| {
+            let idle = summary();
+            quiet(
+                true,
+                [&idle].into_iter(),
+                0,
+                Some(UnixMillis(at)),
+                now,
+                30 * MIN,
+            )
+        };
+        assert!(quiet_due(65 * 60_000), "due at the next :05");
+        assert!(quiet_due(now.0 + 120_001), "due after the lead time");
+        assert!(!quiet_due(now.0 + 120_000), "due within the lead time");
     }
 
     #[test]

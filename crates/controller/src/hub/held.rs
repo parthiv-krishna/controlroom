@@ -7,7 +7,8 @@
 //!   (its VM's unit failed, or it didn't wake in time) or the user stops it: the call fails as a
 //!   call to that agent would.
 //! - **Bound:** an agent holds at most [`crate::Tuning::max_held_calls`] calls; more are refused
-//!   with `busy`.
+//!   with `busy`. A UI request held so gives its place among its connection's concurrent
+//!   requests up ([`crate::rpc::release_permit`]).
 //! - **Read marks:** `session.mark_read` never wakes an agent (opening sessions to read them
 //!   would boot their VMs): while its agent sleeps, the mark is kept (the furthest per
 //!   session), shown at once in the session's summary, answered, and delivered when the agent's
@@ -81,6 +82,7 @@ impl Hub {
                     }
                     entry.held += 1;
                     held = Some(Held { hub: self, agent });
+                    crate::rpc::release_permit();
                 }
                 if state == AgentState::Sleeping {
                     let until = Instant::now() + self.services.tuning.wake_deadline;

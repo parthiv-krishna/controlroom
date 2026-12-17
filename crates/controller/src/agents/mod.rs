@@ -159,7 +159,8 @@ async fn read_manifest(path: &Path) -> Result<Vec<ManifestAgent>, String> {
 
 /// Looks at every agent's VM unit and configuration links, applies them to the hub, restarts
 /// agents whose configuration changed when they may be, and stops the idle ones. Returns the
-/// agents whose VM started since the last look.
+/// agents whose link must dial now: their VM started since the last look, or their idle stop
+/// was refused.
 async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     let agents: Vec<(AgentId, String, PathBuf)> = hub
         .lock()
@@ -238,7 +239,10 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
         }
     }
     for name in idle {
-        idle::stop(hub, &name).await;
+        // A refused stop left it awake: its link, parked for the sleep, dials it again.
+        if idle::stop(hub, &name).await {
+            started.push(name);
+        }
     }
     started
 }

@@ -120,8 +120,9 @@ pub fn write_manifest(path: &Path, agents: &[&FakeAgentd]) {
 
 /// A `systemctl` for the controller's lifecycle calls: `show` reports each unit's state from a
 /// file (inactive when there is none) and its invocation; `start`, `stop` and `restart` record
-/// the call and set the state (`start` and `restart` begin a new invocation). What the unit
-/// runs (a [`FakeAgentd`]) is the test's to start or stop.
+/// the call and set the state (`start` and `restart` begin a new invocation). The test can make
+/// a verb fail ([`FakeSystemctl::refuse`]) or wait ([`FakeSystemctl::hold`]) once recorded.
+/// What the unit runs (a [`FakeAgentd`]) is the test's to start or stop.
 pub struct FakeSystemctl {
     dir: tempfile::TempDir,
 }
@@ -145,9 +146,15 @@ done
 for unit in $units; do
   case $verb in
     show) printf 'Id=%s\nActiveState=%s\nInvocationID=%s\n\n' "$unit" "$(cat "$state/$unit" 2>/dev/null || echo inactive)" "$(cat "$state/$unit.invocation" 2>/dev/null)" ;;
-    start|restart) echo "$verb $unit" >> "$state/calls"; echo active > "$state/$unit"; wc -l < "$state/calls" > "$state/$unit.invocation" ;;
-    stop) echo "$verb $unit" >> "$state/calls"; echo inactive > "$state/$unit" ;;
+    start|restart|stop)
+      echo "$verb $unit" >> "$state/calls"
+      while [ -e "$state/hold-$verb" ]; do sleep 0.01; done
+      if [ -e "$state/refuse-$verb" ]; then echo "refused $verb $unit" >&2; exit 1; fi ;;
     *) echo "unknown verb $verb" >&2; exit 1 ;;
+  esac
+  case $verb in
+    start|restart) echo active > "$state/$unit"; wc -l < "$state/calls" > "$state/$unit.invocation" ;;
+    stop) echo inactive > "$state/$unit" ;;
   esac
 done
 "#,
@@ -165,6 +172,21 @@ done
     /// Sets a unit's state (`active`, `inactive`, `failed`).
     pub fn set(&self, unit: &str, state: &str) {
         std::fs::write(self.dir.path().join(unit), format!("{state}\n")).unwrap();
+    }
+
+    /// Makes every later `verb` (`start`, `stop`, `restart`) fail once recorded.
+    pub fn refuse(&self, verb: &str) {
+        std::fs::write(self.dir.path().join(format!("refuse-{verb}")), "").unwrap();
+    }
+
+    /// Makes every later `verb` wait, once recorded, until [`Self::release`].
+    pub fn hold(&self, verb: &str) {
+        std::fs::write(self.dir.path().join(format!("hold-{verb}")), "").unwrap();
+    }
+
+    /// Lets the held `verb`s go on.
+    pub fn release(&self, verb: &str) {
+        std::fs::remove_file(self.dir.path().join(format!("hold-{verb}"))).unwrap();
     }
 
     /// How often the units' states were asked for: one look of the agent manager each.

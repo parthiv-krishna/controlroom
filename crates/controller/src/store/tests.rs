@@ -354,3 +354,30 @@ fn an_agent_is_asleep_from_its_idle_stop_until_it_is_cleared() {
     asleep.clear(&alpha).unwrap();
     assert!(asleep.list().unwrap().is_empty());
 }
+
+#[test]
+fn an_agents_last_catalog_is_kept_per_owner_until_it_is_removed() {
+    use controlroom_protocol::agentd::ModelsCatalog;
+
+    let (store, owner) = store();
+    let other = OwnerId::new("other");
+    store.ensure_owner(&other).unwrap();
+    let repo = store.owner(&owner);
+    let catalogs = repo.agent_catalogs();
+    let alpha = AgentId::new("agent-alpha");
+    assert_eq!(catalogs.get(&alpha).unwrap(), None);
+    let mut catalog = ModelsCatalog {
+        error: Some("one account is signed out".into()),
+        ..ModelsCatalog::default()
+    };
+    catalogs.set(&alpha, &catalog).unwrap();
+    catalog.error = None;
+    catalogs.set(&alpha, &catalog).unwrap();
+    assert_eq!(catalogs.get(&alpha).unwrap(), Some(catalog));
+    assert_eq!(
+        store.owner(&other).agent_catalogs().get(&alpha).unwrap(),
+        None
+    );
+    catalogs.remove(&alpha).unwrap();
+    assert_eq!(catalogs.get(&alpha).unwrap(), None);
+}

@@ -228,13 +228,14 @@ impl Hub {
             client.close();
             return;
         };
+        let now = self.services.tuning.clock.now();
         entry.client = Some(client);
         entry.feed_synced = false;
         entry.incompatible = None;
-        entry.last_active = self.services.tuning.clock.now();
+        entry.last_active = now;
         // It is back after all.
         if matches!(entry.rest, Rest::NotWoken(_)) {
-            entry.rest = Rest::Awake;
+            st.set_rest(&self.repo(), agent, Rest::Awake, now);
         }
         st.refresh_agent(agent);
         let _ = st.bus.send(BusEvent::Agent { connected: true });
@@ -275,7 +276,8 @@ impl Hub {
             // A waking agent is back: the calls it holds go through.
             if matches!(entry.rest, Rest::Waking { .. }) {
                 tracing::info!(%agent, "the agent woke");
-                entry.rest = Rest::Awake;
+                let now = self.services.tuning.clock.now();
+                st.set_rest(&self.repo(), agent, Rest::Awake, now);
             }
             st.refresh_agent(agent);
         }
