@@ -5,8 +5,9 @@ controlroom is a self-hosted web app for supervising pi coding-agent sessions, r
 
 ## Scope decisions
 
-- **pi only.** ACP is out of the design: no AcpDriver, no pi-acp, no ACP fixtures or fake-agent ACP mode.
-  The `Driver` trait stays (PiDriver plus FakeDriver for tests).
+- **pi only, for now.** Other harnesses over ACP are later (spec §17): until then no AcpDriver, no pi-acp, no ACP
+  fixtures or fake-agent ACP mode. The `Driver` trait stays (PiDriver plus FakeDriver for tests). What else is later
+  (jobs, subagents and the mailbox, memory snapshots, file browsing, ...) is listed there too; don't build it unasked.
 - **Agents are microVMs.** Each agent is declared in its own Nix file and runs as a microVM (no NIC, vsock only) whose
   only way out is its egress proxy, which injects credentials on declared routes (spec §3, §11). The agent daemon runs
   inside, and pi as the VM's user `agent` with its builtin tools. Model accounts live in the accounts service on the
@@ -34,15 +35,22 @@ crates/accounts      bin controlroom-accounts (the accounts service: model accou
                      probes; its models socket and credentials socket)
 crates/agentd        bin controlroom-agentd (the agent daemon in an agent's VM: pi sessions as `agent`)
 crates/egress        bin controlroom-egress (one agent's egress proxy)
-crates/vsock         vsock ports, the hybrid vsock handshake; bin controlroom-vmbridge (the guest's egress bridge)
-crates/controller    client store, hub, UI API, attention, scheduler, the agent manager, agent daemon and accounts clients
-crates/web           bin controlroom-web (axum shell)
+crates/vsock         vsock ports, the hybrid vsock handshake; bins controlroom-vmbridge (the guest's egress bridge) and
+                     controlroom-vmnotify (the VM unit's notification filter)
+crates/controller    client store, hub, UI API, attention, scheduler, the agent manager (lifecycle, upgrades, idle stop),
+                     agent daemon links, terminal streams, the egress log reader, the accounts client
+crates/web           bin controlroom-web (axum shell: auth, hardening, WebSockets, terminal streams, push)
 crates/fake-agent    scriptable fake pi-RPC agent
 crates/fixture-tool  records and sanitizes pi-RPC transcripts
 crates/e2e           end-to-end tests: the controller with the real agent daemon and accounts service (test-only)
-web/                 Svelte 5 SPA
+extensions/pi        @controlroom/pi, the pi extension (ask_user, todo, notify_user)
+web/                 Svelte 5 SPA (e2e/: Playwright on the fixture build; e2e-vm/: the specs vm-e2e runs)
 fixtures/            sanitized recordings (committed)
-nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host module and guest), tests/
+docs/                architecture.html (the spec), protocol.md (the wire contract), deployment.md (the guide)
+nix/                 rust.nix, web.nix, pi.nix, extension.nix, module.nix, microvm/ (the agent host module and guest),
+                     examples/ (the deployment guide's example, shown verbatim in docs/deployment.md), tests/,
+                     concept-ban.* (the gate on removed concepts and use-case terms)
+scripts/             stress-tests.sh (repeats test suites under load)
 ```
 
 ## Commands
@@ -54,6 +62,12 @@ nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host mod
 - Dev shell: `nix develop` (Rust toolchain, cargo-nextest, Node 22, pnpm). Inside: `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt`.
 - UI: `cd web && pnpm install && pnpm check && pnpm test && pnpm build`.
   After changing `web/pnpm-lock.yaml`, set the `pnpmDeps` hash in `nix/web.nix` to `""`, build `.#web-dist`, and copy the reported hash back.
+- UI end to end on the fixture build (desktop and phone): `nix develop -c web/scripts/e2e.sh`.
+- Protocol: change types in `crates/protocol`, then regenerate the TypeScript with
+  `CONTROLROOM_UPDATE_TS=1 cargo test -p controlroom-protocol --test typescript`. `docs/protocol.md` names every method
+  of each API (`cargo test -p controlroom-protocol --test docs`; the `protocol-doc` check).
+- Deployment guide: its Nix blocks are the files in `nix/examples`, verbatim; `module-eval` evaluates them and checks
+  the copies. Edit both together.
 
 ## UI copy
 
@@ -89,7 +103,8 @@ nix/                 rust.nix, web.nix, module.nix, microvm/ (the agent host mod
 - **`README.md` is human-only:** never edit or commit it. Planning files stay uncommitted.
 - The root `Cargo.toml` is integrator-owned. Put dependencies in your crate's `Cargo.toml`; you may add a shared
   dependency to the root manifest only when several crates use it, and say so in your report.
-- Don't bump the version; the supervisor does it at merge (every daemon change bumps it).
+- Don't bump the version: it stays `0.1.0` until the first release (from then on the supervisor bumps it at merge for
+  every daemon change). Every binary reports it (`--version`).
 - Contract changes go through `crates/protocol`. Generated TypeScript in `web/src/lib/protocol` is read-only for the UI.
 - Tests are offline and deterministic: gate steps, not sleeps. Integration tests kill every process they spawn, even on failure.
 - Never install packages into your user environment with Nix. Never modify `~/.pi/agent`, home-manager-managed files
