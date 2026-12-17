@@ -20,6 +20,11 @@ models: Array<ModelChoice>,
  */
 models_error: string | null, 
 /**
+ * No agent has a catalog yet: each has slept since before it first ran, and a sleeping
+ * agent isn't woken for its catalog. `models` is empty until one has run.
+ */
+no_catalog: boolean, 
+/**
  * The defaults set here; they win over the agent's pi settings.
  */
 defaults: ModelDefaults, };

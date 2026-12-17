@@ -257,6 +257,10 @@ pub struct ModelsState {
     pub models: Vec<ModelChoice>,
     /// Why `models` may be incomplete (the agent or its pi couldn't be asked).
     pub models_error: Option<String>,
+    /// No agent has a catalog yet: each has slept since before it first ran, and a sleeping
+    /// agent isn't woken for its catalog. `models` is empty until one has run.
+    #[serde(default)]
+    pub no_catalog: bool,
     /// The defaults set here; they win over the agent's pi settings.
     pub defaults: ModelDefaults,
 }

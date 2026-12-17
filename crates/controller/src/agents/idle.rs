@@ -1,5 +1,5 @@
 //! The idle policy (spec §12, "Idle stop"): an agent idle for its `idle_stop_s` (declared
-//! in Nix, `idleStop`) is stopped to free its memory, and recorded as asleep; anything
+//! in Nix, `idleStop`) is stopped to free its memory: it sleeps, and anything
 //! addressed to it starts it again (`crate::Hub::agent_ready`).
 //!
 //! **Idle** means its feed is in sync with its daemon (so the controller sees its sessions as
@@ -108,7 +108,7 @@ pub(crate) fn stop_due(
 }
 
 /// Stops `name` if it is still due (looked at again under its lifecycle lock, so no wake or user
-/// action runs meanwhile) and its daemon lists no terminal: it is recorded as asleep, its daemon
+/// action runs meanwhile) and its daemon lists no terminal: it is marked asleep, its daemon
 /// connection is dropped (its link doesn't dial a sleeping agent), and its VM unit is stopped.
 /// A terminal (or no answer) starts its idle window over. A stop `systemctl` refuses leaves it
 /// awake, with its window started over; then this returns true: its link must dial it again.

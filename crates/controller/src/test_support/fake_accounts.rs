@@ -113,7 +113,7 @@ pub fn models_state() -> Value {
             "gateway": null, "test": null, "account": null, "account_of": null,
             "can_add_account": true, "usage": null
         }],
-        "models": [], "models_error": null,
+        "models": [], "models_error": null, "no_catalog": false,
         "defaults": {"provider": null, "model": null, "thinking": null}
     })
 }

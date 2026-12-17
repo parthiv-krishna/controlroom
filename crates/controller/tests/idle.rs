@@ -1,10 +1,12 @@
 //! Idle stop and start on demand against a fake agent daemon and a fake `systemctl`, on a manual
 //! clock: an agent idle for its window is stopped and sleeps (also across a controller restart,
-//! even one while it woke); each idle condition keeps it awake; a stop `systemctl` refuses leaves
-//! it running; a call to it starts it and is held until it is back, within a deadline and a
-//! bound, without holding up its connection's other calls; a due schedule wakes it; a read mark
-//! and closing a terminal wait for it without waking it; a stopped or failed agent is never
-//! started by a call; its last model catalog is shown while it sleeps.
+//! even one while it woke), and so does one never started or after a host reboot; each idle
+//! condition keeps it awake; a stop `systemctl` refuses leaves it running; a call to it starts
+//! it and is held until it is back, within a deadline and a bound, without holding up its
+//! connection's other calls; a due schedule wakes it; a read mark and closing a terminal wait
+//! for it without waking it; an agent the user stopped (also across a restart, until the user
+//! starts it) or a failed one is never started by a call; its last model catalog is shown while
+//! it sleeps.
 #![cfg(unix)]
 
 mod support;
@@ -360,16 +362,6 @@ async fn a_sleeping_agent_still_sleeps_after_a_controller_restart_and_wakes_on_d
     let answer = laptop.response(subscribe).await;
     assert!(answer.get("error").is_none(), "{answer}");
     wait_state(&mut laptop, "running").await;
-
-    // Stopped by the user, it stays stopped across a restart.
-    laptop.ok("agent.stop", json!({"agent": ALPHA})).await;
-    alpha.set_down(true);
-    wait_state(&mut laptop, "stopped").await;
-    drop(laptop);
-    controller.shutdown().await;
-    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
-    let mut laptop = ui(&controller, "laptop").await;
-    wait_state(&mut laptop, "stopped").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -466,6 +458,176 @@ async fn a_stopped_or_failed_agent_is_never_started_by_a_call() {
         [format!("stop {UNIT}")],
         "nothing started it"
     );
+}
+
+/// An agent whose VM was never started: its unit inactive, its daemon down, nothing recorded.
+async fn never_started() -> (FakeAgentd, FakeSystemctl) {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    alpha.set_down(true);
+    (alpha, FakeSystemctl::new())
+}
+
+/// The host rebooted (with the controller down): the VM doesn't run, and nothing is recorded
+/// about it.
+fn host_rebooted(systemctl: &FakeSystemctl, alpha: &FakeAgentd) {
+    systemctl.set(UNIT, "inactive");
+    alpha.set_down(true);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_never_started_agent_sleeps_and_a_call_wakes_it() {
+    let (alpha, systemctl) = never_started().await;
+    let (clock, _time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    // Like any sleeping agent, it has no terminals; asking doesn't wake it.
+    let terminals = laptop.ok("terminal.list", json!({"agent": ALPHA})).await;
+    assert_eq!(terminals, json!({"terminals": []}));
+    two_looks(&systemctl).await;
+    assert!(systemctl.calls().is_empty(), "started before a call");
+
+    // Its first session wakes it and waits for it; then a prompt is answered.
+    let create = laptop
+        .send("session.create", json!({"op_id": op(), "agent": ALPHA}))
+        .await;
+    wait_state(&mut laptop, "waking").await;
+    boots(&systemctl, &alpha).await;
+    let created = laptop.response(create).await;
+    assert!(created.get("error").is_none(), "{created}");
+    let id = created["result"]["session"]["id"].clone();
+    laptop
+        .ok(
+            "session.prompt",
+            json!({"op_id": op(), "id": id, "content": text("hello")}),
+        )
+        .await;
+    assert_eq!(alpha.prompts().len(), 1);
+    wait_state(&mut laptop, "running").await;
+    assert_eq!(systemctl.calls(), [format!("start {UNIT}")]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_host_reboot_an_agent_sleeps_and_a_prompt_wakes_it() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let systemctl = FakeSystemctl::new();
+    systemctl.set(UNIT, "active");
+    let (clock, _time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    drop(laptop);
+    controller.shutdown().await;
+    host_rebooted(&systemctl, &alpha);
+
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    let prompt = laptop
+        .send(
+            "session.prompt",
+            json!({"op_id": op(), "id": id, "content": text("still there?")}),
+        )
+        .await;
+    boots(&systemctl, &alpha).await;
+    let answer = laptop.response(prompt).await;
+    assert!(answer.get("error").is_none(), "{answer}");
+    assert_eq!(alpha.prompts().len(), 1);
+    wait_state(&mut laptop, "running").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_agent_the_user_stopped_stays_stopped_across_a_restart_until_the_user_starts_it() {
+    let (alpha, systemctl) = idle_agent().await;
+    let (clock, _time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    laptop.ok("agent.stop", json!({"agent": ALPHA})).await;
+    alpha.set_down(true);
+    wait_state(&mut laptop, "stopped").await;
+    drop(laptop);
+    controller.shutdown().await;
+
+    // Across a controller restart, a call doesn't start it.
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "stopped").await;
+    let prompt = |text_: &str| json!({"op_id": op(), "id": id, "content": text(text_)});
+    laptop
+        .err("session.prompt", prompt("hi"), "agent_stopped")
+        .await;
+    two_looks(&systemctl).await;
+    assert_eq!(
+        systemctl.calls(),
+        [format!("stop {UNIT}")],
+        "nothing started it"
+    );
+
+    // The user starts it: the stop is over, also for the next host reboot.
+    laptop.ok("agent.start", json!({"agent": ALPHA})).await;
+    alpha.set_down(false);
+    wait_state(&mut laptop, "running").await;
+    laptop.ok("session.prompt", prompt("back")).await;
+    assert_eq!(alpha.prompts().len(), 1);
+    drop(laptop);
+    controller.shutdown().await;
+    host_rebooted(&systemctl, &alpha);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_host_reboot_a_due_schedule_wakes_its_agent() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let systemctl = FakeSystemctl::new();
+    systemctl.set(UNIT, "active");
+    let (clock, time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "running").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    let schedule = laptop
+        .ok(
+            "schedules.create",
+            json!({"session_id": id, "name": "inbox", "spec": {"kind": "interval", "every_s": 3600},
+                   "timezone": "UTC", "message": "check"}),
+        )
+        .await;
+    drop(laptop);
+    controller.shutdown().await;
+    host_rebooted(&systemctl, &alpha);
+
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    time.set(UnixMillis(schedule["next_run"].as_i64().unwrap()));
+    boots(&systemctl, &alpha).await;
+    let sid = schedule["id"].as_str().unwrap().to_owned();
+    laptop
+        .wait("the run", |m| {
+            m.schedules[&sid]["recent_runs"][0]["outcome"] == "fired"
+        })
+        .await;
+    let prompts = alpha.prompts();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0]["origin"]["kind"], "schedule");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -589,11 +751,54 @@ async fn settings_models_show_a_sleeping_agents_last_catalog_without_waking_it()
     wait_state(&mut laptop, "sleeping").await;
     let state = laptop.ok("models.list", json!({})).await;
     assert_eq!(
-        (&state["models"], &state["models_error"]),
-        (&models, &Value::Null)
+        (
+            &state["models"],
+            &state["models_error"],
+            &state["no_catalog"]
+        ),
+        (&models, &Value::Null, &json!(false))
     );
     two_looks(&systemctl).await;
     assert!(!started(&systemctl), "asking for its models woke it");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn settings_models_of_an_agent_that_never_ran_have_no_catalog_yet_and_no_error() {
+    let (alpha, systemctl) = never_started().await;
+    alpha.answer_with(
+        "models.catalog",
+        json!({"models": [{"provider": "mock", "id": "m", "name": "M", "reasoning": false}],
+               "error": null, "usage": {}}),
+    );
+    let accounts = FakeAccounts::start().await;
+    let (clock, _time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = configured(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    config.accounts_socket = Some(accounts.socket().to_owned());
+    let controller = Controller::start(config).unwrap();
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+    let state = laptop.ok("models.list", json!({})).await;
+    assert_eq!(
+        (
+            &state["models"],
+            &state["models_error"],
+            &state["no_catalog"]
+        ),
+        (&json!([]), &Value::Null, &json!(true))
+    );
+    two_looks(&systemctl).await;
+    assert!(!started(&systemctl), "asking for its models woke it");
+
+    // Once it ran, its catalog is there.
+    laptop.ok("agent.start", json!({"agent": ALPHA})).await;
+    boots(&systemctl, &alpha).await;
+    wait_state(&mut laptop, "running").await;
+    let state = laptop.ok("models.list", json!({})).await;
+    assert_eq!(
+        (&state["models"][0]["id"], &state["no_catalog"]),
+        (&json!("m"), &json!(false))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

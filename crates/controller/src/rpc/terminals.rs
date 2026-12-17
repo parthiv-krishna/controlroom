@@ -13,7 +13,6 @@ use controlroom_protocol::{Ack, ErrorData, NoParams, Resource, RpcError};
 use super::Conn;
 use super::passthrough::{agentd_error, device};
 use crate::errors::internal;
-use crate::hub::Rest;
 use crate::limits::{bound_terminal, bound_terminals};
 
 /// `terminal.open`.
@@ -39,7 +38,7 @@ pub(super) async fn open(conn: &Conn, p: UiTerminalOpenParams) -> Result<Termina
 /// `terminal.list`: none while the agent is stopped, failed, asleep or waking.
 pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, RpcError> {
     let hub = &conn.hub;
-    let asleep = matches!(hub.rest(agent), Some(Rest::Asleep | Rest::Waking { .. }));
+    let asleep = hub.asleep(agent);
     let client = match hub.agent_client(agent) {
         Ok(client) => client,
         Err(e)
@@ -81,7 +80,7 @@ pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError
             format!("agent {} has no terminal {}", p.agent, p.id),
         ));
     }
-    if matches!(hub.rest(&p.agent), Some(Rest::Asleep | Rest::Waking { .. })) {
+    if hub.asleep(&p.agent) {
         hub.terminal_ended(p.id);
         return Ok(Ack {});
     }

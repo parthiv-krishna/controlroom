@@ -1,6 +1,6 @@
 //! The declared agents as a hub sees them: each one's manifest entry, the connection to its
-//! agent daemon, its VM unit's state and configuration links, what the idle policy did to it
-//! ([`Rest`]), and the state the UI shows ([`Agent`]). The agent manager (`crate::agents`) and
+//! agent daemon, its VM unit's state and configuration links, what the user or the idle policy
+//! did to it ([`Rest`]), and the state the UI shows ([`Agent`]). The agent manager (`crate::agents`) and
 //! the links (`crate::agentd`) fill it in.
 
 use std::collections::{BTreeMap, HashSet};
@@ -20,23 +20,26 @@ use crate::agentd::client::DaemonClient;
 use crate::agents::{ConfigLinks, UnitState, UnitStatus};
 use crate::store::OwnerRepo;
 
-/// What the idle policy did to an agent (spec §12, "Idle stop"). Anything but `Awake` is
-/// recorded in the store, so a controller restarted meanwhile takes the agent for asleep (and a
-/// call wakes it again) rather than for stopped.
+/// What the user or the idle policy did to an agent (spec §12, "Idle stop"). An agent whose VM
+/// doesn't run sleeps unless the user stopped it: never started, after a host reboot, or stopped
+/// by the idle policy, a call to it wakes it. Only `Stopped` is recorded in the store, so a
+/// restarted controller still tells the two apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Rest {
-    /// Nothing: the agent's state is its VM's and its link's.
+    /// Nothing: the agent's state is its VM's and its link's (a VM that doesn't run sleeps).
     Awake,
     /// The idle policy stopped it: a call to it wakes it.
     Asleep,
-    /// A call (or the user) started it while it slept: calls are held until its feed is in
-    /// sync, and it failed to wake if it isn't back `until`.
+    /// A call or the user started it while it slept: calls are held until its feed is in sync,
+    /// and it failed to wake if it isn't back `until`.
     Waking {
         /// When it fails to wake.
         until: Instant,
     },
     /// It failed to wake, and why; until it connects, its VM starts anew or the user acts.
     NotWoken(String),
+    /// The user stopped it: nothing but the user starts it (a VM started anyway ends it).
+    Stopped,
 }
 
 /// One declared agent.
@@ -60,7 +63,7 @@ pub(crate) struct AgentEntry {
     pub incompatible: Option<String>,
     /// The declared configuration a restart was asked for; not asked again for the same one.
     pub restarted_for: Option<PathBuf>,
-    /// What the idle policy did to it.
+    /// What the user or the idle policy did to it.
     pub rest: Rest,
     /// Calls waiting for it to wake.
     pub held: usize,
@@ -82,7 +85,7 @@ pub(crate) struct AgentEntry {
 impl AgentEntry {
     fn new(
         manifest: ManifestAgent,
-        asleep: bool,
+        stopped: bool,
         catalog: Option<ModelsCatalog>,
         now: UnixMillis,
     ) -> Self {
@@ -96,7 +99,7 @@ impl AgentEntry {
             links: ConfigLinks::default(),
             incompatible: None,
             restarted_for: None,
-            rest: if asleep { Rest::Asleep } else { Rest::Awake },
+            rest: if stopped { Rest::Stopped } else { Rest::Awake },
             held: 0,
             last_active: now,
             lifecycle_lock: Arc::default(),
@@ -123,7 +126,10 @@ impl AgentEntry {
                 }
                 _ if self.client.is_some() => (AgentState::Running, None),
                 _ => match (self.unit.state, &self.incompatible) {
-                    (UnitState::Inactive, _) => (AgentState::Stopped, None),
+                    (UnitState::Inactive, _) if self.rest == Rest::Stopped => {
+                        (AgentState::Stopped, None)
+                    }
+                    (UnitState::Inactive, _) => (AgentState::Sleeping, None),
                     (UnitState::Failed, _) => unit_failed(),
                     (_, Some(why)) => (AgentState::Failed, Some(why.clone())),
                     (_, None) => (AgentState::Starting, None),
@@ -191,9 +197,9 @@ impl HubState {
         self.agents_changed.send_replace(());
     }
 
-    /// Sets what the idle policy did to `name`, recording in the store whether it is anything but
-    /// awake (a store that can't be written is logged: the agent is then taken for stopped after
-    /// a restart), and emits its state.
+    /// Sets what the user or the idle policy did to `name`, recording in the store whether the
+    /// user stopped it (a store that can't be written is logged: after a restart, the agent is
+    /// then taken for sleeping, or for stopped), and emits its state.
     pub(crate) fn set_rest(
         &mut self,
         repo: &OwnerRepo<'_>,
@@ -204,23 +210,22 @@ impl HubState {
         let Some(entry) = self.agents.get_mut(name) else {
             return;
         };
-        let (was, is) = (entry.rest != Rest::Awake, rest != Rest::Awake);
+        let (was, is) = (entry.rest == Rest::Stopped, rest == Rest::Stopped);
         entry.rest = rest;
         let saved = match (was, is) {
-            (false, true) => repo.asleep_agents().set(name, now),
-            (true, false) => repo.asleep_agents().clear(name),
+            (false, true) => repo.stopped_agents().set(name, now),
+            (true, false) => repo.stopped_agents().clear(name),
             _ => Ok(()),
         };
         if let Err(e) = saved {
-            tracing::warn!(agent = %name, error = %e, "recording whether the agent is asleep");
+            tracing::warn!(agent = %name, error = %e, "recording whether the user stopped the agent");
         }
         self.refresh_agent(name);
     }
 
-    /// Takes the manifest's agents: new ones are added (asleep if the store says so, with their
-    /// last catalog), gone ones removed with their sessions (from the feed only: their ids stay
-    /// theirs) and catalogs, changed
-    /// declarations replaced. Returns the agents whose link must (re)start: new ones and those
+    /// Takes the manifest's agents: new ones are added (stopped if the store says the user
+    /// stopped them, with their last catalog), gone ones removed with their sessions (from the
+    /// feed only: their ids stay theirs), catalogs and stop marks, changed declarations replaced. Returns the agents whose link must (re)start: new ones and those
     /// whose vsock socket moved.
     pub(crate) fn set_agents(
         &mut self,
@@ -245,6 +250,9 @@ impl HubState {
             if let Err(e) = repo.agent_catalogs().remove(&name) {
                 tracing::warn!(agent = %name, error = %e, "forgetting the agent's catalog");
             }
+            if let Err(e) = repo.stopped_agents().clear(&name) {
+                tracing::warn!(agent = %name, error = %e, "forgetting the agent's stop");
+            }
             self.emit(StateEvent::AgentRemoved { name });
             self.agents_changed.send_replace(());
         }
@@ -261,10 +269,10 @@ impl HubState {
                 }
                 None => {
                     tracing::info!(agent = %name, "agent declared");
-                    let asleep = repo
-                        .asleep_agents()
+                    let stopped = repo
+                        .stopped_agents()
                         .list()
-                        .inspect_err(|e| tracing::warn!(error = %e, "reading the sleeping agents"))
+                        .inspect_err(|e| tracing::warn!(error = %e, "reading the stopped agents"))
                         .unwrap_or_default()
                         .contains(&name);
                     let catalog = repo
@@ -272,7 +280,7 @@ impl HubState {
                         .get(&name)
                         .inspect_err(|e| tracing::warn!(error = %e, "reading the agent's catalog"))
                         .unwrap_or_default();
-                    let entry = AgentEntry::new(manifest, asleep, catalog, now);
+                    let entry = AgentEntry::new(manifest, stopped, catalog, now);
                     self.agents.insert(name.clone(), entry);
                     self.restore_agent_sessions(&name);
                     relink.push(name.clone());

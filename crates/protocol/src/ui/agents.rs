@@ -11,14 +11,16 @@ use crate::ids::AgentId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
-    /// The VM is stopped (by the user, or it never started). Calls to the agent fail with
-    /// `agent_stopped` until it is started.
+    /// The user stopped the VM (`agent.stop`). Calls to the agent fail with `agent_stopped` until
+    /// the user starts it.
     Stopped,
-    /// The idle policy stopped the VM (the agent was idle for its `idle_stop_s`). A call to the
-    /// agent wakes it: the controller starts it and holds the call until it is back.
+    /// The VM doesn't run, and the user didn't stop it: it never started, the host rebooted, or
+    /// the idle policy stopped it (the agent was idle for its `idle_stop_s`). A call to the agent
+    /// wakes it: the controller starts it and holds the call until it is back.
     Sleeping,
-    /// The VM is starting because something was addressed to the sleeping agent; calls to it
-    /// are held until it is back (each at most 60 s, then `agent_starting`).
+    /// The VM is starting because something was addressed to the sleeping agent, or the user
+    /// started it; calls to it are held until it is back (each at most 60 s, then
+    /// `agent_starting`).
     Waking,
     /// The VM is starting (or running) and its agent daemon isn't connected yet. Calls to the
     /// agent fail with `timeout`.

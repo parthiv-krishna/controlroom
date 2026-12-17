@@ -14,9 +14,10 @@
 //! - stops agents that were idle for their idle window ([`idle`]): they sleep.
 //!
 //! The user starts, stops and restarts agents through the UI API (`agent.*`, [`act`]); nothing
-//! else starts a stopped agent. A sleeping one is woken by anything addressed to it ([`wake`],
-//! `crate::Hub::agent_ready`). Lifecycle actions on one agent's VM unit (the user's, idle stops
-//! and wakes) take turns.
+//! else starts an agent the user stopped. Any other agent whose VM doesn't run sleeps (never
+//! started, after a host reboot, or stopped by the idle policy) and is woken by anything
+//! addressed to it ([`wake`], `crate::Hub::agent_ready`). Lifecycle actions on one agent's VM
+//! unit (the user's, idle stops and wakes) take turns.
 
 mod idle;
 mod systemd;
@@ -160,9 +161,10 @@ async fn read_manifest(path: &Path) -> Result<Vec<ManifestAgent>, String> {
 /// Looks at every agent's VM unit and configuration links, applies them to the hub, restarts
 /// agents whose configuration changed when they may be, and stops the idle ones. Returns the
 /// agents whose link must dial now: their VM started since the last look, or their idle stop
-/// was refused.
+/// was refused. An agent whose lifecycle action runs is looked at next time: its unit's state,
+/// read meanwhile, may predate the action.
 async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
-    let agents: Vec<(AgentId, String, PathBuf)> = hub
+    let locks: Vec<(AgentId, String, PathBuf, Arc<tokio::sync::Mutex<()>>)> = hub
         .lock()
         .agents
         .values()
@@ -171,7 +173,16 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
                 a.manifest.name.clone(),
                 a.manifest.vm_unit.clone(),
                 PathBuf::from(&a.manifest.vm_state_dir),
+                a.lifecycle_lock.clone(),
             )
+        })
+        .collect();
+    // Each agent's turn is held from before its unit's state is read until that is applied.
+    let agents: Vec<_> = locks
+        .into_iter()
+        .filter_map(|(name, unit, dir, lock)| {
+            let turn = lock.try_lock_owned().ok()?;
+            Some((name, unit, dir, turn))
         })
         .collect();
     if agents.is_empty() {
@@ -179,7 +190,7 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     }
     let units = match &hub.services.systemctl {
         Some(systemctl) => {
-            let names: Vec<&str> = agents.iter().map(|(_, unit, _)| unit.as_str()).collect();
+            let names: Vec<&str> = agents.iter().map(|(_, unit, ..)| unit.as_str()).collect();
             systemctl.states(&names).await.unwrap_or_else(|e| {
                 tracing::warn!("the agents' VM units: {e}");
                 HashMap::new()
@@ -194,7 +205,7 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     let mut started = Vec::new();
     let mut restarts = Vec::new();
     let mut idle = Vec::new();
-    for (name, unit, dir) in agents {
+    for (name, unit, dir, _turn) in agents {
         let links = ConfigLinks::read(&dir).await;
         let status = units.get(&unit).cloned().unwrap_or_default();
         let now = hub.services.tuning.clock.now();
@@ -247,12 +258,14 @@ async fn observe(hub: &Arc<Hub>) -> Vec<AgentId> {
     started
 }
 
-/// What the idle policy's mark on an agent becomes after a look at its VM unit, if it changes:
-/// a VM started anew (by someone else) ends its sleep or a failed wake; a waking agent whose
-/// unit failed, or that isn't back in time, failed to wake.
+/// What the mark on an agent becomes after a look at its VM unit, if it changes: a VM started
+/// anew (by someone else, or at the host's boot) ends its sleep, a failed wake or the user's
+/// stop; a waking agent whose unit failed, or that isn't back in time, failed to wake.
 fn rest_seen(rest: &Rest, before: &UnitStatus, now: &UnitStatus) -> Option<Rest> {
     match rest {
-        Rest::Asleep | Rest::NotWoken(_) if now.started_since(before) => Some(Rest::Awake),
+        Rest::Asleep | Rest::NotWoken(_) | Rest::Stopped if now.started_since(before) => {
+            Some(Rest::Awake)
+        }
         Rest::Waking { .. } if now.state == UnitState::Failed => Some(Rest::NotWoken(
             "its VM's unit failed while it woke".to_owned(),
         )),
@@ -288,8 +301,9 @@ fn restart_due(st: &mut crate::hub::HubState, name: &AgentId) -> Option<&'static
 }
 
 /// The user's lifecycle actions (`agent.start`, `agent.stop`, `agent.restart`): runs `verb` on
-/// `name`'s VM unit and looks at the agents again right after. They end what the idle policy
-/// did, except that starting a sleeping agent wakes it (calls to it are held meanwhile).
+/// `name`'s VM unit and looks at the agents again right after. A stop is recorded: nothing but
+/// the user starts the agent again. A start or restart ends the stop and what the idle policy
+/// did; one of an agent whose VM doesn't run wakes it (calls to it are held meanwhile).
 pub(crate) async fn act(hub: &Hub, name: &AgentId, verb: Verb) -> Result<(), RpcError> {
     let (unit, lock) = hub
         .lock()
@@ -306,21 +320,31 @@ pub(crate) async fn act(hub: &Hub, name: &AgentId, verb: Verb) -> Result<(), Rpc
     let _turn = lock.lock().await;
     // What it becomes, set before its unit changes (a look meanwhile sees it right).
     let now = hub.services.tuning.clock.now();
-    let waking =
-        verb == Verb::Start && matches!(hub.rest(name), Some(Rest::Asleep | Rest::Waking { .. }));
-    let rest = if waking {
-        Rest::Waking {
+    let Some((before, down)) = hub.lock().agents.get(name).map(|a| {
+        let down = matches!(a.rest, Rest::Asleep | Rest::Waking { .. })
+            || a.unit.state == UnitState::Inactive;
+        (a.rest.clone(), down)
+    }) else {
+        return Err(invalid_params(format!("no agent {name} is declared")));
+    };
+    let waking = verb != Verb::Stop && down;
+    let rest = match verb {
+        Verb::Stop => Rest::Stopped,
+        _ if waking => Rest::Waking {
             until: Instant::now() + hub.services.tuning.wake_deadline,
-        }
-    } else {
-        Rest::Awake
+        },
+        _ => Rest::Awake,
     };
     hub.lock().set_rest(&hub.repo(), name, rest, now);
     if let Err(e) = systemctl.act(verb, &unit).await {
-        if waking {
-            let why = format!("it couldn't be started: {e}");
-            hub.lock()
-                .set_rest(&hub.repo(), name, Rest::NotWoken(why), now);
+        // A refused stop leaves the agent as it was; a refused wake failed.
+        let rest = match verb {
+            Verb::Stop => Some(before),
+            _ if waking => Some(Rest::NotWoken(format!("it couldn't be started: {e}"))),
+            _ => None,
+        };
+        if let Some(rest) = rest {
+            hub.lock().set_rest(&hub.repo(), name, rest, now);
         }
         return Err(crate::errors::internal(e));
     }

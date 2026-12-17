@@ -194,8 +194,8 @@ pub enum ErrorData {
         /// When it connected.
         connected_since: UnixMillis,
     },
-    /// UI API: the call needs an agent that is stopped; nothing starts it but the
-    /// user (`agent.start`). (A call to an agent the idle policy stopped starts it instead.)
+    /// UI API: the call needs an agent the user stopped; nothing starts it but the user
+    /// (`agent.start`). (A call to a sleeping agent starts it instead.)
     AgentStopped {
         /// The agent.
         agent: AgentId,
@@ -209,9 +209,9 @@ pub enum ErrorData {
         /// Why it failed.
         reason: String,
     },
-    /// UI API: the call woke its agent (asleep: the idle policy stopped it) and waited for it,
-    /// but the agent wasn't back within the deadline (60 s). The call never reached the agent:
-    /// it is safe to make again.
+    /// UI API: the call waited for its agent to wake (a call wakes a sleeping agent), but the
+    /// agent wasn't back within the deadline (60 s). The call never reached the agent: it is
+    /// safe to make again.
     AgentStarting {
         /// The agent.
         agent: AgentId,

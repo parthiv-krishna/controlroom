@@ -191,6 +191,7 @@ impl Models {
             providers: rows(&ctx),
             models: Vec::new(),
             models_error: None,
+            no_catalog: false,
             defaults: ctx.stored.defaults.clone(),
         })
     }

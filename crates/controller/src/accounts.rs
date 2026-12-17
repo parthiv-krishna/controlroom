@@ -33,7 +33,7 @@ use serde_json::Value;
 use tokio::net::UnixStream;
 
 use crate::agentd::client::{CallError, CallOptions, CallTimeout, ClientOptions, DaemonClient};
-use crate::hub::{Hub, Rest};
+use crate::hub::Hub;
 
 /// The accounts service's models API.
 pub(crate) struct Accounts {
@@ -171,17 +171,16 @@ pub(crate) async fn reconfigure(hub: &Hub) {
 
 /// Puts the agents' catalogs (their pi's models, each account's usage by their sessions) into
 /// `state`: the models any agent offers, and usage summed over the agents. An agent that can't
-/// be asked is named in `models_error` (with one agent, the error alone).
+/// be asked is named in `models_error` (with one agent, the error alone). A sleeping agent isn't
+/// woken: its last catalog stands in, and one that never ran has none yet (not an error; when
+/// no agent has one, `no_catalog` says so).
 pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsState {
     let declared: Vec<AgentId> = hub.lock().agents.keys().cloned().collect();
     let catalogs = futures::future::join_all(declared.iter().map(|agent| async move {
         let catalog = match hub.agent_client(agent) {
-            Err(_) if matches!(hub.rest(agent), Some(Rest::Asleep | Rest::Waking { .. })) => hub
-                .lock()
-                .agents
-                .get(agent)
-                .and_then(|a| a.catalog.clone())
-                .ok_or_else(|| "The agent is asleep".to_owned()),
+            Err(_) if hub.asleep(agent) => {
+                Ok(hub.lock().agents.get(agent).and_then(|a| a.catalog.clone()))
+            }
             Err(_) => Err("Can't reach the agent".to_owned()),
             Ok(agentd) => agentd
                 .call_with::<ModelsCatalogGet>(
@@ -192,6 +191,7 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
                     },
                 )
                 .await
+                .map(Some)
                 .map_err(|e| format!("the agent's models: {e}")),
         };
         (agent, catalog)
@@ -199,6 +199,7 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
     .await;
     let mut usage: BTreeMap<String, AccountUsage> = BTreeMap::new();
     let mut errors = Vec::new();
+    let mut none_yet = 0;
     state.models.clear();
     for (agent, catalog) in catalogs {
         let name = |e: String| {
@@ -209,7 +210,8 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
             }
         };
         match catalog {
-            Ok(mut catalog) => {
+            Ok(None) => none_yet += 1,
+            Ok(Some(mut catalog)) => {
                 crate::limits::bound_catalog(&mut catalog);
                 remember_catalog(hub, agent, &catalog);
                 for model in catalog.models {
@@ -236,6 +238,7 @@ pub(crate) async fn with_catalog(hub: &Hub, mut state: ModelsState) -> ModelsSta
         errors.push("Can't reach the agent".to_owned());
     }
     state.models_error = (!errors.is_empty()).then(|| errors.join("; "));
+    state.no_catalog = !declared.is_empty() && none_yet == declared.len();
     for provider in &mut state.providers {
         provider.usage = usage.get(&provider.id).copied();
     }

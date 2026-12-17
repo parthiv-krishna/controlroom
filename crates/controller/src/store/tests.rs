@@ -333,26 +333,26 @@ fn a_sessions_last_summary_is_saved_with_its_id_and_goes_with_it() {
 }
 
 #[test]
-fn an_agent_is_asleep_from_its_idle_stop_until_it_is_cleared() {
+fn an_agent_is_stopped_from_the_users_stop_until_it_is_cleared() {
     let (store, owner) = store();
     let other = OwnerId::new("other");
     store.ensure_owner(&other).unwrap();
-    let asleep = store.owner(&owner);
-    let asleep = asleep.asleep_agents();
+    let repo = store.owner(&owner);
+    let stopped = repo.stopped_agents();
     let alpha = AgentId::new("agent-alpha");
-    asleep.set(&alpha, UnixMillis(1)).unwrap();
-    asleep.set(&alpha, UnixMillis(2)).unwrap();
-    assert_eq!(asleep.list().unwrap(), std::slice::from_ref(&alpha));
+    stopped.set(&alpha, UnixMillis(1)).unwrap();
+    stopped.set(&alpha, UnixMillis(2)).unwrap();
+    assert_eq!(stopped.list().unwrap(), std::slice::from_ref(&alpha));
     assert!(
         store
             .owner(&other)
-            .asleep_agents()
+            .stopped_agents()
             .list()
             .unwrap()
             .is_empty()
     );
-    asleep.clear(&alpha).unwrap();
-    assert!(asleep.list().unwrap().is_empty());
+    stopped.clear(&alpha).unwrap();
+    assert!(stopped.list().unwrap().is_empty());
 }
 
 #[test]

@@ -1,5 +1,5 @@
-//! Start on demand (spec §12): a call addressed to an agent the idle policy stopped wakes
-//! it and is held until the agent is back.
+//! Start on demand (spec §12): a call addressed to a sleeping agent (its VM doesn't run, and the
+//! user didn't stop it) wakes it and is held until the agent is back.
 //!
 //! - **Holding:** the call waits until the agent's daemon is connected and its sessions feed is
 //!   in sync (the agent shows `running` again), at most [`crate::Tuning::wake_deadline`]; then
@@ -109,9 +109,18 @@ impl Hub {
         }
     }
 
-    /// What the idle policy did to `agent` (`None` if it isn't declared).
+    /// What the user or the idle policy did to `agent` (`None` if it isn't declared).
     pub(crate) fn rest(&self, agent: &AgentId) -> Option<Rest> {
         self.lock().agents.get(agent).map(|a| a.rest.clone())
+    }
+
+    /// Whether `agent` sleeps or wakes: what lived in its VM (terminals, the catalog) isn't
+    /// there to ask.
+    pub(crate) fn asleep(&self, agent: &AgentId) -> bool {
+        self.lock()
+            .agents
+            .get(agent)
+            .is_some_and(|a| matches!(a.info().state, AgentState::Sleeping | AgentState::Waking))
     }
 
     /// Keeps `session.mark_read` for its agent's next connection while the agent sleeps, and
@@ -122,7 +131,7 @@ impl Hub {
         let mut st = self.lock();
         let agent = st.sessions.agent_of(params.id)?.clone();
         let entry = st.agents.get_mut(&agent)?;
-        if entry.rest != Rest::Asleep {
+        if entry.info().state != AgentState::Sleeping {
             return None;
         }
         let kept = entry.read_marks.get(&params.id).map(|m| m.seq);

@@ -14,7 +14,6 @@
 //! the user to delete it.
 
 mod agent_catalogs;
-mod asleep_agents;
 mod auth_sessions;
 mod contact_grants;
 mod devices;
@@ -23,6 +22,7 @@ mod push;
 mod schedules;
 mod schema;
 mod session_agents;
+mod stopped_agents;
 mod tasks;
 #[cfg(test)]
 mod tests;
@@ -38,7 +38,6 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use agent_catalogs::AgentCatalogs;
-pub use asleep_agents::AsleepAgents;
 pub use auth_sessions::{AuthSessionLookup, AuthSessionRow, AuthSessions, NewAuthSession};
 pub use contact_grants::ContactGrants;
 pub use devices::Devices;
@@ -46,6 +45,7 @@ pub use prefs::Prefs;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
 pub use schedules::{NewSchedule, Schedules, Timing};
 pub use session_agents::{Claim, OwnedSession, SessionAgents};
+pub use stopped_agents::StoppedAgents;
 pub use tasks::{NewTask, Tasks};
 
 /// Errors from the client store.
@@ -259,9 +259,9 @@ impl OwnerRepo<'_> {
         Prefs::new(self.store, &self.owner)
     }
 
-    /// The agents the idle policy stopped.
-    pub fn asleep_agents(&self) -> AsleepAgents<'_> {
-        AsleepAgents::new(self.store, &self.owner)
+    /// The agents the user stopped.
+    pub fn stopped_agents(&self) -> StoppedAgents<'_> {
+        StoppedAgents::new(self.store, &self.owner)
     }
 
     /// The agents' last model catalogs.
