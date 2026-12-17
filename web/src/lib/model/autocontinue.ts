@@ -8,7 +8,7 @@ import type { AutoContinueInfo, AutoContinueStatus } from '../protocol';
 export const AC_WAITING: ReadonlySet<AutoContinueStatus> = new Set(['paused', 'stalled', 'budget']);
 
 /** What the switch shows. */
-export interface AcSwitch {
+interface AcSwitch {
   /** Enabled and not paused. */
   on: boolean;
   /** Enabled but paused: shown as off. */

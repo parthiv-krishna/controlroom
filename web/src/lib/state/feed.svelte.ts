@@ -5,7 +5,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { Agent, ContactGrant, Device, Schedule, StateChange, StateCursor, StateSnapshot, Task, UiSessionSummary } from '../protocol';
 
-export type ApplyResult = 'applied' | 'gap';
+type ApplyResult = 'applied' | 'gap';
 
 export class StateFeed {
   /** Every agent's sessions by id, each with its agent. */

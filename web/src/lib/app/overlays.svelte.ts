@@ -1,7 +1,7 @@
 // In-app replacements for window.confirm/prompt, and toasts. No native dialogs anywhere.
 import type { SessionRef } from './view.svelte';
 
-export interface DialogRequest {
+interface DialogRequest {
   kind: 'confirm' | 'ask';
   title: string;
   body?: string;
@@ -37,7 +37,7 @@ export class Dialogs {
   }
 }
 
-export interface Toast {
+interface Toast {
   id: number;
   text: string;
   level: 'info' | 'ok' | 'warn' | 'error';
@@ -48,7 +48,7 @@ export interface Toast {
 }
 
 /** What a toast offers besides its text. */
-export interface ToastOffer {
+interface ToastOffer {
   session?: SessionRef;
   agent?: string;
 }

@@ -49,13 +49,13 @@ const before = (a: ItemCell, seqFrom: number, arrival: number): boolean =>
  * totals; the raw view still has each one) and kinds this UI doesn't know (their records are in the
  * raw view).
  */
-export const hiddenInTimeline = (item: TimelineItem): boolean => item.kind === 'usage' || item.kind === 'unknown';
+const hiddenInTimeline = (item: TimelineItem): boolean => item.kind === 'usage' || item.kind === 'unknown';
 
 /** An event's source: what a message the system wrote for the agent came from. */
 export type EventOrigin = Extract<MessageOrigin, { kind: 'schedule' | 'inject' | 'auto_continue' }>;
 
 /** A user message's origin when the system wrote it (not the user), else null. */
-export function eventOrigin(origin: MessageOrigin | null): EventOrigin | null {
+function eventOrigin(origin: MessageOrigin | null): EventOrigin | null {
   return origin && (origin.kind === 'schedule' || origin.kind === 'inject' || origin.kind === 'auto_continue') ? origin : null;
 }
 
@@ -63,7 +63,7 @@ export function eventOrigin(origin: MessageOrigin | null): EventOrigin | null {
  * The origin a user message without one implies by its text: the system's messages start with
  * "[controlroom]". Null for anything else.
  */
-export function textOrigin(item: ItemOf<'message'>): EventOrigin | null {
+function textOrigin(item: ItemOf<'message'>): EventOrigin | null {
   const text = item.content.map((p) => (p.kind === 'text' ? p.text : '')).join('');
   if (!text.startsWith('[controlroom]')) return null;
   const head = text.slice('[controlroom]'.length).trim().split('\n')[0];
@@ -79,7 +79,7 @@ function triggerOrigin(t: RunTrigger): EventOrigin | null {
 }
 
 /** The title, model and thinking level a session-info item reports. */
-export type SessionInfo = Partial<Record<'title' | 'model' | 'thinking', string>>;
+type SessionInfo = Partial<Record<'title' | 'model' | 'thinking', string>>;
 const INFO_FIELDS = ['title', 'model', 'thinking'] as const;
 
 /** A request item's request; a subagent's (shown in its parent) is answered on the subagent. */
@@ -349,7 +349,7 @@ export class Timeline {
 }
 
 /** Appends streamed text where `append_text` says it goes (as the daemon's materializer does). */
-export function appendText(item: TimelineItem, text: string, seqTo: number): TimelineItem {
+function appendText(item: TimelineItem, text: string, seqTo: number): TimelineItem {
   const seq_to = Math.max(item.seq_to, seqTo);
   switch (item.kind) {
     case 'message': {

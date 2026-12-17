@@ -7,7 +7,7 @@ import type { Terminal, TerminalId, UiMethod } from '../protocol';
 import type { LinkStatus, TerminalHandlers, TerminalLink, TerminalTarget } from './link';
 
 /** What the fixture recorded of one stream. */
-export interface FixtureTerminalLog {
+interface FixtureTerminalLog {
   target: TerminalTarget;
   inputs: string[];
   closed: boolean;

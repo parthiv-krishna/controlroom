@@ -1,6 +1,6 @@
 // Static icon geometry (16×16 viewBox), rendered as SVG elements by Icon.svelte (no HTML strings).
 // Each icon is a list of paths; `fill` paths are filled, the rest stroked.
-export interface IconPath {
+interface IconPath {
   d: string;
   fill?: boolean;
   width?: number;

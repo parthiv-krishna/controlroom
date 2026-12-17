@@ -11,7 +11,7 @@ const NOW = 1767600000000;
 const MIN = 60_000;
 
 /** The final agent message: long enough to fill most of a phone screen. */
-export const BUSY_REPLY = [
+const BUSY_REPLY = [
   'The release check is done. Two of the three suites passed; the third timed out, so its numbers are from yesterday.',
   '',
   'What changed since the last run:',
@@ -35,7 +35,7 @@ export const BUSY_REPLY = [
 ].join('\n');
 
 /** The notices' text, the first one long enough to fold. */
-export const BUSY_NOTICES = [
+const BUSY_NOTICES = [
   'The integration suite failed once tonight. The retry passed, but it has failed twice this week; check the test database before the weekend. The log is in `/home/alice/work/logs/nightly.log`, and the last good run is from 03:20.',
   'The certificate for example.com expires in 9 days.',
 ];

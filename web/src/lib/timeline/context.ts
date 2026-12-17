@@ -3,7 +3,7 @@ import { getContext, setContext } from 'svelte';
 import type { SessionSummary, TimelineItem } from '../protocol';
 import type { Timeline } from '../state/timeline.svelte';
 
-export interface TimelineContext {
+interface TimelineContext {
   /** The session the timeline belongs to (its current summary). */
   readonly s: SessionSummary;
   readonly timeline: Timeline;

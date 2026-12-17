@@ -4,7 +4,7 @@ import type { GroupBy } from '../model/grouping';
 
 export type Theme = 'light' | 'dark' | 'system';
 
-export interface KeyboardPrefs {
+interface KeyboardPrefs {
   /** Ctrl-h/j/k/l moves focus between panes. */
   navigator: boolean;
   /** Vim keys in lists: j/k, h/l, gg/G, /, n/N, y, `:`. */

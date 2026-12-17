@@ -10,7 +10,7 @@ import type { Agent, CredentialProblem, SessionSummary, OpenNotice, Request } fr
 import { blockedOn } from './agents';
 
 /** Session states that put an item on the line. */
-export type StateNeed = 'failed' | 'interrupted' | 'dormant' | 'closed';
+type StateNeed = 'failed' | 'interrupted' | 'dormant' | 'closed';
 
 export type AttentionItem =
   | { kind: 'agent'; key: string; agent: Agent }

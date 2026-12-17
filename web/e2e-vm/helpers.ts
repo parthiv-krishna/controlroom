@@ -52,7 +52,7 @@ export async function choose(scope: Locator, label: string, value: string | RegE
 }
 
 /** A session's row in the session list. */
-export function sessionRow(page: Page, name: string): Locator {
+function sessionRow(page: Page, name: string): Locator {
   return page.getByRole('listbox', { name: 'Session list' }).getByRole('option').filter({ has: page.locator('.nm').getByText(name, { exact: true }) });
 }
 

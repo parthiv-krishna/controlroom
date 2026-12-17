@@ -3,7 +3,7 @@
 import type { ILinkHandler } from '@xterm/xterm';
 
 /** Whether `uri` is an http(s) URL. */
-export function isWebLink(uri: string): boolean {
+function isWebLink(uri: string): boolean {
   try {
     const { protocol } = new URL(uri);
     return protocol === 'http:' || protocol === 'https:';

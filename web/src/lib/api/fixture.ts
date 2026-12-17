@@ -36,7 +36,7 @@ import { FixtureTerminals } from '../term/fixture';
 import type { TerminalHandlers, TerminalLink, TerminalTarget } from '../term/link';
 
 /** One scripted feed event; the transport fills in the subscription id it handed out. */
-export type FixtureStep =
+type FixtureStep =
   | { delay_ms: number; notification: 'state.events'; params: Omit<StateEventsParams, 'subscription_id'> }
   | { delay_ms: number; notification: 'session.events'; params: Omit<SessionEventsParams, 'subscription_id'> };
 
@@ -63,7 +63,7 @@ export interface RecordedCall {
   params: unknown;
 }
 
-export interface FixtureOptions {
+interface FixtureOptions {
   /** Never connect: shows the "can't reach server" state. */
   offline?: boolean;
   /**

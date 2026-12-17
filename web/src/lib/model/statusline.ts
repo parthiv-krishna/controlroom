@@ -4,9 +4,9 @@
 import type { ContextUsage, SessionUsage } from '../protocol';
 
 /** One part of the statusline. */
-export type PartKey = 'input' | 'output' | 'cache_read' | 'cache_write' | 'cache_hit' | 'cost' | 'account' | 'context';
+type PartKey = 'input' | 'output' | 'cache_read' | 'cache_write' | 'cache_hit' | 'cost' | 'account' | 'context';
 
-export interface StatusPart {
+interface StatusPart {
   key: PartKey;
   /** As pi shows it, e.g. `R303M`. */
   text: string;

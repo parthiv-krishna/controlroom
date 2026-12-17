@@ -35,7 +35,7 @@ export function orderFor(column: readonly Task[], movingId: string, before: stri
   return (prev + next) / 2;
 }
 
-export interface Rollup {
+interface Rollup {
   approvals: number;
   questions: number;
   problems: number;

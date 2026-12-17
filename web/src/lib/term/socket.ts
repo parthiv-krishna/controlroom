@@ -12,7 +12,7 @@ import type { LinkStatus, TerminalHandlers, TerminalLink, TerminalTarget } from 
 /** The server's close code when the login is gone. */
 export const CLOSE_UNAUTHENTICATED = 4401;
 
-export interface SocketOptions {
+interface SocketOptions {
   WebSocketImpl?: typeof WebSocket;
   minBackoffMs?: number;
   maxBackoffMs?: number;

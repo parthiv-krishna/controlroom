@@ -24,7 +24,7 @@ export function treeIndex(all: readonly SessionSummary[], keep: ReadonlySet<stri
   };
 }
 
-export interface TreeRow {
+interface TreeRow {
   s: SessionSummary;
   /** Shown only because a descendant matches. */
   dim: boolean;

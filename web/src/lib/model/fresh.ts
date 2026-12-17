@@ -2,7 +2,7 @@
 // was started fresh, or after the last item while the new agent session has none yet.
 import type { AgentSession } from '../protocol';
 
-export interface FreshDividers {
+interface FreshDividers {
   /** Fresh agent sessions by the id of the first item that belongs to them. */
   before: Map<string, AgentSession>;
   /** Fresh agent sessions with no item yet (shown after the last item). */

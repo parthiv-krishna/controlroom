@@ -5,7 +5,7 @@
 import type { RawFrame, TimelineItem, TimelineOp } from '../protocol';
 
 /** One live `session.events` batch: the ops (and raw frames) of one transcript record. */
-export interface FixtureLiveStep {
+interface FixtureLiveStep {
   delay_ms: number;
   head_seq: number;
   ops: TimelineOp[];

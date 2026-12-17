@@ -1,4 +1,4 @@
-// The agents' terminals as the UI keeps them (spec §22). A terminal belongs to its agent, not to
+// The agents' terminals as the UI keeps them (spec §15). A terminal belongs to its agent, not to
 // a session: every session of the agent and its Agent page show the same terminals.
 //
 // - Each agent's terminals are listed when a dock first shows them on a connection, and again
@@ -20,7 +20,7 @@ export interface TerminalTab {
 }
 
 /** An agent's dock. */
-export interface DockView {
+interface DockView {
   /** Showing the selected terminal (full screen on a phone), not just the tabs. */
   expanded: boolean;
   /** The selected terminal; null: the first one. */

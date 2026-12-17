@@ -64,7 +64,7 @@ export function contentText(parts: readonly ContentPart[]): string {
 
 export const textContent = (text: string): ContentPart[] => [{ kind: 'text', text }];
 
-export interface DiffLine {
+interface DiffLine {
   kind: 'add' | 'del' | 'ctx';
   text: string;
 }

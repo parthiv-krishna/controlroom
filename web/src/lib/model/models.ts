@@ -3,7 +3,7 @@
 import type { AuthHeader, LoginStep, ModelChoice, ModelProvider, StoredKey } from '../protocol';
 import { ago } from './status';
 
-export type Tone = 'ok' | 'bad' | 'warn' | 'muted';
+type Tone = 'ok' | 'bad' | 'warn' | 'muted';
 
 /** A stored key is a pasted subscription token (e.g. Anthropic's `sk-ant-oat…`) rather than an API key. */
 export const isToken = (key: StoredKey | null): boolean => key?.kind === 'subscription_token';
