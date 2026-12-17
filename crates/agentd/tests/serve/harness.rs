@@ -38,11 +38,12 @@ const LOGIN_SHELL: &str = "#!/bin/sh\ncase \"$1\" in\n-lc) exec /bin/sh -c \"$2\
 
 /// A stand-in for the bundle's models helper: one model per provider with a credential in the
 /// agent dir's `auth.json`. Each run is counted in `models-helper.runs` next to it; while
-/// `models-helper.fail` is there, it fails.
+/// `models-helper.hold` is there, it waits, and while `models-helper.fail` is, it fails.
 const MODELS_HELPER: &str = r#"#!/bin/sh
 [ "$1 $2" = "list --agent-dir" ] || exit 2
 here=$(dirname "$0")
 echo run >> "$here/models-helper.runs"
+while [ -e "$here/models-helper.hold" ]; do sleep 0.05; done
 [ -e "$here/models-helper.fail" ] && { echo "the models helper failed" >&2; exit 1; }
 printf '{"models": ['
 sep=""

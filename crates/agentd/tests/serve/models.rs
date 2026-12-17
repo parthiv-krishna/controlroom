@@ -2,7 +2,8 @@
 //! dir (the agent's own pi settings and AGENTS.md, providers at their routes with stand-ins),
 //! agents launched before a change are replaced at their next run, and pushing the same
 //! configuration again (every reconnect) changes nothing. The catalog is listed ahead, as soon as
-//! the configuration is written, and only a successful listing is kept.
+//! the configuration is written, without holding up the next configuration; the calls meanwhile
+//! share that listing, and only a successful one is kept.
 
 use controlroom_transcript::Body;
 use serde_json::{Value, json};
@@ -174,4 +175,32 @@ fn the_catalog_is_listed_ahead_and_only_a_listing_is_kept() {
     let runs = helper_runs(&env);
     client.call("models.catalog", json!({}));
     assert_eq!(helper_runs(&env), runs, "the listing was kept");
+}
+
+/// `models.configure` never waits for a listing, and the catalog calls meanwhile share one.
+#[test]
+fn a_slow_listing_holds_up_no_configuration() {
+    let env = Env::with(texts(&[]));
+    let client = env.client();
+    let hold = env.path().join("models-helper.hold");
+    std::fs::write(&hold, "").unwrap();
+    client.call("models.configure", configuration("controlroom-placeholder"));
+    wait_until("the listing ahead", || helper_runs(&env) == 1);
+
+    // While the helper lists: a change is taken at once, and two calls wait for its listing.
+    client.call(
+        "models.configure",
+        configuration("sk-ant-oat01-controlroom-placeholder"),
+    );
+    wait_until("the listing of the change", || helper_runs(&env) == 2);
+    let calls = [
+        client.send("models.catalog", json!({})),
+        client.send("models.catalog", json!({})),
+    ];
+    std::fs::remove_file(&hold).unwrap();
+    for id in calls {
+        let catalog = &client.response(id)["result"];
+        assert_eq!(catalog["models"][0]["id"], "mock-model", "{catalog}");
+    }
+    assert_eq!(helper_runs(&env), 2);
 }

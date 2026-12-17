@@ -13,8 +13,9 @@
 //! - **catalog:** the bundle's models helper (`controlroom-pi-models list`) on the copy, run
 //!   without the daemon's capabilities: the models of the configured providers, as pi lists
 //!   them; with each account's usage. It is listed in the background as soon as the agent dir
-//!   is written, and kept until the next change; a failed listing isn't kept, so the next
-//!   `models.catalog` lists again.
+//!   is written (never holding up `models.configure`), every `models.catalog` meanwhile waits
+//!   for that one listing, and its models are kept until the next change; a failed listing
+//!   isn't kept, so the next `models.catalog` lists again.
 //! - **accounts:** the configured providers' names and kinds, for the runtime's credential
 //!   problems ([`Accounts`]).
 
@@ -32,6 +33,8 @@ use controlroom_protocol::agentd::{ModelsCatalog, ModelsConfigureParams};
 use controlroom_protocol::{ErrorData, RpcError, UnixMillis};
 use controlroom_runtime::Runtime;
 use controlroom_runtime::ports::KnownAccount;
+use futures::FutureExt as _;
+use futures::future::{self, BoxFuture, Shared};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -109,14 +112,19 @@ pub struct Models {
     state: Arc<tokio::sync::Mutex<State>>,
 }
 
+/// A listing of the models under way, which every `models.catalog` asking meanwhile shares.
+type Listing = Shared<BoxFuture<'static, Result<Vec<ModelChoice>, String>>>;
+
 #[derive(Default)]
 struct State {
     written: Option<Written>,
     /// Whether pi's agent dir was written since the daemon started.
     agent_dir_written: bool,
     /// The models of the last write, once the helper listed them (a failure isn't kept: the
-    /// next `models.catalog` asks again).
+    /// next `models.catalog` lists again).
     catalog: Option<Vec<ModelChoice>>,
+    /// The listing under way, and the hash of the write it lists.
+    listing: Option<(String, Listing)>,
 }
 
 impl Models {
@@ -134,8 +142,7 @@ impl Models {
             accounts,
             state: Arc::new(tokio::sync::Mutex::new(State {
                 written,
-                agent_dir_written: false,
-                catalog: None,
+                ..State::default()
             })),
         }
     }
@@ -156,7 +163,7 @@ impl Models {
         if unchanged {
             // The same files again: agents launched before have them already.
             tracing::info!("pi's agent dir written again");
-            self.warm();
+            self.warm(&mut state);
             return Ok(());
         }
         let catalog = self.config.dirs.catalog();
@@ -174,26 +181,27 @@ impl Models {
         );
         state.written = Some(written);
         state.catalog = None;
-        self.warm();
+        state.listing = None;
+        self.warm(&mut state);
         self.runtime.agent_dir_changed()
     }
 
     /// `models.catalog`.
     pub async fn catalog(&self) -> ModelsCatalog {
-        let models = {
+        let listing = {
             let mut state = self.state.lock().await;
-            if state.written.is_none() {
-                Err("no model accounts configured yet".to_owned())
-            } else if let Some(models) = &state.catalog {
-                Ok(models.clone())
-            } else {
-                let listed = self.config.list().await;
-                if let Ok(models) = &listed {
-                    state.catalog = Some(models.clone());
+            match (&state.written, &state.catalog) {
+                (None, _) => {
+                    future::ready(Err("no model accounts configured yet".to_owned())).boxed()
                 }
-                listed
+                (Some(_), Some(models)) => future::ready(Ok(models.clone())).boxed(),
+                (Some(written), None) => {
+                    let hash = written.hash.clone();
+                    self.listing(&mut state, hash).boxed()
+                }
             }
         };
+        let models = listing.await;
         let (models, error) = match models {
             Ok(models) => (models, None),
             Err(e) => (Vec::new(), Some(e)),
@@ -252,20 +260,48 @@ impl Models {
         }
     }
 
-    /// Lists the catalog in the background, unless it is known: the models helper starts
-    /// slowly (node), and the first `models.catalog` shouldn't wait for it.
-    fn warm(&self) {
-        let (config, state) = (self.config.clone(), self.state.clone());
-        tokio::spawn(async move {
-            let mut state = state.lock().await;
-            if state.written.is_none() || state.catalog.is_some() {
-                return;
+    /// The listing of the catalog of the write `hash` (the last one): the one under way, or a
+    /// new one. It runs as a task of its own, outside the state's lock (`models.configure`
+    /// never waits for it), and keeps its models if that write is still the last one then.
+    fn listing(&self, state: &mut State, hash: String) -> Listing {
+        if let Some((of, listing)) = &state.listing
+            && *of == hash
+        {
+            return listing.clone();
+        }
+        let (config, shared) = (self.config.clone(), self.state.clone());
+        let of = hash.clone();
+        let task = tokio::spawn(async move {
+            let listed = config.list().await;
+            let mut state = shared.lock().await;
+            if state.written.as_ref().is_some_and(|w| w.hash == of) {
+                state.listing = None;
+                match &listed {
+                    Ok(models) => state.catalog = Some(models.clone()),
+                    Err(e) => tracing::warn!("listing the models: {e}"),
+                }
             }
-            match config.list().await {
-                Ok(models) => state.catalog = Some(models),
-                Err(e) => tracing::warn!("listing the models: {e}"),
-            }
+            listed
         });
+        let listing = async move {
+            task.await
+                .unwrap_or_else(|e| Err(format!("listing the models: {e}")))
+        }
+        .boxed()
+        .shared();
+        state.listing = Some((hash, listing.clone()));
+        listing
+    }
+
+    /// Lists the catalog ahead, unless it is known or being listed: the models helper starts
+    /// slowly (node), and the first `models.catalog` shouldn't wait for all of it.
+    fn warm(&self, state: &mut State) {
+        if let Some(written) = &state.written
+            && state.catalog.is_none()
+        {
+            let hash = written.hash.clone();
+            drop(self.listing(state, hash));
+        }
     }
 }
 
