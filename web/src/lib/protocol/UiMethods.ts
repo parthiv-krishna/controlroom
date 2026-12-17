@@ -298,7 +298,8 @@ export type UiMethods = {
    */
   "todo.reorder": { params: TodoReorderParams, result: Ack },
   /**
-   * Start an agent's VM (the user's action; nothing starts a stopped agent otherwise).
+   * Start an agent's VM (the user's action; nothing starts a stopped agent otherwise), or
+   * wake a sleeping one.
    */
   "agent.start": { params: AgentRef, result: Ack },
   /**

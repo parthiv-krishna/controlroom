@@ -195,7 +195,7 @@ pub enum ErrorData {
         connected_since: UnixMillis,
     },
     /// UI API: the call needs an agent that is stopped; nothing starts it but the
-    /// user (`agent.start`).
+    /// user (`agent.start`). (A call to an agent the idle policy stopped starts it instead.)
     AgentStopped {
         /// The agent.
         agent: AgentId,
@@ -208,6 +208,13 @@ pub enum ErrorData {
         agent: AgentId,
         /// Why it failed.
         reason: String,
+    },
+    /// UI API: the call woke its agent (asleep: the idle policy stopped it) and waited for it,
+    /// but the agent wasn't back within the deadline (60 s). The call never reached the agent:
+    /// it is safe to make again.
+    AgentStarting {
+        /// The agent.
+        agent: AgentId,
     },
     /// UI API: the request was not authenticated (or the login session was revoked). Agent API:
     /// the `hello` token is wrong.
@@ -245,6 +252,7 @@ impl ErrorData {
             ErrorData::ControllerConflict { .. } => -32019,
             ErrorData::AgentStopped { .. } => -32020,
             ErrorData::AgentFailed { .. } => -32021,
+            ErrorData::AgentStarting { .. } => -32022,
             ErrorData::Unauthenticated => -32100,
         }
     }

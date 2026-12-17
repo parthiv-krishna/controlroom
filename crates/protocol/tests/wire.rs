@@ -1056,6 +1056,7 @@ fn the_agents_model_configuration() {
                         host: "forge.internal".into(),
                     }],
                     egress_allow: vec!["*.example.org".into()],
+                    idle_stop_s: Some(1800),
                 },
             },
         },
@@ -1064,8 +1065,10 @@ fn the_agents_model_configuration() {
                "error": "its agent daemon speaks protocol 2.0, this controller 1.0",
                "declaration": {"memory": 2048, "vcpus": 2, "accounts": ["work"],
                    "routes": [{"name": "forge", "host": "forge.internal"}],
-                   "egress_allow": ["*.example.org"]}}}),
+                   "egress_allow": ["*.example.org"], "idle_stop_s": 1800}}}),
     );
+    golden(&AgentState::Sleeping, json!("sleeping"));
+    golden(&AgentState::Waking, json!("waking"));
     // An agent's egress log, a page at a time.
     let call = UiRequest::from_parts(
         "agent.egress_log",
@@ -1121,7 +1124,7 @@ fn the_agents_model_configuration() {
         json!({"kind": "agent_removed", "name": "agent-beta"}),
     );
     // A newer agent state decodes as unknown.
-    let newer: AgentState = serde_json::from_value(json!("sleeping")).unwrap();
+    let newer: AgentState = serde_json::from_value(json!("hibernating")).unwrap();
     assert_eq!(newer, AgentState::Unknown);
     // A call to a stopped agent names it.
     golden(
@@ -1133,6 +1136,17 @@ fn the_agents_model_configuration() {
         ),
         json!({"code": -32020, "message": "agent-beta is stopped",
                "data": {"kind": "agent_stopped", "agent": "agent-beta"}}),
+    );
+    // A call that woke its agent and waited for it in vain names it.
+    golden(
+        &RpcError::new(
+            ErrorData::AgentStarting {
+                agent: AgentId::new("agent-beta"),
+            },
+            "agent-beta didn't wake within 60s",
+        ),
+        json!({"code": -32022, "message": "agent-beta didn't wake within 60s",
+               "data": {"kind": "agent_starting", "agent": "agent-beta"}}),
     );
     // A call to a failed agent says why.
     golden(

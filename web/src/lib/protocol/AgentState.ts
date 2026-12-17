@@ -3,4 +3,4 @@
 /**
  * Whether an agent runs, as the controller sees its VM's unit and its agent daemon.
  */
-export type AgentState = "stopped" | "starting" | "running" | "failed" | "unknown";
+export type AgentState = "stopped" | "sleeping" | "waking" | "starting" | "running" | "failed" | "unknown";

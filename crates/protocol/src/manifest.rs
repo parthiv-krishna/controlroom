@@ -45,6 +45,10 @@ pub struct ManifestAgent {
     pub routes: Vec<ManifestRoute>,
     /// Its egress's CONNECT allowlist.
     pub egress_allow: Vec<String>,
+    /// After how many idle seconds the controller stops the agent's VM (`idleStop`); absent or
+    /// `null`: never.
+    #[serde(default)]
+    pub idle_stop_s: Option<u32>,
 }
 
 /// A file route of an agent, as the manifest names it.
@@ -128,7 +132,12 @@ mod tests {
             }]
         );
         assert_eq!(alpha.egress_allow, ["*.example.org"]);
+        assert_eq!(alpha.idle_stop_s, None, "never stopped when idle");
         assert!(manifest.by_egress_user("nobody").is_none());
+        let idle = ALPHA.replacen('{', r#"{"idle_stop_s": 1800, "#, 1);
+        let manifest =
+            Manifest::parse(&format!(r#"{{"version": 1, "agents": [{idle}]}}"#)).unwrap();
+        assert_eq!(manifest.agents[0].idle_stop_s, Some(1800));
         assert!(matches!(
             Manifest::parse(r#"{"version": 2, "agents": []}"#),
             Err(ManifestError::Version(2))

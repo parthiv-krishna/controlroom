@@ -11,15 +11,22 @@ use crate::ids::AgentId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentState {
-    /// The VM is stopped. Calls to the agent fail with `agent_stopped` until it is started.
+    /// The VM is stopped (by the user, or it never started). Calls to the agent fail with
+    /// `agent_stopped` until it is started.
     Stopped,
+    /// The idle policy stopped the VM (the agent was idle for its `idle_stop_s`). A call to the
+    /// agent wakes it: the controller starts it and holds the call until it is back.
+    Sleeping,
+    /// The VM is starting because something was addressed to the sleeping agent; calls to it
+    /// are held until it is back (each at most 60 s, then `agent_starting`).
+    Waking,
     /// The VM is starting (or running) and its agent daemon isn't connected yet. Calls to the
     /// agent fail with `timeout`.
     Starting,
     /// The controller is connected to the agent daemon.
     Running,
-    /// The VM failed, or its agent daemon can't serve this controller (see `error`). Calls to
-    /// the agent fail with `agent_stopped`.
+    /// The VM failed, it didn't wake, or its agent daemon can't serve this controller (see
+    /// `error`). Calls to the agent fail with `agent_failed`.
     Failed,
     /// A state this build doesn't know.
     #[serde(other)]
@@ -55,6 +62,9 @@ pub struct AgentDeclaration {
     pub routes: Vec<AgentRoute>,
     /// The hosts a CONNECT may reach (`host[:port]`, `*.domain`).
     pub egress_allow: Vec<String>,
+    /// After how many idle seconds the controller stops the agent (it sleeps until something
+    /// is addressed to it); `None`: never.
+    pub idle_stop_s: Option<u32>,
 }
 
 /// A file route of an agent's egress.

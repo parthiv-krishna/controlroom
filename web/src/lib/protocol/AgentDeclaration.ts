@@ -24,4 +24,9 @@ routes: Array<AgentRoute>,
 /**
  * The hosts a CONNECT may reach (`host[:port]`, `*.domain`).
  */
-egress_allow: Array<string>, };
+egress_allow: Array<string>, 
+/**
+ * After how many idle seconds the controller stops the agent (it sleeps until something
+ * is addressed to it); `None`: never.
+ */
+idle_stop_s: number | null, };

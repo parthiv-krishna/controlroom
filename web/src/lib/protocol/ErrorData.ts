@@ -72,4 +72,8 @@ agent: AgentId,
 /**
  * Why it failed.
  */
-reason: string, } | { "kind": "unauthenticated" } | { "kind": "unknown" };
+reason: string, } | { "kind": "agent_starting", 
+/**
+ * The agent.
+ */
+agent: AgentId, } | { "kind": "unauthenticated" } | { "kind": "unknown" };

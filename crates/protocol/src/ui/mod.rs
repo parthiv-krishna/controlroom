@@ -160,7 +160,8 @@ pub mod methods {
         TodoRemove = "todo.remove" (TodoRemoveParams) -> Ack;
         /// Pass-through: move a todo entry.
         TodoReorder = "todo.reorder" (TodoReorderParams) -> Ack;
-        /// Start an agent's VM (the user's action; nothing starts a stopped agent otherwise).
+        /// Start an agent's VM (the user's action; nothing starts a stopped agent otherwise), or
+        /// wake a sleeping one.
         AgentStart = "agent.start" (AgentRef) -> Ack;
         /// Stop an agent's VM; its sessions stay, and calls to it fail with `agent_stopped`.
         AgentStop = "agent.stop" (AgentRef) -> Ack;
