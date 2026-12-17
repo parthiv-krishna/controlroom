@@ -128,16 +128,21 @@ agents can never contact each other.
 
 **Idle stop.** An agent without work for its `idleStop` minutes (default 30; `null` or 0: never)
 is stopped to free its memory: it *sleeps*. Without work means no session starting, working or
-waiting on a blocking request, nothing queued, no terminal open in the browser, and none of its
-schedules due within that time. Anything addressed to it starts it again, a cold boot of several
-seconds: sending a message, answering, opening its session, creating a session on it, opening a
-terminal, a schedule's due time, or *Wake* in its group's header or on its page. The call waits
-for it (at most a minute) and goes through; the open session says *Waking agent-beta…* meanwhile.
+waiting on a blocking request, nothing queued, no terminal open (in the browser or not: a shell
+left running keeps it awake until it is closed with ×), and none of its schedules due within the
+next two minutes (a schedule due later wakes it when due, so an hourly one doesn't keep it
+awake). Anything addressed to it starts it again, a cold boot of several seconds: sending a
+message, answering, opening its session, creating a session on it, opening a terminal, a
+schedule's due time, or *Wake* in its group's header or on its page. The call waits for it (at
+most a minute) and goes through; the open session says *Waking agent-beta…* meanwhile. Loading,
+reloading or reconnecting the page never wakes an agent: a sleeping agent's open session keeps
+what it showed (or offers *Load transcript*) until it is opened, sent to or loaded.
 With one agent nothing else shows that it sleeps (**Settings › Agents** and its page do). An agent
 that doesn't come back in time shows *Failed* ("it didn't wake in time") until it connects or is
 restarted. Each idle stop and wake is logged in the controller's journal (`stopping the agent: it
-is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart, and is
-never confused with one the user stopped. Its VM is cold-booted: `/home` and
+is idle`, `waking the agent`); a sleeping agent stays asleep across a controller restart (also
+one while it wakes), with its last models in **Settings › Models**, and is never confused with
+one the user stopped. Its VM is cold-booted: `/home` and
 `/var/lib/controlroom` (sessions and transcripts) stay, running shells and the terminals'
 scrollback don't.
 
