@@ -1,8 +1,7 @@
 <script lang="ts">
   // A message the system wrote for the agent (a schedule's prompt, an answer, a notice about todo
-  // edits, a subagent's report, another session's message, an auto-continue nudge): one line
-  // naming its source. The exact text the
-  // agent was told opens on click.
+  // edits, an auto-continue nudge): one line naming its source. The exact text the agent was told
+  // opens on click.
   import { contentText } from '../../model/misc';
   import type { EventOrigin, ItemOf } from '../../state/timeline.svelte';
   import { useTimeline } from '../context';
@@ -10,7 +9,7 @@
   let { item, origin }: { item: ItemOf<'message'>; origin: EventOrigin } = $props();
   const ctx = useTimeline();
   const open = $derived(ctx.isOpen(item.id, false));
-  const ICON: Record<string, string> = { schedule: '◷', auto_continue: '↻', child: '◆', message: '←', answer: '↳', todo: '☑' };
+  const ICON: Record<string, string> = { schedule: '◷', auto_continue: '↻', answer: '↳', todo: '☑' };
   const icon = $derived(ICON[origin.kind === 'inject' ? origin.origin : origin.kind] ?? 'ℹ');
   const label = $derived(origin.kind === 'schedule' ? `Schedule ${origin.name}` : origin.kind === 'auto_continue' ? 'Auto-continue' : origin.label || 'Notice');
 </script>

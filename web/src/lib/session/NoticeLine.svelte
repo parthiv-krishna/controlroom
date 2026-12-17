@@ -1,10 +1,8 @@
 <script lang="ts">
   // The agent's open warning or error notice (`notify_user`) as the transcript shows it: one line
   // (its level icon, the text, "more" when it doesn't fit or it has a detail) and Dismiss. Expanded,
-  // the whole text and the detail.
-  // A subagent's notice names the subagent and is dismissed there. The agent isn't told.
+  // the whole text and the detail. The agent isn't told of a dismissal.
   import { useApp } from '../app/app.svelte';
-  import { displayName } from '../model/filters';
   import type { SessionSummary, OpenNotice } from '../protocol';
   import Icon from '../ui/Icon.svelte';
   import Markdown from '../ui/Markdown.svelte';
@@ -13,7 +11,6 @@
 
   let { notice, s, open, ontoggle, detail = null }: { notice: OpenNotice; s: SessionSummary; open: boolean; ontoggle: () => void; detail?: string | null } = $props();
   const app = useApp();
-  const child = $derived(notice.origin_child ? app.client.feed.sessions.get(notice.origin_child) : undefined);
   const level = $derived(notice.level === 'error' ? 'Error' : 'Warning');
   let line: HTMLElement | undefined = $state();
   /** The one-line text is cut off (or the text has more lines). */
@@ -40,9 +37,6 @@
 <div class="nl nl-{notice.level}" class:open data-notice={notice.item_id}>
   <span class="ic"><Icon name={notice.level === 'error' ? 'cross' : 'warn'} size={13} label={level} /></span>
   <div class="body">
-    {#if notice.origin_child}
-      <button class="from linkish" title="Open the subagent" onclick={() => app.open({ id: notice.origin_child! })}>{child ? displayName(child) : 'subagent'}</button>
-    {/if}
     {#if open}
       <div class="full"><Markdown text={notice.text} /></div>
       {#if detail}<div class="detail" data-notice-detail>{detail}</div>{/if}
@@ -67,6 +61,5 @@
   .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .full { min-width: 0; overflow-wrap: anywhere; }
   .detail { white-space: pre-wrap; border-left: 2px solid var(--line); padding-left: 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  .from { flex: none; font-size: 12px; color: var(--muted); }
   .btn { flex: none; }
 </style>

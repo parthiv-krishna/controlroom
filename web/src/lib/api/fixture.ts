@@ -78,7 +78,6 @@ const EMPTY_DETAIL: SessionDetail = {
   queue: [],
   todos: [],
   auto_continue: { status: 'on', reason: null, runs_used: 0, budget: 10 },
-  peers: [],
 };
 
 type AckMethod = { [M in UiMethod]: UiMethods[M]['result'] extends Record<symbol, never> ? M : never }[UiMethod];
@@ -312,7 +311,7 @@ export class FixtureTransport implements Transport {
 }
 
 const ACK_METHODS = new Set<UiMethod>([
-  'unsubscribe', 'tasks.delete', 'contact_grants.revoke', 'devices.remove', 'schedules.delete', 'client.focus', 'client.activity',
+  'unsubscribe', 'tasks.delete', 'devices.remove', 'schedules.delete', 'client.focus', 'client.activity',
   'session.cancel', 'session.close', 'session.reopen', 'session.resume', 'session.restart', 'session.delete', 'session.update',
   'session.set_option', 'queue.edit', 'queue.remove', 'queue.reorder', 'queue.resume', 'todo.remove', 'todo.reorder', 'notice.dismiss',
   'agent.start', 'agent.stop', 'agent.restart',

@@ -23,7 +23,7 @@
 
 {#if open && (item.level === 'warning' || item.level === 'error')}
   <NoticeLine
-    notice={{ item_id: item.id, level: item.level, text: item.text, created_at: item.ts, origin_child: item.actor === 'root' ? null : item.actor }}
+    notice={{ item_id: item.id, level: item.level, text: item.text, created_at: item.ts }}
     s={ctx.s}
     detail={item.detail ?? null}
     open={expanded}

@@ -82,10 +82,6 @@ function triggerOrigin(t: RunTrigger): EventOrigin | null {
 type SessionInfo = Partial<Record<'title' | 'model' | 'thinking', string>>;
 const INFO_FIELDS = ['title', 'model', 'thinking'] as const;
 
-/** A request item's request; a subagent's (shown in its parent) is answered on the subagent. */
-export const requestOf = (item: ItemOf<'request'>): Request =>
-  item.actor === 'root' || item.request.origin_child ? item.request : { ...item.request, origin_child: item.actor };
-
 /** The nested-tool parent of an item, if it has one. */
 const parentOf = (item: TimelineItem): string | null =>
   item.kind === 'tool_call' && item.parent_tool_call_id && item.parent_tool_call_id !== item.tool_call_id ? item.parent_tool_call_id : null;
@@ -101,7 +97,7 @@ export class Timeline {
   retries = $state.raw<ReadonlyMap<string, readonly ItemCell[]>>(new Map());
   /** How often a shown notice was repeated verbatim (2 or more), by its id. */
   repeats = $state.raw<ReadonlyMap<string, number>>(new Map());
-  /** The latest state of every request in the timeline, by request id (a subagent's with its `origin_child`). */
+  /** The latest state of every request in the timeline, by request id. */
   requests = $state.raw<ReadonlyMap<string, Request>>(new Map());
   /** The latest state of every pinned notice (the agent's warnings and errors), by item id. */
   notices = $state.raw<ReadonlyMap<string, ItemOf<'notice'>>>(new Map());
@@ -241,7 +237,7 @@ export class Timeline {
     for (const cell of this.order) {
       const { item } = cell;
       if (item.kind === 'tool_call') tools.set(item.tool_call_id, cell);
-      else if (item.kind === 'request') requests.set(item.request.id, requestOf(item));
+      else if (item.kind === 'request') requests.set(item.request.id, item.request);
       else if (item.kind === 'notice' && item.pinned) pinned.set(item.id, item);
     }
     const rows: ItemCell[] = [];
@@ -255,13 +251,13 @@ export class Timeline {
     const guessed = new Set<string>();
     const announced = new Set<string>();
     const todosBefore = new Map<string, readonly Todo[]>();
-    // Per actor: its current run, the notices seen, the session info known so far, its last user
-    // message not yet followed by a run, and its last todo list.
-    const runs = new Map<string, ItemCell>();
-    const pending = new Map<string, ItemCell>();
-    const todos = new Map<string, readonly Todo[]>();
+    // The current run, the notices seen, the session info known so far, the last user message not
+    // yet followed by a run, and the last todo list.
+    let run: ItemCell | null = null;
+    let pending: ItemCell | null = null;
+    let todos: readonly Todo[] = [];
     const notices = new Map<string, ItemCell>();
-    const known = new Map<string, SessionInfo>();
+    let info: SessionInfo = {};
     for (const cell of this.order) {
       const { item } = cell;
       const parent = parentOf(item);
@@ -273,9 +269,9 @@ export class Timeline {
       }
       if (hiddenInTimeline(item)) continue;
       if (item.kind === 'run') {
-        runs.set(item.actor, cell);
-        const before = pending.get(item.actor);
-        pending.delete(item.actor);
+        run = cell;
+        const before = pending;
+        pending = null;
         if (before) {
           const known = events.get(before.id);
           const implied = !known || guessed.has(before.id) ? triggerOrigin(item.trigger) : null;
@@ -290,13 +286,12 @@ export class Timeline {
           if (origin) events.set(cell.id, origin);
           if (fromText) guessed.add(cell.id);
           // Only a message without an origin takes one from its run's trigger.
-          pending.set(item.actor, cell);
-        } else pending.delete(item.actor);
+          pending = cell;
+        } else pending = null;
       } else if (item.kind === 'todo') {
-        todosBefore.set(cell.id, todos.get(item.actor) ?? []);
-        todos.set(item.actor, item.items);
+        todosBefore.set(cell.id, todos);
+        todos = item.items;
       } else if (item.kind === 'retry') {
-        const run = runs.get(item.actor);
         if (run) {
           const list = retries.get(run.id);
           if (list) list.push(cell);
@@ -305,7 +300,7 @@ export class Timeline {
           continue;
         }
       } else if (item.kind === 'notice' && !item.pinned && !item.detail) {
-        const key = `${item.actor}\n${item.level}\n${item.text}`;
+        const key = `${item.level}\n${item.text}`;
         const first = notices.get(key);
         if (first) {
           repeats.set(first.id, (repeats.get(first.id) ?? 1) + 1);
@@ -314,7 +309,7 @@ export class Timeline {
         }
         notices.set(key, cell);
       } else if (item.kind === 'session_info') {
-        const before = known.get(item.actor) ?? {};
+        const before = info;
         const now = { ...before };
         const changed: SessionInfo = {};
         for (const f of INFO_FIELDS) {
@@ -323,7 +318,7 @@ export class Timeline {
           if (before[f] !== undefined && before[f] !== v) changed[f] = v;
           now[f] = v;
         }
-        known.set(item.actor, now);
+        info = now;
         if (!Object.keys(changed).length) {
           const host = rows.at(-1);
           if (host) hosts.set(cell.id, host);

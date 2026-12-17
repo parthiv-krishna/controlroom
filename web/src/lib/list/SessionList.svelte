@@ -1,14 +1,11 @@
 <script lang="ts">
   // The session list: its title, the device naming prompt, filters, then groups. Group headers
   // fold, task groups take a dropped session (link) and offer ✎ details and ＋ "new session for
-  // this task". Subagents nest under their parent (dimmed ancestors keep the tree intact when
-  // filtering). With two or more agents the groups sit in one section per agent, under a header
+  // this task". With two or more agents the groups sit in one section per agent, under a header
   // with its state (AgentMenu); unstarted tasks follow once. Without an agent, a hint replaces it.
   import AgentMenu from '../agents/AgentMenu.svelte';
   import { useApp } from '../app/app.svelte';
   import type { Group } from '../model/grouping';
-  import { leadsToMatch, treeRoots } from '../model/tree';
-  import type { SessionSummary } from '../protocol';
   import Icon from '../ui/Icon.svelte';
   import DeviceNamePrompt from './DeviceNamePrompt.svelte';
   import FilterBar from './FilterBar.svelte';
@@ -64,20 +61,11 @@
     </div>
   {/if}
   {#if !view.collapsed[g.key]}
-    {#each treeRoots(g.items, listing.visible, listing.tree) as r (r.s.id)}{@render tree(r.s, 0, 0, r.dim)}{/each}
+    {#each g.items as s (s.id)}<SessionRow {s} />{/each}
     {#if g.task && !g.items.length}
       {@const t = g.task}
       <div class="gempty"><button class="linkish" onclick={() => app.startTask(t, agent)}>Start</button></div>
     {/if}
-  {/if}
-{/snippet}
-
-{#snippet tree(s: SessionSummary, indent: number, level: number, dim: boolean)}
-  {@const fk = 'c:' + s.id}
-  {@const kids = listing.tree.children(s).filter((c) => !dim || leadsToMatch(c, listing.visible, listing.tree))}
-  <SessionRow {s} indent={indent + level} child={level > 0} kids={kids.length} folded={!!view.collapsed[fk]} onfold={() => (view.collapsed[fk] = !view.collapsed[fk])} ancestor={dim && !listing.visible.has(s.id)} />
-  {#if !view.collapsed[fk]}
-    {#each kids as c (c.id)}{@render tree(c, indent, level + 1, dim && !listing.visible.has(c.id))}{/each}
   {/if}
 {/snippet}
 

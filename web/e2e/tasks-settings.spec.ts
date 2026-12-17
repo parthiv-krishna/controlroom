@@ -105,7 +105,7 @@ test('new session from a task: the task is pre-filled', async ({ page }) => {
   await expect(dialog.getByLabel('Prompt')).toHaveValue(/Write onboarding guide/);
 });
 
-test('settings: tabs, devices and contact grants', async ({ page }) => {
+test('settings: tabs and devices', async ({ page }) => {
   await start(page);
   await page.getByRole('button', { name: 'Settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -117,9 +117,6 @@ test('settings: tabs, devices and contact grants', async ({ page }) => {
   await expect(settings.locator('[data-device="device-phone"]')).toContainText('push on');
 
   await settings.getByRole('tab', { name: 'General' }).click();
-  await settings.getByRole('button', { name: 'Revoke' }).first().click();
-  const [revoke] = await calls(page, 'contact_grants.revoke');
-  expect(revoke.params).toEqual({ contact_grant_id: '01JAG000000000000000000001' });
   await settings.getByRole('radio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await settings.getByRole('button', { name: 'Expand to full page' }).click();

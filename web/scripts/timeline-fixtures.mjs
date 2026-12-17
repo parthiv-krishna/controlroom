@@ -8,8 +8,7 @@
 // `session.subscribe` sends first); live chapters become scripted `session.events` steps, one per
 // folded record, played after the session is subscribed.
 //
-// Kinds pi never produces (todo, subagent, session_message, a withdrawn dialog, a child actor, an
-// unknown kind) are daemon-sourced; they are written by hand below (`synthetic`), as are run
+// Kinds pi never produces (todo, a withdrawn dialog, an unknown kind) are daemon-sourced; they are written by hand below (`synthetic`), as are run
 // triggers and user message origins the runtime fills in (devices, schedules, injections).
 //
 // Run from web/: node scripts/timeline-fixtures.mjs
@@ -31,8 +30,6 @@ function parseJson(text, source) {
 const readJson = (url) => parseJson(readFileSync(url, 'utf8'), url.pathname);
 const fixture = readJson(new URL('web/fixtures/controlroom.json', root));
 
-/** The agent daemon: every session's `PeerRef.daemon_id`. */
-const AGENTD = '01JAA000000000000000000001';
 const sid = (n) => `01JAS0000000000000000000${String(n).padStart(2, '0')}`;
 const LAPTOP = { device_id: 'device-laptop', label: 'Laptop (Firefox on Linux)' };
 const PHONE = { device_id: 'device-phone', label: 'Phone (Safari on iPhone)' };
@@ -178,7 +175,7 @@ function session(key, chapters, endTs, withRaw = true) {
 
 // -------------------------------------------------------------------------- hand-written items
 
-const base = (id, seq_from, seq_to, ts) => ({ id, seq_from, seq_to, actor: 'root', ts, streaming: false });
+const base = (id, seq_from, seq_to, ts) => ({ id, seq_from, seq_to, ts, streaming: false });
 const userMsg = (id, seq, ts, text, origin) => ({ ...base(id, seq, seq, ts), kind: 'message', role: 'user', content: [{ kind: 'text', text }], origin });
 const agentMsg = (id, seq, ts, text) => ({ ...base(id, seq, seq, ts), kind: 'message', role: 'agent', content: [{ kind: 'text', text }], origin: null });
 const inject = (origin, label, source = null) => ({ kind: 'inject', origin, label, source });
@@ -194,63 +191,29 @@ const withdrawnDialog = (s, ts) => [
     request: {
       id: 'w.dialog', kind: 'dialog', blocking: true, state: 'withdrawn', title: 'Deploy to which region?', detail: null, body: null,
       options: [{ id: '0', label: 'eu-west', style: 'neutral' }, { id: '1', label: 'us-east', style: 'neutral' }],
-      questions: [], answer: null, origin_child: null, created_at: ts + 900,
+      questions: [], answer: null, created_at: ts + 900,
     },
   },
 ];
 
-/** The coordinator's daemon-sourced items: subagents, the todo list, mailbox messages. */
-const coordinator = (s, ts) => {
-  const child = (n, name) => ({ daemon_id: AGENTD, session_id: sid(n), name });
-  return [
-    userMsg('k.user', s + 1, ts, 'Sweep the context sizes: spawn one subagent per range and compare the results.', { kind: 'user', device: LAPTOP }),
-    run('k.run', s + 2, s + 30, ts + 300, { kind: 'user', device: LAPTOP }),
-    {
-      ...base('k.todo', s + 3, s + 3, ts + 600),
-      kind: 'todo',
-      items: [
-        { id: '01JAT000000000000000000901', text: 'Sweep 8k–32k', status: 'in_progress', reason: null, updated_by: { kind: 'agent' }, updated_at: ts + 600 },
-        { id: '01JAT000000000000000000902', text: 'Sweep 64k–128k', status: 'blocked', reason: 'waiting for approval', updated_by: { kind: 'agent' }, updated_at: ts + 600 },
-        { id: '01JAT000000000000000000903', text: 'Compare and write up', status: 'pending', reason: null, updated_by: { kind: 'user', device: LAPTOP }, updated_at: ts + 600 },
-      ],
-    },
-    { ...base('k.sub13', s + 4, s + 4, ts + 900), kind: 'subagent', child: child(13, 'sweep: 8k–32k'), title: 'sweep: 8k–32k', agent: 'pi', state: 'working', outcome: null, usage: { input: 18200, output: 2100, cache_read: 9000, cache_write: 0 }, result: null },
-    { ...base('k.sub12', s + 5, s + 5, ts + 1200), kind: 'subagent', child: child(12, 'sweep: 64k–128k'), title: 'sweep: 64k–128k', agent: 'pi', state: 'awaiting_permission', outcome: null, usage: null, result: null },
-    {
-      ...base('k.notice12', s + 6, s + 6, ts + 1500),
-      actor: sid(12),
-      kind: 'notice',
-      level: 'warning',
-      text: 'Needs approval to run `bench --ctx 131072`.',
-    },
-    {
-      ...base('k.mail1', s + 7, s + 7, ts + 1800),
-      kind: 'session_message', message_id: '01JAX000000000000000000901', direction: 'sent',
-      peer: { daemon_id: AGENTD, session_id: sid(9), name: 'migrate UI to Svelte 5 runes' },
-      text: 'Is the **benchmark page** ready for the new numbers?', reply_to: null, expects_reply: true, outcome: 'delivered', late: false,
-    },
-    {
-      ...base('k.mail2', s + 8, s + 8, ts + 2400),
-      kind: 'session_message', message_id: '01JAX000000000000000000902', direction: 'received',
-      peer: { daemon_id: AGENTD, session_id: sid(9), name: 'migrate UI to Svelte 5 runes' },
-      text: 'Yes, push them to `bench/results.json`.', reply_to: '01JAX000000000000000000901', expects_reply: false, outcome: 'delivered', late: false,
-    },
-    { ...base('k.future', s + 9, s + 9, ts + 2600), kind: 'unknown' },
-    // Input steered into the run: a peer's message, a child's report, the user's send-now.
-    userMsg(
-      'k.peer', s + 11, ts + 2750,
-      '[controlroom] Message from session "migrate UI to Svelte 5 runes": heads-up, the benchmark page caches results for 10 minutes.',
-      inject('message', 'message: migrate UI to Svelte 5 runes', sid(9)),
-    ),
-    userMsg(
-      'k.child', s + 12, ts + 2780,
-      '[controlroom] Subagent "sweep: 8k–32k" reports: 8k and 16k are done, 32k is running.',
-      inject('child', 'subagent: sweep: 8k–32k', sid(13)),
-    ),
-    userMsg('k.steer', s + 13, ts + 2790, 'Skip 128k if it needs more than an hour.', { kind: 'steer', device: LAPTOP }),
-    agentMsg('k.reply', s + 14, ts + 2800, 'Both sweeps are running. The 64k–128k range is waiting for your approval.'),
-  ];
-};
+/** The coordinator's daemon-sourced items: the todo list, an unknown kind, a send-now. */
+const coordinator = (s, ts) => [
+  userMsg('k.user', s + 1, ts, 'Sweep the context sizes, one range after the other, and compare the results.', { kind: 'user', device: LAPTOP }),
+  run('k.run', s + 2, s + 30, ts + 300, { kind: 'user', device: LAPTOP }),
+  {
+    ...base('k.todo', s + 3, s + 3, ts + 600),
+    kind: 'todo',
+    items: [
+      { id: '01JAT000000000000000000901', text: 'Sweep 8k–32k', status: 'in_progress', reason: null, updated_by: { kind: 'agent' }, updated_at: ts + 600 },
+      { id: '01JAT000000000000000000902', text: 'Sweep 64k–128k', status: 'blocked', reason: 'waiting for approval', updated_by: { kind: 'agent' }, updated_at: ts + 600 },
+      { id: '01JAT000000000000000000903', text: 'Compare and write up', status: 'pending', reason: null, updated_by: { kind: 'user', device: LAPTOP }, updated_at: ts + 600 },
+    ],
+  },
+  { ...base('k.future', s + 9, s + 9, ts + 2600), kind: 'unknown' },
+  // Input steered into the run: the user's send-now.
+  userMsg('k.steer', s + 13, ts + 2790, 'Skip 128k if it needs more than an hour.', { kind: 'steer', device: LAPTOP }),
+  agentMsg('k.reply', s + 14, ts + 2800, 'The 8k–32k sweep is running; 64k–128k comes next.'),
+];
 
 /**
  * A monitoring run's `notify_user` notices: an earlier warning dismissed on the phone, an info (only
@@ -285,7 +248,7 @@ const wakes = (s, ts) => {
         id: 'n.question', kind: 'question', blocking: false, state: 'answered', title: 'Which environment?', detail: null, body: null, options: [],
         questions: [{ id: 'q1', text: 'Which environment?', options: [{ label: 'staging', description: null }, { label: 'production', description: null }], multi: false, free_text: true }],
         answer: { response: { kind: 'answers', answers: [{ question_id: 'q1', selected: ['staging'], text: null }] }, label: 'staging', by: PHONE, at: ts + 90_000 },
-        origin_child: null, created_at: ts + 60_500,
+        created_at: ts + 60_500,
       },
     },
     userMsg(
@@ -317,7 +280,7 @@ const timelines = Object.fromEntries([
     'tool-calls',
     { name: 'permission-dialog', live: true },
   ]),
-  // A subagent streaming thinking, text and nested tools (also its parent's live tail).
+  // Streams thinking, text and nested tools live.
   build(13, ['plain-text', { name: 'thinking', live: true }, { name: 'nested-tool', live: true }]),
   // Its first message is from before origins existed (`origin: null`).
   build(9, [

@@ -7,7 +7,6 @@ const detail = (n: number): SessionDetail => ({
   queue: [],
   todos: [],
   auto_continue: { status: 'off', reason: null, runs_used: n, budget: 0 },
-  peers: [],
 });
 
 function rpc() {
@@ -24,7 +23,7 @@ function rpc() {
   return { subscribe, unsubscribe, resolveAll: () => resolvers.splice(0).forEach((r) => r()) };
 }
 const message = (id: string, seq: number, text: string): TimelineItem => ({
-  id, seq_from: seq, seq_to: seq, actor: 'root', ts: 0, streaming: true, kind: 'message', role: 'agent', content: text ? [{ kind: 'text', text }] : [], origin: null,
+  id, seq_from: seq, seq_to: seq, ts: 0, streaming: true, kind: 'message', role: 'agent', content: text ? [{ kind: 'text', text }] : [], origin: null,
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 

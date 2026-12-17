@@ -1,12 +1,11 @@
 <script lang="ts">
-  // One card for every request kind (permission, question, dialog, contact; unknown kinds stay
+  // One card for every request kind (permission, question, dialog; unknown kinds stay
   // answerable from title, detail and options). Approvals block (the solid flag tier); questions
   // never block (outlined tier): answer or Dismiss ("declined"). A permission request with a deny
   // option offers "Reject & steer…": deny, then send the text ahead of the queue.
   // Used in the session pane, the notifications panel and the task detail (compact).
   import { newOpId, useApp } from '../app/app.svelte';
   import { RpcError, describeError } from '../api/errors';
-  import { displayName } from '../model/filters';
   import { textContent } from '../model/misc';
   import type { SessionSummary, Question, QuestionAnswer, Request, Response } from '../protocol';
   import Icon from '../ui/Icon.svelte';
@@ -16,9 +15,6 @@
   let { req, s, compact = false }: { req: Request; s: SessionSummary; compact?: boolean } = $props();
   const app = useApp();
 
-  // A rolled-up request is answered on the child session.
-  const targetId = $derived(req.origin_child ?? s.id);
-  const child = $derived(req.origin_child ? app.client.feed.sessions.get(req.origin_child) : undefined);
   const live = $derived(app.client.online);
   const pending = $derived(req.state === 'pending');
   const deny = $derived(req.options.find((o) => o.id === 'deny') ?? req.options.find((o) => o.style === 'deny'));
@@ -42,7 +38,7 @@
     try {
       await app.client.request('request.respond', {
         op_id: newOpId(),
-        id: targetId,
+        id: s.id,
         request_id: req.id,
         response,
         then: then ? textContent(then) : null,
@@ -99,7 +95,7 @@
     }
   }
   function startSteer() {
-    if (compact) app.open({ id: targetId });
+    if (compact) app.open({ id: s.id });
     else steering = true;
   }
   function freeKey(e: KeyboardEvent) {
@@ -116,9 +112,6 @@
     <span class="flag"><Icon name={req.blocking ? 'flag' : 'flagOutline'} size={13} /></span>
     <b class="title">{req.title}</b>
   </div>
-  {#if req.origin_child}
-    <div class="from">from subagent <button class="linkish" onclick={() => app.open({ id: targetId })}>{child ? displayName(child) : 'subagent'}</button></div>
-  {/if}
   {#if req.detail && !compact}<div class="detail"><Markdown text={req.detail} /></div>{/if}
   {#if req.body}<RequestBody body={req.body} {compact} />{/if}
 
@@ -141,7 +134,7 @@
       <div class="acts end">
         {#if !req.blocking}<button class="btn ghost" class:sm={compact} title="Answers “declined”" disabled={!live || busy} onclick={() => respond({ kind: 'dismiss' })}>Dismiss</button>{/if}
         {#if compact && !quick}
-          <button class="btn sm" onclick={() => app.open({ id: targetId })}>Answer…</button>
+          <button class="btn sm" onclick={() => app.open({ id: s.id })}>Answer…</button>
         {:else if !compact && (!quick || questions.some((q) => q.free_text))}
           <button class="btn primary" disabled={!live || busy || !answers.length} onclick={answer}><span class="kbd">↵</span> Answer</button>
         {/if}
@@ -185,7 +178,6 @@
   .flag { color: var(--warn); }
   .title { font-size: 13.5px; }
   .compact .title { font-size: 13px; }
-  .from { font-size: 12px; color: var(--muted); }
   .detail { font-size: 13px; color: var(--muted); }
   .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .acts.end { justify-content: flex-end; }

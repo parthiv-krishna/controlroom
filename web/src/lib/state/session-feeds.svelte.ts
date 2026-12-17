@@ -1,6 +1,5 @@
 // `session.subscribe` per shown session: ref-counted, one subscription per session however many
-// components show it (the open session, a subagent's live tail), resumed from the last `head_seq`
-// after a reconnect without duplicates. Each feed holds the session detail and its timeline.
+// components show it, resumed from the last `head_seq` after a reconnect without duplicates. Each feed holds the session detail and its timeline.
 //
 // A released feed is unsubscribed but parked with its timeline, so reopening a recent session
 // resumes from its head instead of reloading; the least recently released are evicted beyond

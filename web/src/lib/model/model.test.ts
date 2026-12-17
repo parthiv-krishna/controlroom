@@ -9,7 +9,6 @@ import { notes, problemText } from './notifications';
 import { humanSchedule, inTime, parseCron, runText, runWhen } from './schedule';
 import { statusKind, statusLabel } from './status';
 import { columnTasks, orderFor, rollup, suggestMove, taskPrompt } from './tasks';
-import { leadsToMatch, treeIndex, treeRoots } from './tree';
 
 const f = loadFixture();
 const sessions = f.snapshot.sessions;
@@ -83,29 +82,14 @@ describe('filters and grouping', () => {
   });
 });
 
-describe('subagent tree', () => {
-  it('nests children and keeps a dimmed ancestor when only a child matches', () => {
-    const all = f.snapshot.sessions;
-    const idx = treeIndex(all, new Set());
-    const coord = byName('benchmark coordinator');
-    expect(idx.children(coord).map(displayName)).toEqual(['sweep: 64k–128k', 'sweep: 8k–32k']);
-    const child = byName('sweep: 64k–128k');
-    const visible = new Set([child.id]);
-    expect(treeRoots([child], visible, idx)).toEqual([{ s: coord, dim: true }]);
-    expect(idx.children(coord).filter((c) => leadsToMatch(c, visible, idx)).map(displayName)).toEqual(['sweep: 64k–128k']);
-    // when the parent itself is visible it renders the child; no second root
-    expect(treeRoots([coord, child], new Set([coord.id, child.id]), idx)).toEqual([{ s: coord, dim: false }]);
-  });
-});
-
 describe('notifications', () => {
-  it('lists each request once, under the top-level session, one entry per session and tier', () => {
+  it('lists each request once, one entry per session and tier', () => {
     const n = notes(sessions);
     const titles = n.blocking.flatMap((x) => x.reqs.map((r) => r.title));
     expect(titles.filter((t) => t === 'Run ./sweep.sh --ctx 64k..128k?')).toHaveLength(1);
-    const coord = n.blocking.find((x) => x.reqs.some((r) => r.origin_child));
-    expect(coord?.s.name).toBe('benchmark coordinator');
-    expect(coord?.reqs.map((r) => r.id)).toEqual(['req-3']);
+    const sweep = n.blocking.find((x) => x.reqs.some((r) => r.id === 'req-3'));
+    expect(sweep?.s.name).toBe('sweep: 64k–128k');
+    expect(sweep?.reqs.map((r) => r.id)).toEqual(['req-3']);
     expect(new Set(n.blocking.map((x) => x.s.id)).size).toBe(n.blocking.length);
     expect(n.questions.map((x) => x.reqs.map((r) => r.kind))).toEqual([['question']]);
     expect(n.finished.map(displayName)).toEqual(['migrate UI to Svelte 5 runes']);

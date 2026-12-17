@@ -55,7 +55,7 @@
       const r = s.requests.find((x) => x.blocking && x.state === 'pending' && x.options.some((o) => o.style === 'allow'));
       const opt = r?.options.find((o) => o.style === 'allow');
       if (!r || !opt) continue;
-      const id = r.origin_child ?? s.id;
+      const id = s.id;
       const ok = await app.client.call('request.respond', { op_id: newOpId(), id, request_id: r.id, response: { kind: 'choice', option_id: opt.id } });
       if (ok) app.toasts.show(`${opt.label}: ${r.title}`, 'ok', { session: { id } });
       return;

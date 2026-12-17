@@ -1,8 +1,6 @@
 // What the notifications panel lists, one entry per session and thing: Needs you (a session's
 // blocking requests), Questions (its non-blocking ones), Alerts (the agents' open warnings and
 // errors and the sessions with a problem, one list newest first) and Finished.
-// A subagent's request or notice is rolled up into its parent's `requests` or `notices` (with
-// `origin_child`), so only top-level sessions are read, and each appears once.
 import type { SessionSummary, OpenNotice, Request } from '../protocol';
 import { AC_WAITING } from './autocontinue';
 import { attentionOf, statusLabel } from './status';
@@ -25,8 +23,6 @@ export interface Notes {
   total: number;
 }
 
-const isTopLevel = (sessions: readonly SessionSummary[], s: SessionSummary): boolean => !s.parent_id || !sessions.some((p) => p.id === s.parent_id);
-
 /** The session's problem is only that auto-continue is paused (its panel-bar switch shows it). */
 const pauseOnly = (s: SessionSummary): boolean =>
   s.state !== 'failed' && s.state !== 'interrupted' && !!s.todo && AC_WAITING.has(s.todo.auto_continue);
@@ -46,10 +42,9 @@ export function problemText(s: SessionSummary): string {
  */
 export function notes(sessions: readonly SessionSummary[], inView: string | null = null): Notes {
   const mine = sessions.filter((s) => s.state !== 'closed');
-  const top = mine.filter((s) => isTopLevel(sessions, s));
   /** Per session, its pending requests of a tier; the session with the newest first. */
   const tier = (blocking: boolean): RequestNote[] =>
-    top
+    mine
       .map((s) => ({ s, reqs: s.requests.filter((r) => r.state === 'pending' && r.blocking === blocking).sort((a, b) => a.created_at - b.created_at) }))
       .filter((n) => n.reqs.length)
       .sort((a, b) => b.reqs.at(-1)!.created_at - a.reqs.at(-1)!.created_at);
@@ -57,7 +52,7 @@ export function notes(sessions: readonly SessionSummary[], inView: string | null
   const questions = tier(false);
   const recent = (a: SessionSummary, b: SessionSummary) => b.updated_at - a.updated_at;
   const alerts: Alert[] = [
-    ...top.flatMap((s) => s.notices.map((notice): Alert => ({ kind: 'notice', key: `${s.id}:${notice.item_id}`, s, at: notice.created_at, notice }))),
+    ...mine.flatMap((s) => s.notices.map((notice): Alert => ({ kind: 'notice', key: `${s.id}:${notice.item_id}`, s, at: notice.created_at, notice }))),
     ...mine.filter((s) => attentionOf(s) === 'problem' && !(s.id === inView && pauseOnly(s))).map((s): Alert => ({ kind: 'problem', key: `${s.id}:problem`, s, at: s.updated_at })),
   ].sort((a, b) => b.at - a.at);
   const finished = mine.filter((s) => attentionOf(s) === 'unread').sort(recent);

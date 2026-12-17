@@ -35,7 +35,7 @@ export interface RawFocus {
 export type SettingsTab = 'models' | 'agents' | 'notifications' | 'general';
 
 /** Sections (palette arguments, links) and the tab that holds them. */
-const TAB_ALIASES: Record<string, SettingsTab> = { devices: 'notifications', contacts: 'general', keyboard: 'general', appearance: 'general' };
+const TAB_ALIASES: Record<string, SettingsTab> = { devices: 'notifications', keyboard: 'general', appearance: 'general' };
 
 /** A tab by its name or one of its sections; models for anything else. */
 export function settingsTab(name: string): SettingsTab {

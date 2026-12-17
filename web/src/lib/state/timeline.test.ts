@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MessageOrigin, RunTrigger, TimelineItem, TimelineOp, ToolOutput } from '../protocol';
 import { MAX_ITEMS, MAX_RAW, RawFrames, Timeline } from './timeline.svelte';
 
-const base = { actor: 'root', ts: 0, streaming: false } as const;
+const base = { ts: 0, streaming: false } as const;
 const msg = (id: string, seq_from: number, seq_to = seq_from, text = '', streaming = false): TimelineItem => ({
   ...base, id, seq_from, seq_to, streaming, kind: 'message', role: 'agent', content: text ? [{ kind: 'text', text }] : [], origin: null,
 });
@@ -120,17 +120,16 @@ describe('Timeline', () => {
 });
 
 describe('Timeline requests', () => {
-  it('keeps the latest state of each request, a subagent\'s with its origin', () => {
-    const r = (state: 'pending' | 'answered', actor = 'root'): TimelineItem => ({
-      ...base, actor, id: `i-${actor}`, seq_from: 1, seq_to: state === 'pending' ? 1 : 2, kind: 'request',
-      request: { id: `r-${actor}`, created_at: 0, state, kind: 'dialog', title: '', detail: null, body: null, blocking: true, options: [], questions: [], answer: null, origin_child: null },
+  it('keeps the latest state of each request', () => {
+    const r = (state: 'pending' | 'answered'): TimelineItem => ({
+      ...base, id: 'i-1', seq_from: 1, seq_to: state === 'pending' ? 1 : 2, kind: 'request',
+      request: { id: 'r-1', created_at: 0, state, kind: 'dialog', title: '', detail: null, body: null, blocking: true, options: [], questions: [], answer: null },
     });
     const t = new Timeline();
-    t.apply([up(r('pending')), up(r('pending', 'child'))], 0);
-    expect(t.requests.get('r-root')?.state).toBe('pending');
-    expect(t.requests.get('r-child')?.origin_child).toBe('child');
+    t.apply([up(r('pending'))], 0);
+    expect(t.requests.get('r-1')?.state).toBe('pending');
     t.apply([up(r('answered'))], 1);
-    expect(t.requests.get('r-root')?.state).toBe('answered');
+    expect(t.requests.get('r-1')?.state).toBe('answered');
   });
 });
 
@@ -149,8 +148,8 @@ describe('Timeline pinned notices', () => {
 });
 
 describe('Timeline folding', () => {
-  const run = (id: string, seq: number, actor = 'root'): TimelineItem => ({
-    ...base, actor, id, seq_from: seq, seq_to: seq, kind: 'run', trigger: { kind: 'user', device: null }, state: 'settled', outcome: 'completed', error: null,
+  const run = (id: string, seq: number): TimelineItem => ({
+    ...base, id, seq_from: seq, seq_to: seq, kind: 'run', trigger: { kind: 'user', device: null }, state: 'settled', outcome: 'completed', error: null,
   });
   const retry = (id: string, seq: number, attempt: number): TimelineItem => ({
     ...base, id, seq_from: seq, seq_to: seq, kind: 'retry', attempt, max_attempts: 3, phase: 'succeeded', delay_ms: null, error: '503',

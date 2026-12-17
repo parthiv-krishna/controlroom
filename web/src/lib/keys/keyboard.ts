@@ -63,10 +63,6 @@ export function onKey(app: App, e: KeyboardEvent): void {
       if (vim && list.length) app.open(list[list.length - 1]);
       return;
     }
-    case 'h':
-    case 'l':
-      if (vim && cur) view.collapsed['c:' + cur.id] = e.key === 'h';
-      return;
     case 'n':
     case 'N':
       if (vim && view.lastSearch) return nextMatch(app, e.key === 'n' ? 1 : -1);

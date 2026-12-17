@@ -4,11 +4,11 @@ import type { ItemOf } from '../state/timeline.svelte';
 import { openNotices, openRequests } from './requests';
 
 const req = (id: string, created_at: number, state: Request['state'] = 'pending'): Request => ({
-  id, created_at, state, kind: 'permission', title: id, detail: null, body: null, blocking: true, options: [], questions: [], answer: null, origin_child: null,
+  id, created_at, state, kind: 'permission', title: id, detail: null, body: null, blocking: true, options: [], questions: [], answer: null,
 });
-const notice = (item_id: string, created_at: number): OpenNotice => ({ item_id, created_at, level: 'warning', text: item_id, origin_child: null });
-const item = (id: string, ts: number, dismissed = false, actor = 'root'): ItemOf<'notice'> => ({
-  id, ts, actor, seq_from: 1, seq_to: 1, streaming: false, kind: 'notice', level: 'error', text: id, pinned: true,
+const notice = (item_id: string, created_at: number): OpenNotice => ({ item_id, created_at, level: 'warning', text: item_id });
+const item = (id: string, ts: number, dismissed = false): ItemOf<'notice'> => ({
+  id, ts, seq_from: 1, seq_to: 1, streaming: false, kind: 'notice', level: 'error', text: id, pinned: true,
   dismissed: dismissed ? { by: null, at: ts + 1 } : null,
 });
 const session = (requests: Request[], notices: OpenNotice[] = []) => ({ requests, notices }) as unknown as SessionSummary;
@@ -26,11 +26,10 @@ describe('openRequests', () => {
 });
 
 describe('openNotices', () => {
-  it("lists the summary's and the timeline's open notices once, oldest first; a subagent's names it", () => {
-    const timeline = new Map([['b', item('b', 2)], ['c', item('c', 1, false, 'child')], ['gone', item('gone', 0, true)]]);
+  it("lists the summary's and the timeline's open notices once, oldest first", () => {
+    const timeline = new Map([['b', item('b', 2)], ['c', item('c', 1)], ['gone', item('gone', 0, true)]]);
     const open = openNotices(session([], [notice('a', 3), notice('b', 2)]), timeline);
     expect(open.map((n) => n.item_id)).toEqual(['c', 'b', 'a']);
-    expect(open[0].origin_child).toBe('child');
   });
 
   it('leaves out a notice the timeline already shows dismissed', () => {

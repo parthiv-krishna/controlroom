@@ -1,23 +1,22 @@
 <script lang="ts">
   // The session header, two lines. First: the editable title (it shrinks last), status and a ⋯ menu
   // (todo, schedules, link to task, a terminal in its directory, restart agent, mark read/unread,
-  // raw, archive). Second, wrapping: badges, options, the agent (when there are two or more; it
-  // opens the agent's page), parent and task chips, and the usage statusline.
+  // raw, archive). Second, wrapping: options, the agent (when there are two or more; it opens the
+  // agent's page), task chips, and the usage statusline.
   import { useApp } from '../app/app.svelte';
   import { onSession } from '../app/app.svelte';
   import { agentDetail, agentDown, asleep, isCached, namesAgents } from '../model/agents';
   import { displayName } from '../model/filters';
   import { displayStatus } from '../model/status';
   import { columnLabel, tasksFor } from '../model/tasks';
-  import type { SessionDetail, UiSessionSummary } from '../protocol';
+  import type { UiSessionSummary } from '../protocol';
   import EditableTitle from '../ui/EditableTitle.svelte';
   import ActionMenu, { type MenuAction } from '../ui/ActionMenu.svelte';
   import StatusIcon from '../ui/StatusIcon.svelte';
   import AgentOptions from './AgentOptions.svelte';
-  import SessionBadges from './SessionBadges.svelte';
   import Statusline from './Statusline.svelte';
 
-  let { s, detail }: { s: UiSessionSummary; detail: SessionDetail | null } = $props();
+  let { s }: { s: UiSessionSummary } = $props();
   const app = useApp();
   const own = $derived(app.client.feed.agents.get(s.agent));
   const agent = $derived(namesAgents(app.client.feed.agentList) ? own : undefined);
@@ -25,7 +24,6 @@
   /** Why Restart agent and Terminal wait: the session's agent doesn't run (one that sleeps wakes for them). */
   const agentWaits = $derived(isCached(own) && !asleep(own) ? (agentDown(own) ? 'Start the agent first' : 'Wait for the agent') : null);
   const tasks = $derived(tasksFor(app.tasks, s));
-  const parent = $derived(s.parent_id ? app.client.feed.sessions.get(s.parent_id) : undefined);
   const key = $derived(s.id);
   const schedules = $derived(app.client.feed.scheduleList.filter((x) => x.session_id === s.id).length);
   const schedulesShown = $derived(app.view.panels['schedules:' + key] ?? false);
@@ -57,10 +55,8 @@
     <ActionMenu label="Session actions" {actions} />
   </div>
   <div class="meta">
-    <SessionBadges {s} {detail} />
     <AgentOptions {s} />
     {#if agent}{@const a = agent}<button class="chip agent" title="Agent {a.name}: {agentDetail(a)}" aria-label="Agent {a.name}" onclick={() => app.openAgent(a.name)}>{a.name}</button>{/if}
-    {#if parent}{@const p = parent}<button class="chip parent" title="Parent session: {displayName(p)}" onclick={() => app.open(p)}>↑ {displayName(p)}</button>{/if}
     {#each tasks as t (t.id)}<button class="chip task" title="Task: {t.title} ({columnLabel(t.status)})" aria-label="Task {t.title}" onclick={() => app.openTask(t.id)}><span aria-hidden="true">◆</span><span class="tt"> {t.title}</span></button>{/each}
     <Statusline {s} />
   </div>
@@ -76,7 +72,6 @@
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; min-width: 0; }
   .chip { font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 5px; background: var(--bg3); border: none; color: var(--fg); cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip:hover { background: color-mix(in srgb, var(--accent) 15%, var(--bg3)); }
-  .parent { color: var(--muted); }
   /* A phone shows a task as ◆ (its name in the tooltip). */
   @media (max-width: 760px) { .tt { display: none; } }
 </style>

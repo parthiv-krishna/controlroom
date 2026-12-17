@@ -32,7 +32,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599880000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/auth-token-refresh-race-00000001",
     "state": "awaiting_permission",
     "last_outcome": null,
@@ -42,13 +41,6 @@
     "unread": false,
     "preview": "Edit src/auth/refresh.rs",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 150000,
      "size": 200000,
@@ -101,7 +93,6 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767599880000,
       "kind": "permission",
       "title": "Edit src/auth/refresh.rs"
@@ -109,10 +100,6 @@
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -156,7 +143,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599940000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/flaky-e2e-tests-00000002",
     "state": "working",
     "last_outcome": null,
@@ -166,13 +152,6 @@
     "unread": false,
     "preview": "Running pnpm e2e",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -197,10 +176,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -244,7 +219,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599760000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/e2e-flake-hunt-00000003",
     "state": "working",
     "last_outcome": "completed",
@@ -254,13 +228,6 @@
     "unread": false,
     "preview": "Re-running the flaky spec",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -288,10 +255,6 @@
      "done": 1,
      "total": 3,
      "auto_continue": "on"
-    },
-    "live_work": {
-     "children": 0,
-     "asks": 0
     },
     "options": [
      {
@@ -336,7 +299,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599820000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/release-0-2-checklist-00000004",
     "state": "working",
     "last_outcome": null,
@@ -346,13 +308,6 @@
     "unread": false,
     "preview": "Updating the changelog",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -380,10 +335,6 @@
      "done": 3,
      "total": 6,
      "auto_continue": "on"
-    },
-    "live_work": {
-     "children": 0,
-     "asks": 0
     },
     "options": [
      {
@@ -428,7 +379,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599640000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/docs-site-refresh-00000005",
     "state": "awaiting_permission",
     "last_outcome": null,
@@ -438,13 +388,6 @@
     "unread": false,
     "preview": "Contact “settings redesign: API”?",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -472,15 +415,7 @@
       "blocking": true,
       "state": "pending",
       "detail": null,
-      "body": {
-       "kind": "contact",
-       "peer": {
-        "daemon_id": "01JAA000000000000000000002",
-        "session_id": "01JAS000000000000000000017",
-        "name": "settings redesign: API"
-       },
-       "reason": "Need the new endpoint names for the docs."
-      },
+      "body": null,
       "options": [
        {
         "id": "allow_once",
@@ -500,18 +435,13 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767599640000,
-      "kind": "contact",
-      "title": "Contact “settings redesign: API”?"
+      "kind": "permission",
+      "title": "Run npm run docs:build?"
      }
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -555,7 +485,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599280000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/blog-deep-dive-00000006",
     "state": "idle",
     "last_outcome": "completed",
@@ -565,13 +494,6 @@
     "unread": false,
     "preview": "Which audience should the post target?",
     "attention": "question",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 160000,
      "size": 1000000,
@@ -640,7 +562,6 @@
        }
       ],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767599280000,
       "kind": "question",
       "title": "Which audience should the post target?"
@@ -648,10 +569,6 @@
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -695,7 +612,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767598500000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/nixos-module-hardening-00000007",
     "state": "failed",
     "last_outcome": "failed",
@@ -705,13 +621,6 @@
     "unread": true,
     "preview": "Provider error after 3 retries",
     "attention": "problem",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -736,10 +645,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -783,7 +688,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767597600000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/nightly-data-pipeline-00000008",
     "state": "interrupted",
     "last_outcome": null,
@@ -793,13 +697,6 @@
     "unread": true,
     "preview": "The agent stopped mid-turn",
     "attention": "problem",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -824,10 +721,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -871,7 +764,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599520000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/migrate-ui-to-svelte-5-r-00000009",
     "state": "idle",
     "last_outcome": "completed",
@@ -881,13 +773,6 @@
     "unread": true,
     "preview": "Done: 14 components migrated, tests pass.",
     "attention": "unread",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -912,10 +797,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -959,7 +840,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767340800000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/lint-cleanup-00000010",
     "state": "dormant",
     "last_outcome": "completed",
@@ -969,13 +849,6 @@
     "unread": false,
     "preview": "Fixed 23 warnings.",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1000,10 +873,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1047,7 +916,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599880000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/benchmark-coordinator-00000011",
     "state": "working",
     "last_outcome": null,
@@ -1057,13 +925,6 @@
     "unread": false,
     "preview": "Waiting for the sweeps",
     "attention": null,
-    "rollup": {
-     "approvals": 1,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1085,44 +946,9 @@
      "auto_send": true,
      "send_now_pending": false
     },
-    "requests": [
-     {
-      "id": "req-3",
-      "blocking": true,
-      "state": "pending",
-      "detail": null,
-      "body": null,
-      "options": [
-       {
-        "id": "allow_once",
-        "label": "Allow once",
-        "style": "allow"
-       },
-       {
-        "id": "allow_always",
-        "label": "Always allow",
-        "style": "allow_always"
-       },
-       {
-        "id": "reject",
-        "label": "Reject",
-        "style": "deny"
-       }
-      ],
-      "questions": [],
-      "answer": null,
-      "origin_child": "01JAS000000000000000000012",
-      "created_at": 1767599820000,
-      "kind": "permission",
-      "title": "Run ./sweep.sh --ctx 64k..128k?"
-     }
-    ],
+    "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 2,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1166,7 +992,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599820000,
     "closed_at": null,
-    "parent_id": "01JAS000000000000000000011",
     "workdir": "~/work/sweep-64k-128k-00000012",
     "state": "awaiting_permission",
     "last_outcome": null,
@@ -1176,13 +1001,6 @@
     "unread": false,
     "preview": "Run ./sweep.sh --ctx 64k..128k?",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 185000,
      "size": 200000,
@@ -1230,7 +1048,6 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767599820000,
       "kind": "permission",
       "title": "Run ./sweep.sh --ctx 64k..128k?"
@@ -1238,10 +1055,6 @@
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1285,7 +1098,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599940000,
     "closed_at": null,
-    "parent_id": "01JAS000000000000000000011",
     "workdir": "~/work/sweep-8k-32k-00000013",
     "state": "working",
     "last_outcome": null,
@@ -1295,13 +1107,6 @@
     "unread": false,
     "preview": "Measuring 16k",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1326,10 +1131,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1373,7 +1174,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767589200000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/dataset-dedupe-00000014",
     "state": "awaiting_permission",
     "last_outcome": null,
@@ -1383,13 +1183,6 @@
     "unread": false,
     "preview": "Delete 1,204 duplicate files?",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1437,7 +1230,6 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767597000000,
       "kind": "permission",
       "title": "Delete 1,204 duplicate files?"
@@ -1445,10 +1237,6 @@
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1492,7 +1280,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767582000000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/deploy-scripts-00000015",
     "state": "awaiting_permission",
     "last_outcome": "completed",
@@ -1502,13 +1289,6 @@
     "unread": false,
     "preview": "Run ./deploy.sh --apply?",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1558,7 +1338,6 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767582000000
      },
      {
@@ -1588,16 +1367,11 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767582060000
      }
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1641,7 +1415,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767427200000,
     "closed_at": 1767427200000,
-    "parent_id": null,
     "workdir": "~/work/rotate-secrets-00000016",
     "state": "closed",
     "last_outcome": "completed",
@@ -1651,13 +1424,6 @@
     "unread": false,
     "preview": "Rotated.",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1682,10 +1448,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1729,7 +1491,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767599100000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/upgrade-tokio-to-1-47-00000017",
     "state": "awaiting_permission",
     "last_outcome": null,
@@ -1739,13 +1500,6 @@
     "unread": false,
     "preview": "git push --force origin tokio-1.47",
     "attention": "approval",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1793,7 +1547,6 @@
       ],
       "questions": [],
       "answer": null,
-      "origin_child": null,
       "created_at": 1767599100000,
       "kind": "permission",
       "title": "Run git push --force origin tokio-1.47?"
@@ -1801,10 +1554,6 @@
     ],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -1848,7 +1597,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767528000000,
     "closed_at": null,
-    "parent_id": null,
     "workdir": "~/work/inbox-triage-00000018",
     "state": "idle",
     "last_outcome": "completed",
@@ -1858,13 +1606,6 @@
     "unread": false,
     "preview": "The disk is 97% full.",
     "attention": "notice",
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": {
      "used": 42000,
      "size": 200000,
@@ -1892,22 +1633,16 @@
       "item_id": "an.warning",
       "level": "warning",
       "text": "The server has a failed service: `backup.service` exited with code 1 at 03:00.",
-      "created_at": 1767527640000,
-      "origin_child": null
+      "created_at": 1767527640000
      },
      {
       "item_id": "an.error",
       "level": "error",
       "text": "The **disk** is 97% full.",
-      "created_at": 1767527700000,
-      "origin_child": null
+      "created_at": 1767527700000
      }
     ],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -2190,20 +1925,6 @@
     "push": true
    }
   ],
-  "contact_grants": [
-   {
-    "id": "01JAG000000000000000000001",
-    "agent": "agent-alpha",
-    "from": "01JAS000000000000000000009",
-    "to": "01JAS000000000000000000002",
-    "scope": "pair",
-    "granted_at": 1767513600000,
-    "by": {
-     "device_id": "device-laptop",
-     "label": "Laptop (Firefox on Linux)"
-    }
-   }
-  ],
   "agents": [
    {
     "name": "agent-alpha",
@@ -2312,27 +2033,7 @@
     "reason": null,
     "runs_used": 0,
     "budget": 10
-   },
-   "peers": [
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000003",
-      "name": "e2e flake hunt"
-     },
-     "relation": "task",
-     "task": "Stabilize CI"
-    },
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000009",
-      "name": "migrate UI to Svelte 5 runes"
-     },
-     "relation": "contact_grant",
-     "task": null
-    }
-   ]
+   }
   },
   "01JAS000000000000000000003": {
    "agent_sessions": [
@@ -2382,18 +2083,7 @@
     "reason": null,
     "runs_used": 2,
     "budget": 10
-   },
-   "peers": [
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000002",
-      "name": "flaky e2e tests"
-     },
-     "relation": "task",
-     "task": "Stabilize CI"
-    }
-   ]
+   }
   },
   "01JAS000000000000000000004": {
    "agent_sessions": [
@@ -2491,18 +2181,7 @@
     "reason": null,
     "runs_used": 2,
     "budget": 10
-   },
-   "peers": [
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000010",
-      "name": "lint cleanup"
-     },
-     "relation": "task",
-     "task": "Release v0.2"
-    }
-   ]
+   }
   },
   "01JAS000000000000000000011": {
    "agent_sessions": [
@@ -2521,27 +2200,7 @@
     "reason": null,
     "runs_used": 0,
     "budget": 10
-   },
-   "peers": [
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000012",
-      "name": "sweep: 64k–128k"
-     },
-     "relation": "child",
-     "task": null
-    },
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000013",
-      "name": "sweep: 8k–32k"
-     },
-     "relation": "child",
-     "task": null
-    }
-   ]
+   }
   },
   "01JAS000000000000000000001": {
    "agent_sessions": [
@@ -2560,18 +2219,7 @@
     "reason": null,
     "runs_used": 0,
     "budget": 10
-   },
-   "peers": [
-    {
-     "peer": {
-      "daemon_id": "01JAA000000000000000000001",
-      "session_id": "01JAS000000000000000000017",
-      "name": "upgrade tokio to 1.47"
-     },
-     "relation": "task",
-     "task": "Fix random logouts"
-    }
-   ]
+   }
   },
   "01JAS000000000000000000009": {
    "agent_sessions": [
@@ -2611,8 +2259,7 @@
     "reason": "Used 10 of 10 runs",
     "runs_used": 10,
     "budget": 10
-   },
-   "peers": []
+   }
   }
  },
  "responses": {
@@ -2699,7 +2346,6 @@
     "created_at": 1767427200000,
     "updated_at": 1767340800000,
     "closed_at": null,
-    "parent_id": null,
     "state": "starting",
     "last_outcome": "completed",
     "last_error": null,
@@ -2708,13 +2354,6 @@
     "unread": false,
     "preview": "Fixed 23 warnings.",
     "attention": null,
-    "rollup": {
-     "approvals": 0,
-     "questions": 0,
-     "problems": 0,
-     "unread": 0,
-     "notices": 0
-    },
     "context": null,
     "usage": {
      "tokens": {
@@ -2735,10 +2374,6 @@
     "requests": [],
     "notices": [],
     "todo": null,
-    "live_work": {
-     "children": 0,
-     "asks": 0
-    },
     "options": [
      {
       "id": "model",
@@ -2844,7 +2479,6 @@
      },
      "at": 1767600000000
     },
-    "origin_child": null,
     "created_at": 1767599880000,
     "kind": "permission",
     "title": "Edit src/auth/refresh.rs"
@@ -5934,7 +5568,6 @@
        "created_at": 1767427200000,
        "updated_at": 1767600000000,
        "closed_at": null,
-       "parent_id": null,
        "state": "working",
        "last_outcome": null,
        "last_error": null,
@@ -5943,13 +5576,6 @@
        "unread": false,
        "preview": "Re-running the failing spec",
        "attention": null,
-       "rollup": {
-        "approvals": 0,
-        "questions": 0,
-        "problems": 0,
-        "unread": 0,
-        "notices": 0
-       },
        "context": {
         "used": 42000,
         "size": 200000,
@@ -5974,10 +5600,6 @@
        "requests": [],
        "notices": [],
        "todo": null,
-       "live_work": {
-        "children": 0,
-        "asks": 0
-       },
        "options": [
         {
          "id": "model",
@@ -6088,27 +5710,7 @@
       "reason": null,
       "runs_used": 0,
       "budget": 10
-     },
-     "peers": [
-      {
-       "peer": {
-        "daemon_id": "01JAA000000000000000000001",
-        "session_id": "01JAS000000000000000000003",
-        "name": "e2e flake hunt"
-       },
-       "relation": "task",
-       "task": "Stabilize CI"
-      },
-      {
-       "peer": {
-        "daemon_id": "01JAA000000000000000000001",
-        "session_id": "01JAS000000000000000000009",
-        "name": "migrate UI to Svelte 5 runes"
-       },
-       "relation": "contact_grant",
-       "task": null
-      }
-     ]
+     }
     }
    }
   },
@@ -6128,7 +5730,6 @@
        "created_at": 1767427200000,
        "updated_at": 1767600000000,
        "closed_at": null,
-       "parent_id": "01JAS000000000000000000011",
        "state": "idle",
        "last_outcome": "completed",
        "last_error": null,
@@ -6137,13 +5738,6 @@
        "unread": true,
        "preview": "8k–32k: p50 41 ms, p99 180 ms",
        "attention": "unread",
-       "rollup": {
-        "approvals": 0,
-        "questions": 0,
-        "problems": 0,
-        "unread": 0,
-        "notices": 0
-       },
        "context": {
         "used": 42000,
         "size": 200000,
@@ -6168,10 +5762,6 @@
        "requests": [],
        "notices": [],
        "todo": null,
-       "live_work": {
-        "children": 0,
-        "asks": 0
-       },
        "options": [
         {
          "id": "model",

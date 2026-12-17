@@ -46,7 +46,6 @@ const request = (r: Pick<Request, 'id' | 'kind' | 'title' | 'body' | 'options' |
   detail: null,
   questions: [],
   answer: null,
-  origin_child: null,
   ...r,
 });
 
@@ -123,12 +122,11 @@ const DETAIL: SessionDetail = {
     updated_at: NOW - (10 - i) * MIN,
   })),
   auto_continue: { status: 'paused', reason: 'Paused by a cancel', runs_used: 3, budget: 10 },
-  peers: [],
 };
 
 /** The timeline: the prompt, the run, the two warnings, the reply, then the three open requests. */
 function timeline(): TimelineItem[] {
-  const at = (seq: number, minutesAgo: number) => ({ seq_from: seq, seq_to: seq, actor: 'root', ts: NOW - minutesAgo * MIN, streaming: false });
+  const at = (seq: number, minutesAgo: number) => ({ seq_from: seq, seq_to: seq, ts: NOW - minutesAgo * MIN, streaming: false });
   return [
     { ...at(1, 12), id: 'busy-user', kind: 'message', role: 'user', content: [{ kind: 'text', text: 'Run the release check on every suite.' }], origin: null },
     { ...at(2, 12), seq_to: 9, id: 'busy-run', kind: 'run', trigger: { kind: 'user', device: null }, state: 'running', outcome: null, error: null },
@@ -148,7 +146,6 @@ export function withBusySession(source: Fixture): Fixture {
     id: BUSY_ID,
     name: 'nightly release check',
     title: null,
-    parent_id: null,
     workdir: '~/work/nightly-release-check-00000019',
     created_at: NOW - 86400_000,
     updated_at: NOW - MIN,
@@ -159,14 +156,12 @@ export function withBusySession(source: Fixture): Fixture {
     unread: true,
     preview: REQUESTS[0].title,
     attention: 'approval',
-    rollup: { approvals: 0, questions: 0, problems: 0, unread: 0, notices: 0 },
     context: { used: 145_000, size: 1_000_000, cost: 7.53 },
     usage: { tokens: { input: 107_000, output: 23_000, cache_read: 6_100_000, cache_write: 1_100_000 }, cost: 7.53, latest_cache_hit: 0.997 },
     queue: { len: 0, paused: false, auto_send: true, send_now_pending: false },
     requests: REQUESTS,
-    notices: BUSY_NOTICES.map((text, i) => ({ item_id: `busy-notice-${i + 1}`, level: 'warning', text, created_at: NOW - (8 - i) * MIN, origin_child: null })),
+    notices: BUSY_NOTICES.map((text, i) => ({ item_id: `busy-notice-${i + 1}`, level: 'warning', text, created_at: NOW - (8 - i) * MIN })),
     todo: { done: 4, total: 4, auto_continue: 'paused' },
-    live_work: { children: 0, asks: 0 },
     credential_problem: { provider: 'example-ai', label: 'Example AI', sign_in: true, reason: 'refreshing example-ai failed: invalid_grant', at: NOW - 5 * MIN },
   };
   f.snapshot.sessions.push(busy);

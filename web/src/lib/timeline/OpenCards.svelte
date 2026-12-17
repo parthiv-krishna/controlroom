@@ -1,7 +1,7 @@
 <script lang="ts">
   // After the timeline's last row: the session's open requests and notices that have no item in
-  // this timeline (a subagent's rolled up to its parent, or one the summary announced before its
-  // item arrived). They scroll with the transcript; nothing here is pinned.
+  // this timeline (the summary announced them before their item arrived). They scroll with the
+  // transcript; nothing here is pinned.
   import { openNotices, openRequests } from '../session/requests';
   import NoticeLine from '../session/NoticeLine.svelte';
   import RequestCard from '../session/RequestCard.svelte';

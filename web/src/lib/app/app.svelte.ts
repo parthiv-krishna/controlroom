@@ -10,7 +10,6 @@ import { agentLinkHash, deepLinkHash } from '../model/misc';
 import { busy, displayStatus, type ShownStatus } from '../model/status';
 import { taskPrompt } from '../model/tasks';
 import { randomUuid } from '../model/uuid';
-import { leadsToMatch, treeIndex, treeRoots, type TreeIndex } from '../model/tree';
 import type { SessionSummary, OpId, SessionDetail, SessionId, Task, TaskStatus, UiSessionSummary } from '../protocol';
 import type { Client } from '../state/client.svelte';
 import { Accounts } from './accounts.svelte';
@@ -49,11 +48,11 @@ export class App {
   readonly tasks: Task[];
   readonly current: UiSessionSummary | undefined;
   /**
-   * The session list as shown: visible sessions, their groups and the subagent tree. With two or
-   * more agents the groups are inside one section per agent (`sections`) and `groups` holds the
-   * unstarted tasks; otherwise `sections` is null.
+   * The session list as shown: the visible sessions' groups. With two or more agents the
+   * groups are inside one section per agent (`sections`) and `groups` holds the unstarted tasks;
+   * otherwise `sections` is null.
    */
-  readonly listing: { visible: Set<string>; tree: TreeIndex; sections: AgentSection[] | null; groups: Group[] };
+  readonly listing: { sections: AgentSection[] | null; groups: Group[] };
 
   constructor(readonly client: Client) {
     client.onError = (message, error) => this.toasts.show(message, 'error', { agent: stoppedAgent(error) });
@@ -67,12 +66,10 @@ export class App {
     this.listing = $derived.by(() => {
       const keep = new Set(this.view.keep);
       const list = visibleSessions(this.sessions, this.tasks, this.view.filters, this.view.q, keep);
-      const visible = new Set(list.map((s) => s.id));
-      const tree = treeIndex(this.sessions, keep);
       const agents = feed.agentList;
-      if (!namesAgents(agents)) return { visible, tree, sections: null, groups: groupSessions(this.tasks, list, this.prefs.group, this.view.filtering) };
+      if (!namesAgents(agents)) return { sections: null, groups: groupSessions(this.tasks, list, this.prefs.group, this.view.filtering) };
       const { sections, unstarted } = groupByAgent(agents, this.tasks, list, this.prefs.group, this.view.filtering);
-      return { visible, tree, sections, groups: unstarted };
+      return { sections, groups: unstarted };
     });
   }
 
@@ -139,23 +136,19 @@ export class App {
     if (typeof history !== 'undefined') history.replaceState(null, '', cur ? deepLinkHash(cur.id) : '#');
   }
 
-  /** Sessions in list order (as shown, folded groups and subagents excluded), for j/k. */
+  /** Sessions in list order (as shown, folded groups excluded), for j/k. */
   orderedSessions(): SessionSummary[] {
-    const { sections, groups, visible, tree } = this.listing;
+    const { sections, groups } = this.listing;
     const out: SessionSummary[] = [];
     const seen = new Set<string>();
-    const walk = (s: SessionSummary, dim: boolean) => {
-      const k = s.id;
-      if (seen.has(k)) return;
-      seen.add(k);
-      if (!dim || visible.has(k)) out.push(s);
-      if (this.view.collapsed['c:' + k]) return;
-      for (const c of tree.children(s)) if (!dim || leadsToMatch(c, visible, tree)) walk(c, dim && !visible.has(c.id));
-    };
     const shown = [...(sections ?? []).filter((x) => !this.view.collapsed[x.key]).flatMap((x) => x.groups), ...groups];
     for (const g of shown) {
       if (this.view.collapsed[g.key]) continue;
-      for (const r of treeRoots(g.items, visible, tree)) walk(r.s, r.dim);
+      for (const s of g.items) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        out.push(s);
+      }
     }
     return out;
   }

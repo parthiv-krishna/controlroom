@@ -9,7 +9,6 @@
   import DevicesTab from './DevicesTab.svelte';
   import ModelsTab from './ModelsTab.svelte';
   import NotificationsTab from './NotificationsTab.svelte';
-  import ContactsSection from './ContactsSection.svelte';
   import GeneralTab from './GeneralTab.svelte';
 
   let { page }: { page: boolean } = $props();
@@ -37,7 +36,7 @@
     {#if tab === 'models'}<ModelsTab />
     {:else if tab === 'agents'}<AgentsTab />
     {:else if tab === 'notifications'}<NotificationsTab /><div class="sec-h">Devices</div><DevicesTab />
-    {:else}<GeneralTab /><div class="sec-h">Contact grants</div><ContactsSection />{/if}
+    {:else}<GeneralTab />{/if}
   </div>
 </Modal>
 

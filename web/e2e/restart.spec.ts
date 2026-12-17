@@ -65,7 +65,7 @@ test('an automatic restart: one line in the timeline, its details on click', asy
   // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
   const head = (timelines as unknown as Record<string, { items: TimelineItem[] }>)[S.blog].items.reduce((max, i) => Math.max(max, i.seq_to), 0);
   const item = (id: string, ts: number) =>
-    ({ id, seq_from: head, seq_to: head, actor: 'root', ts, streaming: false, kind: 'notice', level: 'info', text: 'Agent restarted: the model was unreachable', detail }) as TimelineItem;
+    ({ id, seq_from: head, seq_to: head, ts, streaming: false, kind: 'notice', level: 'info', text: 'Agent restarted: the model was unreachable', detail }) as TimelineItem;
   await emitSession(page, S.blog, [{ op: 'upsert', item: item('heal-1', 1767592800000) }]);
   const line = timeline.getByRole('button', { name: 'Agent restarted: the model was unreachable: show details' });
   await expect(line).toBeVisible();

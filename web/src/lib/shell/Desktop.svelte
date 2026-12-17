@@ -20,7 +20,6 @@
   const app = useApp();
   const { view, prefs } = app;
   const cur = $derived(app.current);
-  const detail = $derived(cur ? app.detail(cur) : null);
   const h = $derived(health(app.sessions));
   const notesShown = $derived(prefs.notesPin || view.notesOpen);
   /** A pinned board without tasks is one line high. */
@@ -110,7 +109,7 @@
   <SessionList />
   {#if !view.agentPage}
     <header class="top">
-      {#if cur}<SessionHeader s={cur} {detail} />{:else}<span class="sp"></span>{/if}
+      {#if cur}<SessionHeader s={cur} />{:else}<span class="sp"></span>{/if}
     </header>
   {/if}
   {#if prefs.topPin || view.topPeek}

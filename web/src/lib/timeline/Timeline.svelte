@@ -3,9 +3,9 @@
   // in the DOM, with measured heights in a Fenwick tree), patched in place while text streams, and
   // stuck to the bottom unless the user scrolled up. On open, an idle session shows its latest
   // agent reply from its top when the rest doesn't fit below it. Open requests and notices act
-  // where they occur; those without an item here (a subagent's, or not arrived yet) follow the
-  // last row (`OpenCards`). A "Started fresh" divider precedes the first row of each agent
-  // session started fresh. The raw view replaces the list while it is open. A sleeping agent's
+  // where they occur; those without an item here (not arrived yet) follow the last row
+  // (`OpenCards`). A "Started fresh" divider precedes the first row of each agent session started
+  // fresh. The raw view replaces the list while it is open. A sleeping agent's
   // session whose transcript isn't loaded offers to load it (waking the agent).
   import { onDestroy, untrack } from 'svelte';
   import { useApp } from '../app/app.svelte';
@@ -130,7 +130,7 @@
   }
 
   /** The latest top-level agent message. */
-  const latestReply = $derived(rows.findLast((c) => c.item.kind === 'message' && c.item.role === 'agent' && c.item.actor === 'root')?.id ?? null);
+  const latestReply = $derived(rows.findLast((c) => c.item.kind === 'message' && c.item.role === 'agent')?.id ?? null);
 
   /** Scrolls to the bottom, or while anchoring no further than the latest reply's top. */
   function follow(el: HTMLDivElement) {
@@ -195,7 +195,7 @@
     const row = id ? timeline.rowOf(id) : undefined;
     const i = row ? position.get(row.id) : undefined;
     if (i === undefined) {
-      // An open request or notice without an item here (a subagent's) follows the last row,
+      // An open request or notice without an item here (not arrived yet) follows the last row,
       // once the timeline has loaded.
       const open = target.kind && rows.length ? scroller.querySelector<HTMLElement>(`[data-open="${target.kind}:${CSS.escape(target.id)}"]`) : null;
       if (open) {

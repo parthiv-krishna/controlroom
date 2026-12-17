@@ -21,15 +21,6 @@ test('request card: Reject & steer denies and sends the text', async ({ page }) 
   expect(call.params).toMatchObject({ response: { kind: 'choice', option_id: 'reject' }, then: [{ kind: 'text', text: 'Use a mutex instead' }] });
 });
 
-test('a subagent request rolled up to the parent is answered on the child', async ({ page }) => {
-  await start(page, S.coord);
-  const card = page.getByRole('main').locator('[data-request="req-3"]');
-  await expect(card.getByText('from subagent')).toBeVisible();
-  await card.getByRole('button', { name: 'Allow once' }).click();
-  const [call] = await calls(page, 'request.respond');
-  expect(call.params).toMatchObject({ id: '01JAS000000000000000000012', request_id: 'req-3' });
-});
-
 test('composer: Enter queues while busy, Esc stops; queue items show sending and send now', async ({ page }) => {
   await start(page, S.flaky);
   const queue = page.getByLabel('Queue');

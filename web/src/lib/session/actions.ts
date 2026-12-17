@@ -3,9 +3,9 @@
 import { newOpId, onSession, type App } from '../app/app.svelte';
 import type { AutoContinueInfo, SessionSummary, OpenNotice } from '../protocol';
 
-/** Dismisses an agent notice (a subagent's on the subagent). The agent isn't told. */
-export function dismissNotice(app: App, s: SessionSummary, notice: Pick<OpenNotice, 'item_id' | 'origin_child'>) {
-  return app.client.call('notice.dismiss', { op_id: newOpId(), id: notice.origin_child ?? s.id, item_id: notice.item_id });
+/** Dismisses an agent notice. The agent isn't told. */
+export function dismissNotice(app: App, s: SessionSummary, notice: Pick<OpenNotice, 'item_id'>) {
+  return app.client.call('notice.dismiss', { op_id: newOpId(), id: s.id, item_id: notice.item_id });
 }
 
 /** Turns auto-continue on (or resumes a pause with a fresh budget), or off. */

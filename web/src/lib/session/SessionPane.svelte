@@ -23,7 +23,7 @@
 </script>
 
 <div class="pane">
-  {#if header}<div class="ph"><SessionHeader {s} {detail} /></div>{/if}
+  {#if header}<div class="ph"><SessionHeader {s} /></div>{/if}
   <AttentionLine {s} />
   {#key key}<Timeline {s} />{/key}
   <PanelBar {s} {detail} />
