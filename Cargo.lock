@@ -521,7 +521,6 @@ name = "controlroom-accounts"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
  "clap",
  "controlroom-credentials",
  "controlroom-protocol",
@@ -535,7 +534,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "ulid",
 ]
 
 [[package]]
@@ -703,7 +701,6 @@ dependencies = [
  "controlroom-supervisor",
  "controlroom-transcript",
  "futures",
- "regex",
  "rusqlite",
  "serde",
  "serde_json",

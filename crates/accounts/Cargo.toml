@@ -10,8 +10,6 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
-# Decoding sign-in tokens' claims (the account shown in Settings › Models).
-base64 = "0.22"
 clap.workspace = true
 controlroom-credentials.workspace = true
 controlroom-protocol.workspace = true
@@ -26,7 +24,6 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-ulid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
