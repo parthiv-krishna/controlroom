@@ -16,7 +16,7 @@ pkgs.runCommand "controlroom-concept-ban" { nativeBuildInputs = [ pkgs.python3 ]
   done < ${./concept-ban-samples.txt}
 
   mkdir clean
-  echo 'A contact grant (contact_grant, ContactGrant, contactGrant), invalid_grant, hostPlatform.' > clean/sample.txt
+  echo 'An expired sign-in (invalid_grant), hostPlatform.' > clean/sample.txt
   scan clean || { echo "concept-ban self-test: clean text failed the gate"; exit 1; }
 
   scan ${src}

@@ -174,8 +174,8 @@
         // (piFor pkgs).checks
         # The NixOS VM tests (need KVM; the microVM ones nested KVM): x86_64 only.
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
-          # The browser end-to-end test: web, controller, accounts, one agent microVM with its
-          # egress and agent daemon, the mock model and a mock push service.
+          # The browser end-to-end test: web, controller, accounts, two agent microVMs, each with
+          # its egress and agent daemon, the mock model and a mock push service.
           vm-e2e = (e2eFor pkgs).check;
           # The agents' isolation: one agent microVM with its egress, mock upstreams and a
           # stand-in credentials socket (links, routes, rules, CONNECT policy, separation).

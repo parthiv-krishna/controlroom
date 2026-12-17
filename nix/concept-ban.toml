@@ -4,13 +4,13 @@
 # grants, sessions spanning hosts, tenants and groupings of the old design) and use-case terms.
 # Matching is on whole words and identifier components: case-insensitive for words, snake_case
 # and kebab-case, case-sensitive for CamelCase and lowerCamelCase. `grant` is banned as a
-# component except in a contact grant (`contact grant`, `contact_grant`, `ContactGrant`).
+# component.
 banned = [
   '(?i)(?<![a-z0-9])(machine|workspace|profile|project|controlroomd|nono|landlock|sandbox[_-]level|host[_-]call|hostops|outage|ssh|homelab|loki|prometheus|grafana|logql)s?(?![a-z0-9])',
   '(?<![A-Z])(Machine|Workspace|Profile|Project|Controlroomd|Nono|Landlock|SandboxLevel|HostCall|HostOps|Hostops|Outage|Ssh|Homelab|Loki|Prometheus|Grafana|Logql)s?(?![a-z])',
   '(?<![A-Za-z0-9])(?:(machine|workspace|profile|project|controlroomd|nono|landlock|hostops|outage|ssh|homelab|loki|prometheus|grafana|logql)s?(?=[A-Z])|(sandboxLevel|hostCall|hostOps)s?(?![a-z]))',
-  '(?i)(?<![a-z0-9])(?<!contact[_ -])grants?(?![a-z0-9])',
-  '(?<![A-Z])(?<![Cc]ontact)Grants?(?![a-z])',
+  '(?i)(?<![a-z0-9])grants?(?![a-z0-9])',
+  '(?<![A-Z])Grants?(?![a-z])',
   '(?<![A-Za-z0-9])grants?(?=[A-Z])',
 ]
 
