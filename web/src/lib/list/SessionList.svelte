@@ -76,7 +76,8 @@
   <div class="lh"><FilterBar /></div>
   <div class="rows" role="listbox" aria-label="Session list">
     {#if feed.loaded && !feed.agentList.length}
-      <div class="empty" data-no-agent><b>No agents</b><span class="small">Declare an agent in your NixOS configuration</span></div>
+      {#if app.admin}<div class="empty" data-no-agent><b>No agents</b><span class="small">Declare an agent in your NixOS configuration</span></div>
+      {:else}<div class="empty" data-no-agent><b>No agents shared with you</b></div>{/if}
     {:else if listing.sections}
       {#each listing.sections as x (x.key)}
         <div class="a" data-agent-section={x.agent.name}>

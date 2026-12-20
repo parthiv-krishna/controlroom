@@ -50,7 +50,11 @@
       case 'agent': return agentProblem(it.agent, namesAgents(feed.agentList)) ?? it.agent.name;
       case 'request': return it.req.title;
       case 'notice': return full ? markdownLine(it.notice.text) : it.notice.level === 'error' ? 'Agent error' : 'Agent warning';
-      case 'credential': return `${it.problem.label} ${it.problem.sign_in ? 'sign-in' : 'key'} needs attention`;
+      case 'credential': {
+        const what = `${it.problem.label} ${it.problem.sign_in ? 'sign-in' : 'key'}`;
+        // The model accounts are an admin's to fix.
+        return app.admin ? `${what} needs attention` : `Ask an admin to fix the ${what}`;
+      }
       case 'state':
         if (it.state === 'failed') return s.model_unreachable ? "Can't reach the model provider" : s.last_error ? `Turn failed: ${s.last_error}` : 'Turn failed';
         if (it.state === 'interrupted') return 'Interrupted';
@@ -116,6 +120,7 @@
         ];
       }
       case 'credential': {
+        if (!app.admin) return [];
         const what = it.problem.sign_in ? 'sign-in' : 'key';
         return [{ label: 'Settings › Models', aria: `Open Settings › Models to fix the ${it.problem.label} ${what}`, local: true, run: () => app.openSettings('models') }];
       }

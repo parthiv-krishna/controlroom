@@ -116,8 +116,15 @@ export class App {
     } else this.view.page = 'tasks';
   }
 
-  openSettings(tab: SettingsTab = 'models'): void {
-    this.view.settings = tab;
+  /** The signed-in user is an admin: Settings › Models (the model accounts) is theirs. */
+  get admin(): boolean {
+    return this.client.hello?.user.admin ?? false;
+  }
+
+  /** Opens Settings at `tab` (by default Models, for an admin, else Agents; only admins have Models). */
+  openSettings(tab?: SettingsTab): void {
+    const wanted = tab ?? (this.admin ? 'models' : 'agents');
+    this.view.settings = wanted === 'models' && !this.admin ? 'agents' : wanted;
   }
 
   /** Opens an agent's page in place of the session (closing Settings). */

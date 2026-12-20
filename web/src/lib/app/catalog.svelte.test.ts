@@ -1,7 +1,8 @@
 // The catalog behind the model pickers: a picker's effect calls `ensure` on every change of its
 // session's summary, and a stopped agent leaves the catalog partial. It is asked again when the
 // running agents change, after a reconnect, and after a growing wait while partial; never once
-// per summary change.
+// per summary change. An admin's comes with Settings › Models' state (`models.list`), anyone else's
+// is the models alone (`models.catalog`).
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Agent, ModelsState } from '../protocol';
@@ -13,10 +14,10 @@ const agent = (name: string, state: Agent['state']): Agent => ({
   state,
   config_changed: false,
   error: null,
-  declaration: { memory: 2048, vcpus: 2, accounts: [], routes: [], egress_allow: [], idle_stop_s: null },
+  declaration: { memory: 2048, vcpus: 2, accounts: [], routes: [], egress_allow: [], idle_stop_s: null, access: { users: [], groups: [] } },
 });
 
-function world() {
+function world(admin = true) {
   const feed = $state({ agentList: [agent('agent-alpha', 'running'), agent('agent-beta', 'stopped')] });
   const conn = $state({ online: true });
   const asked: string[] = [];
@@ -25,6 +26,7 @@ function world() {
       return conn.online;
     },
     feed,
+    hello: { user: { admin } },
     request: async (method: string): Promise<ModelsState> => {
       asked.push(method);
       const missing = feed.agentList.filter((a) => a.state !== 'running').map((a) => a.name);
@@ -53,6 +55,17 @@ function world() {
 }
 
 describe('Catalog', () => {
+  it("asks for an admin's with the accounts, anyone else's without", async () => {
+    for (const [admin, method] of [[true, 'models.list'], [false, 'models.catalog']] as const) {
+      const w = world(admin);
+      flushSync();
+      await w.churn(1);
+      expect(w.asked).toEqual([method]);
+      expect(w.catalog.providers).toEqual([]);
+      w.stop();
+    }
+  });
+
   it('asks again only when the running agents change, not on every summary change', async () => {
     const w = world();
     flushSync();

@@ -54,6 +54,7 @@ export function describeError(e: unknown): string {
     case 'invalid_state': return `Not possible while ${d.state.replace(/_/g, ' ')}`;
     case 'busy': return 'Busy, try again';
     case 'unauthenticated': return 'Signed out';
+    case 'forbidden': return 'Only an admin can do that';
     default: return e.message;
   }
 }

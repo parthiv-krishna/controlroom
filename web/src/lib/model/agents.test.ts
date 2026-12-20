@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RpcError, describeError, stoppedAgent } from '../api/errors';
 import { loadFixture } from '../../test/fixture';
 import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
-import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents, unsetAccounts } from './agents';
+import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents, sharedWith, unsetAccounts } from './agents';
 import { displayStatus, statusKind, statusLabel } from './status';
 
 const agent = (name: string, state: Agent['state'], accounts: string[] = []): Agent => ({
@@ -10,7 +10,7 @@ const agent = (name: string, state: Agent['state'], accounts: string[] = []): Ag
   state,
   config_changed: false,
   error: null,
-  declaration: { memory: 2048, vcpus: 2, accounts, routes: [], egress_allow: [], idle_stop_s: null },
+  declaration: { memory: 2048, vcpus: 2, accounts, routes: [], egress_allow: [], idle_stop_s: null, access: { users: [], groups: [] } },
 });
 
 describe('agents', () => {
@@ -167,5 +167,14 @@ describe('agents', () => {
     expect(idle(7200)).toBe('2 h');
     expect(idle(5400)).toBe('90 min');
     expect(idle(60)).toBe('1 min');
+  });
+
+  it('says who else may use an agent only when it may have more than one user', () => {
+    const shared = (users: string[], groups: string[]) => sharedWith({ ...agent('agent-alpha', 'running'), declaration: { ...agent('agent-alpha', 'running').declaration, access: { users, groups } } });
+    expect(shared([], [])).toBeNull();
+    expect(shared(['alice'], [])).toBeNull();
+    expect(shared(['alice', 'bob'], [])).toBe('Shared with alice, bob');
+    expect(shared(['alice'], ['staff'])).toBe('Shared with alice, staff (group)');
+    expect(describeError(new RpcError(-32101, 'x', { kind: 'forbidden' }))).toBe('Only an admin can do that');
   });
 });

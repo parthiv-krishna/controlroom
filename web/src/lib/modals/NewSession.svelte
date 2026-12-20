@@ -88,7 +88,7 @@
   <label class="field"><span>Prompt</span><textarea rows="3" placeholder="Optional" bind:value={prompt}></textarea></label>
   <label class="field"><span>Directory</span><input aria-label="Working directory" placeholder="~/work/…" title="Absolute or under ~/; created if missing" autocomplete="off" spellcheck="false" bind:value={workdir} /></label>
   {#if problem}
-    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : 'Declare an agent in your NixOS configuration'}>
+    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : app.admin ? 'Declare an agent in your NixOS configuration' : undefined}>
       {problem}
       {#if agent?.state === 'stopped'}{@const name = agent.name}<button class="btn xs" aria-label="Start {name}" disabled={!app.client.online} onclick={() => app.agentAction(name, 'start')}>Start</button>{/if}
     </div>

@@ -108,6 +108,7 @@ const SCHEDULE: Schedule = {
   pending_run: null,
   recent_runs: [{ at: NOW - 4 * 3600_000, until: null, outcome: 'fired', detail: null, count: 1 }],
   created_at: NOW - 30 * 86400_000,
+  created_by: 'alice',
 };
 
 const DETAIL: SessionDetail = {

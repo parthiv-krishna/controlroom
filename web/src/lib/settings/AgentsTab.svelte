@@ -17,7 +17,7 @@
     <span class="sp"></span><span class="muted" aria-hidden="true">›</span>
   </button>
 {:else}
-  <div class="small muted" data-no-agent>Declare an agent in your NixOS configuration</div>
+  <div class="small muted" data-no-agent>{app.admin ? 'Declare an agent in your NixOS configuration' : 'No agents shared with you'}</div>
 {/each}
 
 <style>

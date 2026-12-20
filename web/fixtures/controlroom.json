@@ -9,7 +9,8 @@
   "user": {
    "id": "alice",
    "name": "Alice",
-   "email": "alice@example.com"
+   "email": "alice@example.com",
+   "admin": true
   },
   "push": {
    "vapid_public_key": "BFixtureVapidPublicKey000000000000000000000000000000000000000000000000000000000000000000"
@@ -1887,7 +1888,8 @@
       "count": 3
      }
     ],
-    "created_at": 1765872000000
+    "created_at": 1765872000000,
+    "created_by": "alice"
    },
    {
     "id": "01JAC000000000000000000002",
@@ -1906,7 +1908,8 @@
     "next_run": null,
     "pending_run": null,
     "recent_runs": [],
-    "created_at": 1766822400000
+    "created_at": 1766822400000,
+    "created_by": "alice"
    }
   ],
   "devices": [
@@ -1955,7 +1958,13 @@
       "git.example.com",
       "*.example.org"
      ],
-     "idle_stop_s": 1800
+     "idle_stop_s": 1800,
+     "access": {
+      "users": [
+       "alice"
+      ],
+      "groups": []
+     }
     }
    }
   ]
@@ -5549,6 +5558,54 @@
     }
    ],
    "next_before": null
+  },
+  "models.catalog": {
+   "models": [
+    {
+     "provider": "anthropic",
+     "id": "mock-sonnet",
+     "name": "Mock Sonnet",
+     "reasoning": true
+    },
+    {
+     "provider": "anthropic",
+     "id": "mock-haiku",
+     "name": "Mock Haiku",
+     "reasoning": false
+    },
+    {
+     "provider": "openai-codex",
+     "id": "mock-codex",
+     "name": "Mock Codex",
+     "reasoning": true
+    },
+    {
+     "provider": "gw",
+     "id": "mock-model",
+     "name": "mock-model",
+     "reasoning": false
+    },
+    {
+     "provider": "litellm",
+     "id": "mock-large",
+     "name": "Mock Large",
+     "reasoning": false
+    },
+    {
+     "provider": "openrouter",
+     "id": "mock-router",
+     "name": "Mock Router",
+     "reasoning": false
+    },
+    {
+     "provider": "openrouter-work",
+     "id": "mock-router",
+     "name": "Mock Router",
+     "reasoning": false
+    }
+   ],
+   "models_error": null,
+   "no_catalog": false
   }
  },
  "script": [

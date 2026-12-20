@@ -16,6 +16,7 @@ const READS = new Set<UiMethod>([
   'agents.list',
   'settings.get',
   'models.list',
+  'models.catalog',
   'models.accounts',
   'models.login_wait',
   'doctor.report',

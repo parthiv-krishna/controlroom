@@ -44,7 +44,7 @@
         else app.toasts.show(`No session matches “${a}”`, 'error');
       },
     },
-    { cmd: 'settings', args: '[tab]', what: 'Open settings', run: (a) => app.openSettings(settingsTab(a || 'models')) },
+    { cmd: 'settings', args: '[tab]', what: 'Open settings', run: (a) => app.openSettings(a ? settingsTab(a) : undefined) },
     { cmd: 'help', what: 'Keyboard help', run: () => (view.help = true) },
   ];
 

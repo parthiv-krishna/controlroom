@@ -1,6 +1,6 @@
 <script lang="ts">
   // Settings: a large fixed-size modal, or a full page via the expand button (the choice persists).
-  // Esc closes.
+  // Esc closes. Models is an admin's only.
   import { useApp } from '../app/app.svelte';
   import type { SettingsTab } from '../app/view.svelte';
   import AgentsTab from './AgentsTab.svelte';
@@ -13,8 +13,10 @@
 
   let { page }: { page: boolean } = $props();
   const app = useApp();
-  const TABS: [SettingsTab, string][] = [['models', 'Models'], ['agents', 'Agents'], ['notifications', 'Notifications'], ['general', 'General']];
-  const tab = $derived(app.view.settings ?? 'models');
+  const ALL: [SettingsTab, string][] = [['models', 'Models'], ['agents', 'Agents'], ['notifications', 'Notifications'], ['general', 'General']];
+  // Models (the model accounts) is the admins' only.
+  const TABS = $derived(app.admin ? ALL : ALL.filter(([t]) => t !== 'models'));
+  const tab = $derived(app.view.settings === 'models' && !app.admin ? 'agents' : (app.view.settings ?? 'agents'));
 
   const close = () => (app.view.settings = null);
 </script>

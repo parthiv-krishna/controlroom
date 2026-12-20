@@ -97,6 +97,17 @@ export const isCached = (agent: Agent | undefined): boolean => !!agent && agent.
  */
 export const dimmed = (agent: Agent | undefined, named: boolean): boolean => isCached(agent) && (named || !asleep(agent));
 
+/**
+ * Who else may use `agent`, as one line, when it may have more than one user: its access list's
+ * users and groups (a group may have many). Null otherwise (an agent of its one user, or the
+ * admins' own).
+ */
+export function sharedWith(agent: Agent): string | null {
+  const { users, groups } = agent.declaration.access;
+  if (groups.length === 0 && users.length < 2) return null;
+  return `Shared with ${[...users, ...groups.map((g) => `${g} (group)`)].join(', ')}`;
+}
+
 /** How long `agent` may idle before it sleeps, as a label; null when it never sleeps. */
 export function idleStopLabel(agent: Agent): string | null {
   const s = agent.declaration.idle_stop_s;
