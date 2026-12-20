@@ -234,7 +234,7 @@ This file declares one with everything an agent can have:
   (`egress.denyNetworks` changes the networks). Cleartext HTTP to anything that isn't a route is
   refused. Every request is logged (§10).
 - **`access`:** who may use the agent: OIDC subjects (`users`) and groups (`groups`). Without
-  it, only admins may (below).
+  it, only admins may (below). With `groups`, every sign-in asks for the user's groups (§7).
 - **`idleStop`:** minutes without work before the VM is stopped (below).
 - **`packages`, `modules`:** the guest's packages and extra NixOS modules. The guest has `git`
   and `curl`; tools it should keep belong here, not in an install inside the VM (only `/home`
@@ -246,7 +246,7 @@ This file declares one with everything an agent can have:
 
 Everything in a Nix file lands in the Nix store, which every agent's VM can read: never put a
 secret in one (use `secretFile`), and don't rely on one agent's configuration staying private
-from another.
+from another, nor on who may use each agent (its `access`, in the agent manifest).
 
 Declare more agents the same way, one file each, imported from the host's configuration. Agent
 names match `^[a-z][a-z0-9-]{0,20}$`. With none, the UI says *No agents* and sessions can't be
@@ -293,8 +293,11 @@ reads its egress log and starts, stops and restarts it. Using an agent is using 
 credentials can do (its forge account, its HTTP APIs, its model accounts): share an agent only
 with users you would give those to. An agent without `access` is the admins' only; an admin
 isn't a member of an agent with an `access` list unless listed. Admins alone manage the model
-accounts (**Settings › Models**, which others don't see); an agent uses the accounts its file
-declares, whoever prompts it. A user sees nothing of the agents they may not use (with none,
+accounts (**Settings › Models**, which others don't see; it lists the models of the admin's own
+agents, and each account's usage over every agent); an agent uses the accounts its file declares,
+whoever prompts it. Admins are who their latest sign-in says: one signed in again without the
+admin group is no admin on older logins either. A user taken off the sign-in lists (at the next
+start) may use no agent: nothing of one reaches them, pushes included. A user sees nothing of the agents they may not use (with none,
 the UI says *No agents shared with you*); an agent that may have more than one user says whom it
 is shared with on its page. Access is re-checked on every call: a changed `access` (a host
 switch) or a user's groups at their next sign-in take effect at once, live in their open tabs.
@@ -423,7 +426,8 @@ identity_providers:
 
 Prefer groups (`allowedGroups`, `adminGroups`, and an agent's `access.groups`): Authelia's `sub`
 is an opaque identifier you only learn after a first sign-in. The `groups` scope is requested
-whenever `allowedGroups` or `adminGroups` is set. A user's groups are those of their latest
+whenever `allowedGroups` or `adminGroups` is set, or an agent's `access.groups` is (also with
+`allowedSubjects` alone), and so are userinfo's groups when the ID token has none. A user's groups are those of their latest
 sign-in: after changing them in the identity provider, the user signs in again.
 
 ## 8. Phone: the installed app and push

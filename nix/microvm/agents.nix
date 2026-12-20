@@ -171,7 +171,7 @@ let
         groups = mkOption {
           type = types.listOf types.nonEmptyStr;
           default = [ ];
-          description = "OIDC groups whose members may use the agent. With neither `users` nor `groups`, only admins may; an admin isn't a member of a listed agent unless listed.";
+          description = "OIDC groups whose members may use the agent (sign-ins then ask the identity provider for the user's groups). With neither `users` nor `groups`, only admins may; an admin isn't a member of a listed agent unless listed.";
         };
       };
       models.accounts = mkOption {
