@@ -161,6 +161,23 @@ def logged(agent: str, text: str) -> int:
     return int(server.succeed(f"journalctl -u controlroom | grep 'agent={agent}' | grep -cF {shlex.quote(text)} || true"))
 
 
+def cursor() -> str:
+    """The host journal's position now: a scenario's greps read only what follows it."""
+    out = server.succeed("journalctl -n 1 --show-cursor --no-pager")
+    return out.strip().splitlines()[-1].removeprefix("-- cursor: ")
+
+
+def journal(unit: str, since: str) -> str:
+    """The command printing `unit`'s journal after the cursor `since`."""
+    return f"journalctl -u {unit} --no-pager --after-cursor={shlex.quote(since)}"
+
+
+def agentd_calls(agent: str, method: str) -> int:
+    """How many `method` calls the agent's daemon has handled (its debug log names each)."""
+    command = f"sudo journalctl -u controlroom-agentd --no-pager | grep -cF {shlex.quote(f'call {method}')} || true"
+    return int(guest_ok(command, agent).strip())
+
+
 def connections(agent: str = ALPHA) -> int:
     """How often the controller connected to the agent's daemon."""
     return int(server.succeed(f"journalctl -u controlroom | grep 'connected to the agent daemon' | grep -c 'agent={agent}' || true"))
@@ -226,6 +243,7 @@ def models() -> None:
     """A gateway with its key added in Settings › Models reaches the agent; the session's model
     call goes through the egress, which injects the key the agent never sees."""
     mock(say("Answered through the egress."))
+    since = cursor()
     key = server.succeed(f"cat {SECRETS}/model-key").strip()
     Spec("models", E2E_MODEL_KEY_FILE=f"{SECRETS}/model-key").finish()
     mock_done()
@@ -253,7 +271,7 @@ def models() -> None:
     server.fail(f"grep -qF {shlex.quote(key)} {ACCOUNTS}/models/providers.json")
     # Every change is logged with the device that made it, never with the key.
     server.succeed("journalctl -u controlroom-accounts | grep 'models: gateway saved' | grep -q Laptop")
-    server.succeed("journalctl -u controlroom | grep 'Settings › Models change' | grep -q Laptop")
+    server.succeed(f"{journal('controlroom', since)} | grep 'Settings › Models change' | grep 'user=bob (Bob)' | grep -q Laptop")
     server.fail(f"journalctl -u controlroom -u controlroom-accounts | grep -qF {shlex.quote(key)}")
 
 
@@ -503,16 +521,23 @@ def agents() -> None:
 def users() -> None:
     """Two users in two browsers, signed in through the mock OIDC provider: alice, a user (the
     group `users`), and bob, an admin in it. A session bob starts on agent-alpha (the group's) is
-    alice's too, live; agent-beta (bob's) is unknown to alice, and her direct call about its session
-    is refused without reaching or waking it. Settings › Models is the admins'. What a user does is
-    logged with them."""
+    alice's too, live; agent-beta (bob's) is unknown to alice, and her direct call about its
+    session is refused without reaching it (agent-beta's daemon handles no session.subscribe
+    meanwhile). Settings › Models is the admins'. The session bob created is logged with him."""
     mock(say("Hello both."))
-    woken = logged(BETA, "waking the agent")
-    Spec("users").finish()
+    since = cursor()
+    spec = Spec("users")
+    spec.step("refusing")
+    subscribed = agentd_calls(BETA, "session.subscribe")
+    # Bob's open session on agent-beta subscribed: the count counts.
+    assert subscribed > 0, "agent-beta's daemon logged no session.subscribe"
+    spec.release("refusing")
+    spec.step("refused")
+    assert agentd_calls(BETA, "session.subscribe") == subscribed, "a call of alice's reached agent-beta"
+    spec.release("refused")
+    spec.finish()
     mock_done()
-    assert logged(BETA, "waking the agent") == woken, "a call of alice's reached agent-beta"
-    server.succeed("journalctl -u controlroom | grep 'session created' | grep 'agent=agent-alpha' | grep -q 'user=bob (Bob)'")
-    server.succeed("journalctl -u controlroom | grep 'Settings › Models change' | grep -q 'user=bob (Bob)'")
+    server.succeed(f"{journal('controlroom', since)} | grep 'session created' | grep 'agent={ALPHA}' | grep -q 'user=bob (Bob)'")
 
 
 def idle() -> None:

@@ -1,12 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { lastReply, newSession, openSession, openSessionId, signIn } from './helpers';
+import { lastReply, newSession, openSession, openSessionId, signIn, step } from './helpers';
 
 // Two users, each in a browser of their own, signed in through the mock OIDC provider: bob, an
 // admin in the group `users`, and alice, a user in it. agent-alpha is the group's, agent-beta
 // bob's alone. A session bob starts on agent-alpha shows in alice's list as it is made, and its
 // reply reaches her; agent-beta and its sessions aren't in alice's feed at all, and a call about
-// one of its sessions is refused as about a session that doesn't exist. Settings › Models is the
-// admins': alice has no Models tab, and the server refuses her models.list.
+// one of its sessions is refused as about a session that doesn't exist, never reaching agent-beta.
+// Settings › Models is the admins': alice has no Models tab, and the server refuses her models.list.
 
 /** A session's row in `page`'s list. */
 const row = (page: Page, name: string) =>
@@ -62,11 +62,15 @@ test("two users: a shared agent's session is both users', live; another user's a
   await openSession(alice.page, 'together');
   await expect(lastReply(alice.page)).toHaveText('Hello both.');
 
-  // Agent-beta's session, asked for directly, doesn't exist for alice; it does for bob.
+  // Agent-beta's session, asked for directly, doesn't exist for alice, and her call never reaches
+  // agent-beta (the test script counts its daemon's session.subscribe calls around it); it does
+  // exist for bob.
+  await step('refusing');
   const refused = await call(alice.page, 'session.subscribe', { id: beta, since_seq: 0, timeline: true });
   expect(refused.error?.data.kind).toBe('unknown_session');
   const unknown = await call(alice.page, 'session.subscribe', { id: '01JAS0000000000000000000ZZ', since_seq: 0, timeline: true });
   expect(unknown.error?.data.kind).toBe('unknown_session');
+  await step('refused');
   expect((await call(bob.page, 'session.subscribe', { id: beta, since_seq: 0, timeline: true })).error).toBeUndefined();
 
   // Settings › Models: refused to alice by the server, and not in her Settings.
