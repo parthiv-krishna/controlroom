@@ -114,6 +114,9 @@ pub struct Schedule {
     pub recent_runs: Vec<ScheduleRun>,
     /// When it was created.
     pub created_at: UnixMillis,
+    /// Who created it (their OIDC subject). A schedule is its agent's: every member of the
+    /// agent sees and changes it.
+    pub created_by: String,
 }
 
 /// Params of `schedules.create`. Absent fields take the defaults noted.

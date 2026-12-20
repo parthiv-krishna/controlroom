@@ -4,6 +4,7 @@
 export type * from "./AccountUsage";
 export type * from "./Ack";
 export type * from "./Agent";
+export type * from "./AgentAccess";
 export type * from "./AgentDeclaration";
 export type * from "./AgentId";
 export type * from "./AgentInfo";
@@ -208,6 +209,7 @@ export type * from "./ToolStatus";
 export type * from "./UiHelloParams";
 export type * from "./UiHelloResult";
 export type * from "./UiMethods";
+export type * from "./UiModelsCatalog";
 export type * from "./UiSessionCreateParams";
 export type * from "./UiSessionSummary";
 export type * from "./UiSettingsSetParams";

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::accounts::ModelChoice;
 use crate::agentd::SettingsSetParams;
 use crate::ids::AgentId;
 
@@ -67,6 +68,29 @@ pub struct AgentDeclaration {
     /// After how many idle seconds the controller stops the agent (it sleeps until something
     /// is addressed to it); `None`: never.
     pub idle_stop_s: Option<u32>,
+    /// Who may use it.
+    pub access: AgentAccess,
+}
+
+/// Who may use an agent (`access` in its Nix file): a user whose OIDC subject is in `users` or
+/// who is in one of `groups`. Both empty: admins only. A listed agent is its members' only;
+/// admins aren't members unless listed. A member may use all of it: its sessions, schedules,
+/// terminals, egress log and lifecycle.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AgentAccess {
+    /// OIDC subjects.
+    #[serde(default)]
+    pub users: Vec<String>,
+    /// OIDC groups.
+    #[serde(default)]
+    pub groups: Vec<String>,
+}
+
+impl AgentAccess {
+    /// No access list: admins only.
+    pub fn is_empty(&self) -> bool {
+        self.users.is_empty() && self.groups.is_empty()
+    }
 }
 
 /// A file route of an agent's egress.
@@ -94,4 +118,18 @@ pub struct UiSettingsSetParams {
     /// The agent daemon's params.
     #[serde(flatten)]
     pub settings: SettingsSetParams,
+}
+
+/// Result of the UI `models.catalog`: the models the caller's agents offer (their pi's catalogs,
+/// merged), for a session's model picker. Unlike Settings › Models (`models.list`, admins only)
+/// it holds no accounts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct UiModelsCatalog {
+    /// The models any of the caller's agents offers.
+    pub models: Vec<ModelChoice>,
+    /// Why `models` may be incomplete (an agent or its pi couldn't be asked).
+    pub models_error: Option<String>,
+    /// None of the caller's agents has a catalog yet (each has slept since before it first
+    /// ran).
+    pub no_catalog: bool,
 }

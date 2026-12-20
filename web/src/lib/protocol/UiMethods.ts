@@ -77,6 +77,7 @@ import type { TodoReorderParams } from "./TodoReorderParams";
 import type { TodoUpdateParams } from "./TodoUpdateParams";
 import type { UiHelloParams } from "./UiHelloParams";
 import type { UiHelloResult } from "./UiHelloResult";
+import type { UiModelsCatalog } from "./UiModelsCatalog";
 import type { UiSessionCreateParams } from "./UiSessionCreateParams";
 import type { UiSettingsSetParams } from "./UiSettingsSetParams";
 import type { UiTerminalOpenParams } from "./UiTerminalOpenParams";
@@ -237,11 +238,11 @@ export type UiMethods = {
    */
   "session.update": { params: SessionUpdateParams, result: Ack },
   /**
-   * Pass-through: move the read cursor forward.
+   * Move the user's read cursor forward (read marks are each user's own).
    */
   "session.mark_read": { params: SessionMarkReadParams, result: ReadCursor },
   /**
-   * Pass-through: mark the last run unread.
+   * Mark the last run unread for the user.
    */
   "session.mark_unread": { params: SessionOpParams, result: ReadCursor },
   /**
@@ -322,7 +323,12 @@ export type UiMethods = {
    */
   "settings.set": { params: UiSettingsSetParams, result: DaemonSettings },
   /**
-   * To the accounts service: Settings › Models (the agent's catalog filled in).
+   * The models the caller's agents offer, for a session's model picker (any user).
+   */
+  "models.catalog": { params: NoParams, result: UiModelsCatalog },
+  /**
+   * To the accounts service: Settings › Models (the agent's catalog filled in). This and
+   * every other `models.*` but `models.catalog` are for admins.
    */
   "models.list": { params: NoParams, result: ModelsState },
   /**

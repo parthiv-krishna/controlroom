@@ -217,6 +217,9 @@ pub enum ErrorData {
     /// UI API: the request was not authenticated (or the login session was revoked). Agent API:
     /// the `hello` token is wrong.
     Unauthenticated,
+    /// UI API: the signed-in user may not make this call: Settings › Models (`models.*`) is for
+    /// admins.
+    Forbidden,
     /// An error kind this build doesn't know, or a known kind with malformed fields. The
     /// error's `code` and `message` are still available.
     #[serde(other)]
@@ -252,6 +255,7 @@ impl ErrorData {
             ErrorData::AgentFailed { .. } => -32021,
             ErrorData::AgentStarting { .. } => -32022,
             ErrorData::Unauthenticated => -32100,
+            ErrorData::Forbidden => -32101,
         }
     }
 }

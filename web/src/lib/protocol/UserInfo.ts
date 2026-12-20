@@ -15,4 +15,9 @@ name: string | null,
 /**
  * An email address, if the identity provider supplied one.
  */
-email: string | null, };
+email: string | null, 
+/**
+ * An admin: Settings › Models (the model accounts) is theirs, and so is every agent
+ * without an access list.
+ */
+admin: boolean, };

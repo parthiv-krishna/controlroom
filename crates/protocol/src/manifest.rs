@@ -6,6 +6,7 @@
 use serde::Deserialize;
 
 use crate::ids::AgentId;
+use crate::ui::AgentAccess;
 
 /// The only manifest version this build reads.
 pub const MANIFEST_VERSION: u32 = 1;
@@ -49,6 +50,9 @@ pub struct ManifestAgent {
     /// `null`: never.
     #[serde(default)]
     pub idle_stop_s: Option<u32>,
+    /// Who may use the agent (`access`); absent or empty: admins only.
+    #[serde(default)]
+    pub access: AgentAccess,
 }
 
 /// A file route of an agent, as the manifest names it.
@@ -138,6 +142,21 @@ mod tests {
         let manifest =
             Manifest::parse(&format!(r#"{{"version": 1, "agents": [{idle}]}}"#)).unwrap();
         assert_eq!(manifest.agents[0].idle_stop_s, Some(1800));
+        assert!(alpha.access.is_empty(), "admins only");
+        let shared = ALPHA.replacen(
+            '{',
+            r#"{"access": {"users": ["alice"], "groups": ["staff"]}, "#,
+            1,
+        );
+        let manifest =
+            Manifest::parse(&format!(r#"{{"version": 1, "agents": [{shared}]}}"#)).unwrap();
+        assert_eq!(
+            manifest.agents[0].access,
+            AgentAccess {
+                users: vec!["alice".into()],
+                groups: vec!["staff".into()]
+            }
+        );
         assert!(matches!(
             Manifest::parse(r#"{"version": 2, "agents": []}"#),
             Err(ManifestError::Version(2))

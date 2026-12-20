@@ -1025,6 +1025,10 @@ fn the_agents_model_configuration() {
                     }],
                     egress_allow: vec!["*.example.org".into()],
                     idle_stop_s: Some(1800),
+                    access: AgentAccess {
+                        users: vec!["alice".into()],
+                        groups: vec!["staff".into()],
+                    },
                 },
             },
         },
@@ -1033,7 +1037,36 @@ fn the_agents_model_configuration() {
                "error": "its agent daemon speaks protocol 2.0, this controller 1.0",
                "declaration": {"memory": 2048, "vcpus": 2, "accounts": ["work"],
                    "routes": [{"name": "forge", "host": "forge.internal"}],
-                   "egress_allow": ["*.example.org"], "idle_stop_s": 1800}}}),
+                   "egress_allow": ["*.example.org"], "idle_stop_s": 1800,
+                   "access": {"users": ["alice"], "groups": ["staff"]}}}}),
+    );
+    // Users: who is an admin, Settings › Models refused to the others, the models anyone
+    // may pick.
+    golden(
+        &UserInfo {
+            id: "alice".into(),
+            name: Some("Alice".into()),
+            email: None,
+            admin: false,
+        },
+        json!({"id": "alice", "name": "Alice", "email": null, "admin": false}),
+    );
+    golden(
+        &RpcError::new(ErrorData::Forbidden, "Settings › Models is for admins"),
+        json!({"code": -32101, "message": "Settings › Models is for admins",
+               "data": {"kind": "forbidden"}}),
+    );
+    assert_eq!(
+        UiRequest::from_parts("models.catalog", json!({})).unwrap(),
+        UiRequest::ModelsCatalogMethod(NoParams {})
+    );
+    golden(
+        &UiModelsCatalog {
+            models: Vec::new(),
+            models_error: None,
+            no_catalog: true,
+        },
+        json!({"models": [], "models_error": null, "no_catalog": true}),
     );
     golden(&AgentState::Sleeping, json!("sleeping"));
     golden(&AgentState::Waking, json!("waking"));

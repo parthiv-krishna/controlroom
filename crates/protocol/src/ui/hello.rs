@@ -42,6 +42,9 @@ pub struct UserInfo {
     pub name: Option<String>,
     /// An email address, if the identity provider supplied one.
     pub email: Option<String>,
+    /// An admin: Settings › Models (the model accounts) is theirs, and so is every agent
+    /// without an access list.
+    pub admin: bool,
 }
 
 /// Web Push support.

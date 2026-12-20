@@ -76,4 +76,4 @@ reason: string, } | { "kind": "agent_starting",
 /**
  * The agent.
  */
-agent: AgentId, } | { "kind": "unauthenticated" } | { "kind": "unknown" };
+agent: AgentId, } | { "kind": "unauthenticated" } | { "kind": "forbidden" } | { "kind": "unknown" };

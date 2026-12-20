@@ -1,11 +1,12 @@
 //! The UI API: browser ↔ controller, JSON-RPC over one WebSocket per tab.
 //!
-//! Sessions live on the agent daemon, and session commands pass through to it unchanged. The
-//! state feed (`state.subscribe`) aggregates the agent daemon's sessions and the controller's
-//! own data: tasks, devices, schedules and push. `doctor.report` goes to the
-//! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]); `terminal.*` go
-//! to the named agent's daemon, and their bytes flow on a stream of their own
-//! ([`crate::terminal`]).
+//! Sessions live on the agent daemon, and session commands pass through to it unchanged; read
+//! marks are each user's own and stay with the controller. The state feed (`state.subscribe`)
+//! aggregates the sessions of the agents the user may use (an agent's `access`) and the
+//! controller's own data: tasks, devices, schedules and push. `doctor.report` goes to the
+//! agent daemon; `models.*` go to the accounts service ([`crate::accounts`]), for admins only
+//! (`models.catalog`, the agents' models, is anyone's); `terminal.*` go to the named agent's
+//! daemon, and their bytes flow on a stream of their own ([`crate::terminal`]).
 //!
 //! **Connection lifecycle:** `hello` (with the device id), `devices.register`, then
 //! `state.subscribe {since}` and `session.subscribe {id, since_seq}` per open session. Session
@@ -129,9 +130,9 @@ pub mod methods {
         SessionDelete = "session.delete" (SessionOpParams) -> Ack;
         /// Pass-through: rename a session or change its settings.
         SessionUpdate = "session.update" (SessionUpdateParams) -> Ack;
-        /// Pass-through: move the read cursor forward.
+        /// Move the user's read cursor forward (read marks are each user's own).
         SessionMarkRead = "session.mark_read" (SessionMarkReadParams) -> ReadCursor;
-        /// Pass-through: mark the last run unread.
+        /// Mark the last run unread for the user.
         SessionMarkUnread = "session.mark_unread" (SessionOpParams) -> ReadCursor;
         /// Pass-through: change an agent option.
         SessionSetOption = "session.set_option" (SessionSetOptionParams) -> Ack;
@@ -172,7 +173,10 @@ pub mod methods {
         SettingsGet = "settings.get" (AgentRef) -> DaemonSettings;
         /// To the agent's daemon: change its settings.
         SettingsSet = "settings.set" (UiSettingsSetParams) -> DaemonSettings;
-        /// To the accounts service: Settings › Models (the agent's catalog filled in).
+        /// The models the caller's agents offer, for a session's model picker (any user).
+        ModelsCatalogMethod = "models.catalog" (NoParams) -> UiModelsCatalog;
+        /// To the accounts service: Settings › Models (the agent's catalog filled in). This and
+        /// every other `models.*` but `models.catalog` are for admins.
         ModelsList = "models.list" (NoParams) -> ModelsState;
         /// To the accounts service: add or replace an API key.
         ModelsSetKey = "models.set_key" (ModelsSetKeyParams) -> ModelsState;

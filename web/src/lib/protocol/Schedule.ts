@@ -69,4 +69,9 @@ recent_runs: Array<ScheduleRun>,
 /**
  * When it was created.
  */
-created_at: UnixMillis, };
+created_at: UnixMillis, 
+/**
+ * Who created it (their OIDC subject). A schedule is its agent's: every member of the
+ * agent sees and changes it.
+ */
+created_by: string, };
