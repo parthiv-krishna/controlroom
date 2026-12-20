@@ -1,7 +1,8 @@
 # The browser end-to-end test (spec §14) in a NixOS VM with nested KVM: `server` is a
 # controlroom host through the NixOS module (../module.nix): controlroom-web with the controller
-# (dev-token mode on loopback), the accounts service, and two agents, `agent-alpha` and
-# `agent-beta`, each a microVM with its egress proxy and the agent daemon inside, running pi (the
+# behind a TLS front (nginx, at https://controlroom.example.com), signing in through a mock OIDC
+# provider (./mock-idp.py: alice, a user, and bob, an admin), the accounts service, and two agents,
+# `agent-alpha` (shared with the group `users`: alice and bob) and `agent-beta` (bob's only), each a microVM with its egress proxy and the agent daemon inside, running pi (the
 # controlroom-pi bundle) with its builtin tools as `agent`. Both declare the account `mock` (a
 # gateway the models scenario adds to the fixture tool's mock model, which requires its key);
 # agent-alpha also `openai-codex` (an expired sign-in the credential scenario adds). agent-alpha
@@ -46,6 +47,22 @@ let
 
   # The mock model, on the host's loopback (where the agent's egress reaches it).
   mockPort = 4000;
+
+  # The mock OIDC provider, on the host's loopback.
+  idpIssuer = "http://127.0.0.1:4100";
+  mockIdp = pkgs.writers.writePython3 "mock-idp" {
+    libraries = [ pkgs.python3Packages.cryptography ];
+    flakeIgnore = [ "E501" ];
+  } (builtins.readFile ./mock-idp.py);
+
+  # The TLS front's throwaway certificate (the browser ignores certificate errors).
+  publicName = "controlroom.example.com";
+  frontTls = pkgs.runCommand "controlroom-front-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+      -subj /CN=${publicName} -addext subjectAltName=DNS:${publicName} \
+      -keyout $out/key.pem -out $out/cert.pem
+  '';
 
   pushAddress = "11.0.0.1";
   pushTls = pkgs.runCommand "push-mock-tls" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -142,7 +159,14 @@ let
       services.controlroom = {
         enable = true;
         package = rust.controlroomWeb;
-        auth.mode = "dev-token";
+        publicUrl = "https://${publicName}";
+        auth.oidc = {
+          issuer = idpIssuer;
+          clientId = "controlroom";
+          clientSecretFile = "${secrets}/oidc-client-secret";
+          allowedGroups = [ "users" ];
+          adminGroups = [ "admins" ];
+        };
         push = {
           vapidPrivateKeyFile = "${secrets}/vapid-key";
           subject = "mailto:alice@example.com";
@@ -153,6 +177,7 @@ let
         agentHost = agentHost;
         agents.agent-beta = {
           autostart = false;
+          access.users = [ "bob" ];
           memory = 2048;
           vcpus = 2;
           homeSize = 1024;
@@ -167,6 +192,7 @@ let
         };
         agents.agent-alpha = {
           autostart = true;
+          access.groups = [ "users" ];
           memory = 3072;
           vcpus = 2;
           homeSize = 2048;
@@ -212,6 +238,7 @@ let
           [ -s ${secrets}/vapid-key ] \
             || openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 > ${secrets}/vapid-key
           [ -s ${secrets}/model-key ] || echo "sk-e2e-$(openssl rand -hex 16)" > ${secrets}/model-key
+          [ -s ${secrets}/oidc-client-secret ] || openssl rand -hex 24 > ${secrets}/oidc-client-secret
         '';
       };
 
@@ -222,6 +249,39 @@ let
         requires = secretsUnit;
         after = secretsUnit;
         serviceConfig.ExecStart = "${rust.binaries}/bin/controlroom-fixture-tool mock-model --listen 127.0.0.1:${toString mockPort} --api-key-file ${secrets}/model-key";
+      };
+
+      # The mock OIDC provider (the controller's issuer), with the client secret the controller has.
+      systemd.services.mock-idp = {
+        wantedBy = [ "multi-user.target" ];
+        requires = secretsUnit;
+        after = secretsUnit;
+        serviceConfig.ExecStart = "${mockIdp} ${idpIssuer} ${secrets}/oidc-client-secret";
+      };
+
+      # The TLS front, as a deployment's reverse proxy: https://controlroom.example.com (on this
+      # VM's loopback) to the controller, WebSockets included.
+      networking.hosts."127.0.0.1" = [ publicName ];
+      services.nginx = {
+        enable = true;
+        virtualHosts.${publicName} = {
+          onlySSL = true;
+          listen = [
+            {
+              addr = "127.0.0.1";
+              port = 443;
+              ssl = true;
+            }
+          ];
+          sslCertificate = "${frontTls}/cert.pem";
+          sslCertificateKey = "${frontTls}/key.pem";
+          locations."/" = {
+            proxyPass = "http://127.0.0.1:8080";
+            proxyWebsockets = true;
+            recommendedProxySettings = true;
+            extraConfig = "proxy_read_timeout 1h;";
+          };
+        };
       };
 
       # The mock push service: push.example.com resolves to an address the server's SSRF guard

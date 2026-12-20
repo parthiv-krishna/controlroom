@@ -18,7 +18,10 @@ from typing import Any
 
 E2E = "/tmp/e2e"
 GATES = f"{E2E}/gates"
-BASE_URL = "http://127.0.0.1:8080"
+# The controller behind its TLS front, as the browser reaches it; its health directly.
+BASE_URL = "https://controlroom.example.com"
+HEALTH = "http://127.0.0.1:8080/healthz"
+IDP = "http://127.0.0.1:4100"
 SPEC_TIMEOUT = timedelta(minutes=15)
 MOCK = "http://127.0.0.1:4000/control"
 SECRETS = "/var/lib/controlroom-e2e"
@@ -44,7 +47,7 @@ class Spec:
         self.started = time.monotonic()
         settings = {
             "E2E_BASE_URL": BASE_URL,
-            "E2E_TOKEN_FILE": "/var/lib/controlroom/dev-token",
+            "E2E_IDP": IDP,
             "E2E_GATES": GATES,
             "E2E_OUTPUT": f"{E2E}/results/{name}",
             **env,
@@ -187,7 +190,7 @@ def collect_logs() -> None:
     """Copies the Playwright results, the host's journals, the agent daemon's journal and the
     mock model's requests to $out."""
     server.execute(f"mkdir -p {E2E}")
-    units = ["controlroom", "controlroom-accounts", "mock-model", "push-mock"]
+    units = ["controlroom", "controlroom-accounts", "mock-model", "push-mock", "mock-idp", "nginx"]
     for agent in AGENTS:
         units += [f"controlroom-egress-{agent}", f"microvm@{agent}"]
         server.execute(in_guest("sudo journalctl -u controlroom-agentd --no-pager", agent) + f" > {E2E}/controlroom-agentd-{agent}.log")
@@ -205,9 +208,11 @@ def collect_logs() -> None:
 
 def boot() -> None:
     start_all()
-    for unit in ("controlroom-accounts", "controlroom", "mock-model", "push-mock"):
+    for unit in ("controlroom-accounts", "controlroom", "mock-model", "push-mock", "mock-idp", "nginx"):
         server.wait_for_unit(f"{unit}.service")
-    server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
+    server.wait_until_succeeds(f"curl -sf {HEALTH}")
+    server.wait_until_succeeds(f"curl -sfk {BASE_URL}/healthz")
+    server.wait_until_succeeds(f"curl -sf {IDP}/.well-known/openid-configuration")
     server.wait_until_succeeds(f"curl -sf {MOCK}/state")
     # agent-alpha starts with the host (autostart); the controller reaches its daemon over vsock.
     server.wait_for_unit(f"microvm@{ALPHA}.service", timeout=600)
@@ -280,7 +285,7 @@ def sessions() -> None:
     wait_connected(ALPHA, before)
     before = connections()
     server.succeed("systemctl restart controlroom")
-    server.wait_until_succeeds(f"curl -sf {BASE_URL}/healthz")
+    server.wait_until_succeeds(f"curl -sf {HEALTH}")
     wait_connected(ALPHA, before)
     guest_ok(f"mkdir -p {work}/.gates && touch {work}/.gates/go")
     spec.release("restart")
@@ -495,6 +500,20 @@ def agents() -> None:
     assert "After the restart?" in conversation()[-1]
 
 
+def users() -> None:
+    """Two users in two browsers, signed in through the mock OIDC provider: alice, a user (the
+    group `users`), and bob, an admin in it. A session bob starts on agent-alpha (the group's) is
+    alice's too, live; agent-beta (bob's) is unknown to alice, and her direct call about its session
+    is refused without reaching or waking it. Settings › Models is the admins'. What a user does is
+    logged with them."""
+    mock(say("Hello both."))
+    woken = logged(BETA, "waking the agent")
+    Spec("users").finish()
+    mock_done()
+    assert logged(BETA, "waking the agent") == woken, "a call of alice's reached agent-beta"
+    server.succeed("journalctl -u controlroom | grep 'session created' | grep 'agent=agent-alpha' | grep -q 'user=bob (Bob)'")
+    server.succeed("journalctl -u controlroom | grep 'Settings › Models change' | grep -q 'user=bob (Bob)'")
+
 
 def idle() -> None:
     """agent-beta, stopped after a minute without work (a host switch to `beta-idle` declares it;
@@ -537,6 +556,7 @@ try:
     schedules()
     credential()
     agents()
+    users()
     idle()
 except Exception:
     collect_logs()

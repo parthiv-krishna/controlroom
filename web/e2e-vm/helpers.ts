@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 /** A required E2E_* setting. */
@@ -20,18 +20,24 @@ export async function step(name: string, payload: Record<string, unknown> = {}):
   await expect.poll(() => existsSync(released), { message: `step ${name} released`, timeout: 10 * 60_000, intervals: [250] }).toBe(true);
 }
 
-/** A new browser (its own device) signed in with the dev token, named `device`. */
-export async function signIn(browser: Browser, device: string): Promise<{ context: BrowserContext; page: Page }> {
+/** The mock OIDC provider's users (nix/tests/mock-idp.py): bob, an admin and a member of both agents, signs the scenarios in; alice is a user, a member of agent-alpha only. */
+export type User = 'alice' | 'bob';
+
+/** A new browser (its own device) signed in as `user`, named `device`. */
+export async function signIn(browser: Browser, device: string, user: User = 'bob'): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await login(page, device);
+  await login(page, device, user);
   return { context, page };
 }
 
-/** Signs `page` in with the server's dev token and names its device on first load. */
-export async function login(page: Page, device: string): Promise<void> {
-  const token = readFileSync(env('E2E_TOKEN_FILE'), 'utf8').trim();
-  await page.goto(`/auth/dev-token?token=${encodeURIComponent(token)}`);
+/**
+ * Signs `page` in as `user` through the mock OIDC provider (it signs in whoever the browser picked
+ * there) and names its device on first load.
+ */
+export async function login(page: Page, device: string, user: User = 'bob'): Promise<void> {
+  await page.goto(`${env('E2E_IDP')}/login?user=${user}`);
+  await page.goto('/auth/login?return_to=/');
   await expect(page.getByRole('listbox', { name: 'Session list' })).toBeVisible();
   const naming = page.getByRole('region', { name: 'Name this device' });
   await naming.getByLabel('Device name').fill(device);
