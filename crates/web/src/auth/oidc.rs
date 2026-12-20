@@ -225,11 +225,21 @@ impl Oidc {
         .set_redirect_uri(self.redirect_url.clone()))
     }
 
-    /// Starts a login: the sealed login cookie value and the authorization URL.
+    /// Whether a sign-in asks for the user's groups: the sign-in lists name groups, or an
+    /// agent's access does (`agents_use_groups`, the controller's answer now).
+    fn wants_groups(&self, agents_use_groups: bool) -> bool {
+        agents_use_groups
+            || !self.settings.allowed_groups.is_empty()
+            || !self.settings.admin_groups.is_empty()
+    }
+
+    /// Starts a login: the sealed login cookie value and the authorization URL. The `groups`
+    /// scope is asked for when [`Self::wants_groups`].
     pub async fn start(
         &self,
         cookie_name: &str,
         return_to: String,
+        agents_use_groups: bool,
     ) -> Result<(String, String), LoginError> {
         if !self.limiter.try_acquire() {
             return Err(LoginError::RateLimited);
@@ -246,6 +256,11 @@ impl Oidc {
         for scope in &self.settings.scopes {
             request = request.add_scope(Scope::new(scope.clone()));
         }
+        if self.wants_groups(agents_use_groups)
+            && !self.settings.scopes.iter().any(|s| s == "groups")
+        {
+            request = request.add_scope(Scope::new("groups".to_owned()));
+        }
         let (url, state, nonce) = request.url();
         let login = LoginState {
             state: state.secret().clone(),
@@ -257,12 +272,14 @@ impl Oidc {
         Ok((self.sealer.seal(cookie_name, &login), url.to_string()))
     }
 
-    /// Finishes a login from the callback: the verified identity and where to return.
+    /// Finishes a login from the callback: the verified identity and where to return. The groups
+    /// come from the ID token, else from userinfo when [`Self::wants_groups`].
     pub async fn finish(
         &self,
         cookie_name: &str,
         cookie: Option<&str>,
         query: CallbackQuery,
+        agents_use_groups: bool,
     ) -> Result<(Identity, String), LoginError> {
         let login = cookie
             .and_then(|value| self.sealer.open(cookie_name, value, UnixMillis::now()))
@@ -312,9 +329,7 @@ impl Oidc {
             }
         }
         let mut groups = claims.additional_claims().groups.clone();
-        let by_group =
-            !self.settings.allowed_groups.is_empty() || !self.settings.admin_groups.is_empty();
-        if groups.is_none() && by_group {
+        if groups.is_none() && self.wants_groups(agents_use_groups) {
             groups = self
                 .userinfo_groups(&client, tokens.access_token().clone(), claims.subject())
                 .await;
@@ -389,7 +404,11 @@ pub(crate) async fn login(
     };
     let name = state.cookies.login_name();
     match oidc
-        .start(name, sanitize_return_to(query.return_to.as_deref()))
+        .start(
+            name,
+            sanitize_return_to(query.return_to.as_deref()),
+            state.controller.agents_use_groups(),
+        )
         .await
     {
         Ok((cookie, url)) => (
@@ -419,7 +438,8 @@ pub(crate) async fn callback(
     };
     let name = state.cookies.login_name();
     let cookie = read_cookie(&headers, name);
-    let mut res = match oidc.finish(name, cookie.as_deref(), query).await {
+    let groups = state.controller.agents_use_groups();
+    let mut res = match oidc.finish(name, cookie.as_deref(), query, groups).await {
         Ok((identity, return_to)) => login_response(&state, &identity, &return_to),
         Err(e) => e.into_response(),
     };

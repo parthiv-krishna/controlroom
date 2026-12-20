@@ -313,3 +313,56 @@ async fn admins_sign_in_through_their_group_and_are_told_so() {
     assert_eq!(session_info(&s, &alice).await.0, 200);
     s.stop().await;
 }
+
+#[tokio::test]
+async fn an_agents_access_groups_are_asked_for_whatever_the_sign_in_lists_say() {
+    // Sign-in by subject only; agent-alpha is the group staff's.
+    let idp = MockIdp::start(user("alice", &["staff"], false)).await;
+    let dir = state_dir();
+    let manifest = dir.path().join("agents.json");
+    let agent = json!({
+        "name": "agent-alpha", "vm_unit": "microvm@agent-alpha.service",
+        "vm_state_dir": dir.path().join("vm"), "vsock_socket": dir.path().join("vsock.sock"),
+        "egress_user": "cr-egress-agent-alpha", "egress_log": dir.path().join("egress.jsonl"),
+        "accounts": [], "memory": 2048, "vcpus": 2, "routes": [], "egress_allow": [],
+        "access": {"users": [], "groups": ["staff"]},
+    });
+    std::fs::write(
+        &manifest,
+        json!({"version": 1, "agents": [agent]}).to_string(),
+    )
+    .unwrap();
+    let top = format!("agents_manifest = {manifest:?}\n");
+    let s = oidc_server_with_top(dir, &idp, &top, "allowed_subjects = [\"alice\"]").await;
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while !s.server.controller().agents_use_groups() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the manifest wasn't read"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+
+    // The groups scope is asked for, and the groups (here from userinfo) make alice a member.
+    let started = start_login(&s, "/").await;
+    assert!(
+        started
+            .authorize_url
+            .query_pairs()
+            .any(|(k, v)| k == "scope" && v.split(' ').any(|x| x == "groups"))
+    );
+    let cookie = sign_in(&s).await;
+    let mut ws = ws_connect(&s, Some(PUBLIC_ORIGIN), Some(&cookie))
+        .await
+        .unwrap();
+    ws.hello("laptop").await;
+    let state = ws.ok("state.subscribe", json!({"since": null})).await;
+    let agents: Vec<&str> = state["snapshot"]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(agents, ["agent-alpha"]);
+    s.stop().await;
+}
