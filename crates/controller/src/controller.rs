@@ -82,12 +82,14 @@ impl Controller {
         Ok(controller)
     }
 
-    /// Who `owner` is for agent access: their subject, the groups of their latest sign-in and
-    /// whether that makes them an admin.
+    /// Who `owner` is for agent access: their subject, the groups of their latest sign-in,
+    /// whether that makes them an admin, and whether the policy admits them at all (a user
+    /// taken off the sign-in lists may use no agent, so nothing pushes to their devices).
     fn viewer(&self, owner: &OwnerId, groups: Vec<String>) -> Viewer {
         let auth = &self.services.auth;
         Viewer {
             admin: auth.is_admin(auth.mode, owner.as_str(), &groups),
+            admitted: auth.admits(auth.mode, owner.as_str(), &groups),
             subject: owner.as_str().to_owned(),
             groups,
         }
@@ -135,6 +137,16 @@ impl Controller {
     /// The deployment's auth mode.
     pub fn auth_mode(&self) -> AuthMode {
         self.services.auth.mode
+    }
+
+    /// Whether a declared agent's access names groups: then a user's groups decide what they may
+    /// use, and a sign-in must ask for them (whatever the sign-in lists say).
+    pub fn agents_use_groups(&self) -> bool {
+        self.fleet
+            .lock()
+            .agents
+            .values()
+            .any(|a| !a.manifest.access.groups.is_empty())
     }
 
     /// The VAPID public key, when Web Push is configured.
@@ -312,6 +324,12 @@ impl Controller {
     #[cfg(feature = "test-support")]
     pub fn terminal_streams(&self, owner: &OwnerId) -> usize {
         self.fleet.terminal_streams(owner)
+    }
+
+    /// How many agents the owner may use.
+    #[cfg(feature = "test-support")]
+    pub fn usable_agents(&self, owner: &OwnerId) -> Result<usize, RpcError> {
+        Ok(self.hub(owner)?.agent_count())
     }
 
     /// Attaches a browser's `PushSubscription.toJSON()` to a registered device (the same as

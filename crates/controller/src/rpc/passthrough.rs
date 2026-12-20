@@ -279,7 +279,7 @@ pub(crate) async fn pass(conn: &Arc<Conn>, method: &str, params: Value) -> Resul
                 .call_raw(method, Value::Object(params), timeout)
                 .await
                 .map_err(accounts_error)?;
-            models_after(&conn.hub.fleet, after, value).await?
+            models_after(&conn.hub, after, value).await?
         }
     };
     if entry.audit == Audit::Restart {
@@ -334,10 +334,11 @@ fn fill_params(conn: &Conn, fill: Fill, params: &mut Map<String, Value>) -> Resu
 
 /// What follows a Settings › Models call (see [`Models`]) before it is answered.
 async fn models_after(
-    fleet: &crate::fleet::Fleet,
+    hub: &crate::hub::Hub,
     after: Models,
     value: Value,
 ) -> Result<Value, RpcError> {
+    let fleet = &hub.fleet;
     let decode = |value: Value| {
         serde_json::from_value::<ModelsState>(value).map_err(|e| internal(e.to_string()))
     };
@@ -358,6 +359,7 @@ async fn models_after(
             state
         }
     };
-    let state = crate::accounts::with_catalog(fleet, state).await;
+    let usable = hub.lock().usable.clone();
+    let state = crate::accounts::with_catalog(fleet, &usable, state).await;
     serde_json::to_value(state).map_err(|e| internal(e.to_string()))
 }

@@ -10,15 +10,19 @@
 mod support;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use controlroom_controller::test_support::{
-    FakeAccounts, FakeAgentd, TIMEOUT, UiDriver, op, session_summary, text, write_manifest,
+    FakeAccounts, FakeAgentd, TIMEOUT, UiDriver, op, session_summary, text, wait_until,
+    write_manifest,
 };
-use controlroom_controller::{AuthPolicy, CloseReason, Controller, Identity, Tuning};
+use controlroom_controller::{
+    AuthPolicy, CloseReason, Controller, Identity, OwnerId, PushConfig, Tuning,
+};
 use controlroom_protocol::agentd::Terminal;
 use controlroom_protocol::ids::{AgentId, QueueId, RemotePath, SessionId, TerminalId, UnixMillis};
-use controlroom_protocol::session::Attention;
+use controlroom_protocol::session::{Attention, RunOutcome};
 use controlroom_protocol::ui::AuthMode;
 use controlroom_protocol::{ErrorData, Seq};
 use serde_json::{Value, json};
@@ -58,17 +62,32 @@ impl Agents {
     }
 }
 
-/// A controller on OIDC (users through `users`, admins through `admins`) and the agents.
-fn start(dir: &Path, agents: &Agents) -> Controller {
-    agents.declare(dir);
-    let mut config = config(&dir.join("controller.sqlite"), None);
-    config.auth = AuthPolicy {
+/// Users through the group `users`, admins through `admins`.
+fn users_policy() -> AuthPolicy {
+    AuthPolicy {
         mode: AuthMode::Oidc,
         allowed_subjects: vec![],
         allowed_groups: vec!["users".into()],
         admin_subjects: vec![],
         admin_groups: vec!["admins".into()],
-    };
+    }
+}
+
+/// A controller on OIDC ([`users_policy`]) and the agents.
+fn start(dir: &Path, agents: &Agents) -> Controller {
+    start_with(dir, agents, users_policy(), None)
+}
+
+/// A controller on `auth`, with `push`, and the agents.
+fn start_with(
+    dir: &Path,
+    agents: &Agents,
+    auth: AuthPolicy,
+    push: Option<PushConfig>,
+) -> Controller {
+    agents.declare(dir);
+    let mut config = config(&dir.join("controller.sqlite"), push);
+    config.auth = auth;
     config.agents_manifest = Some(dir.join("agents.json"));
     config.accounts_socket = Some(agents.accounts.socket().to_owned());
     config.tuning = Tuning {
@@ -568,4 +587,146 @@ async fn access_follows_the_manifest_and_a_new_sign_ins_groups_live() {
         .unwrap();
     controller.create_login(&again, None).unwrap();
     wait_agents(&mut carol, &[BETA]).await;
+}
+
+/// A catalog offering `model`, with `error`, and `cost` used on the account `anthropic`.
+fn catalog(model: &str, error: Option<&str>, cost: f64) -> Value {
+    let used = json!({"tokens": {"input": 1, "output": 1, "cache_read": 0, "cache_write": 0},
+                      "cost": cost});
+    json!({"models": [{"provider": "anthropic", "id": model, "name": model, "reasoning": false}],
+           "error": error,
+           "usage": {"anthropic": {"day": used, "week": used, "total": used}}})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_admins_settings_models_name_only_their_agents_and_count_every_agents_usage() {
+    let agents = Agents::start().await;
+    agents
+        .alpha
+        .answer_with("models.catalog", catalog("alpha-m", None, 1.0));
+    agents.beta.answer_with(
+        "models.catalog",
+        catalog("beta-m", Some("pi has no models"), 2.0),
+    );
+    agents
+        .gamma
+        .answer_with("models.catalog", catalog("gamma-m", Some("pi is old"), 4.0));
+    // Root, an admin, may use agent-alpha (the group admins') and agent-gamma, not agent-beta.
+    agents.alpha.set_access(&[], &["admins"]);
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &agents);
+    let mut root = user(&controller, "root", &["admins"]).await;
+    let mut bob = user(&controller, "bob", &["users", "staff"]).await;
+    wait_agents(&mut root, &[ALPHA, GAMMA]).await;
+    wait_agents(&mut bob, &[BETA]).await;
+
+    let state = root.ok("models.list", json!({})).await;
+    let mut models: Vec<&str> = state["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    models.sort_unstable();
+    assert_eq!(models, ["alpha-m", "gamma-m"], "the admin's agents' models");
+    assert_eq!(
+        state["models_error"], "agent-gamma: pi is old",
+        "never agent-beta"
+    );
+    // The account is the deployment's: its usage counts on every agent, beta's too.
+    assert_eq!(state["providers"][0]["id"], "anthropic");
+    assert_eq!(state["providers"][0]["usage"]["total"]["cost"], 7.0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_admin_who_signs_in_again_without_the_admin_group_is_no_admin_on_older_logins() {
+    let agents = Agents::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start(dir.path(), &agents);
+    let admin = controller.resolve(&identity("root", &["admins"])).unwrap();
+    let login = controller.create_login(&admin, None).unwrap();
+    let auth = controller.authenticate(&login.token).unwrap();
+    let mut old = UiDriver::new(controller.open_client(&auth).unwrap());
+    assert_eq!(
+        old.hello("root-laptop", "root's laptop").await["user"]["admin"],
+        true
+    );
+    old.ok("models.list", json!({})).await;
+
+    // Root signs in again, a user now: their older login still authenticates (its own
+    // groups), but is no admin.
+    let user = controller.resolve(&identity("root", &["users"])).unwrap();
+    controller.create_login(&user, None).unwrap();
+    assert!(controller.authenticate(&login.token).is_ok());
+    old.err(
+        "models.set_key",
+        json!({"provider": "anthropic", "key": "sk-x"}),
+        "forbidden",
+    )
+    .await;
+    assert!(agents.accounts.calls("models.set_key").is_empty());
+    let auth = controller.authenticate(&login.token).unwrap();
+    let mut again = UiDriver::new(controller.open_client(&auth).unwrap());
+    assert_eq!(
+        again.hello("root-phone", "root's phone").await["user"]["admin"],
+        false
+    );
+    again.err("models.list", json!({}), "forbidden").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_user_taken_off_the_sign_in_lists_gets_nothing_of_their_agents() {
+    let agents = Agents::start().await;
+    agents.alpha.set_access(&["alice", "bob"], &[]);
+    let a = session(&agents.alpha);
+    let push = Arc::new(support::RecordingPush::default());
+    let dir = tempfile::tempdir().unwrap();
+    let controller = start_with(dir.path(), &agents, users_policy(), Some(push.config()));
+    for (n, subject) in [(1, "alice"), (2, "bob")] {
+        let mut ui = user(&controller, subject, &["users"]).await;
+        wait_agents(&mut ui, &[ALPHA]).await;
+        let device = format!("{subject}-laptop");
+        ui.ok(
+            "notifications.subscribe",
+            json!({"device_id": device, "subscription": support::browser_subscription(n)}),
+        )
+        .await;
+        ui.ok(
+            "notifications.set_preferences",
+            json!({"turn_end": true, "delay_s": 0, "hold_while_active": false}),
+        )
+        .await;
+    }
+    controller.shutdown().await;
+
+    // Restarted with alice off the lists: her hub stays (her devices), with no agent.
+    let policy = AuthPolicy {
+        allowed_subjects: vec!["bob".into()],
+        allowed_groups: vec![],
+        ..users_policy()
+    };
+    let controller = start_with(dir.path(), &agents, policy, Some(push.config()));
+    let mut bob = user(&controller, "bob", &["users"]).await;
+    wait_agents(&mut bob, &[ALPHA]).await;
+    assert_eq!(controller.usable_agents(&OwnerId::new("alice")).unwrap(), 0);
+    assert!(controller.resolve(&identity("alice", &["users"])).is_err());
+
+    // A run on agent-alpha finishes (once the agent's feed is live): bob's laptop is told,
+    // alice's isn't.
+    let mut working = session_summary(a);
+    working.preview = "on it".into();
+    agents.alpha.upsert_session(working);
+    bob.wait("the agent's live feed", |m| {
+        m.session(&a.to_string())["preview"] == "on it"
+    })
+    .await;
+    drop(bob);
+    let mut done = session_summary(a);
+    done.last_turn_end_seq = Seq(4);
+    done.unread = true;
+    done.last_outcome = Some(RunOutcome::Completed);
+    agents.alpha.upsert_session(done);
+    wait_until("bob's push", || !push.sent().is_empty()).await;
+    let devices: Vec<String> = push.sent().into_iter().map(|(d, _)| d).collect();
+    assert_eq!(devices, ["bob-laptop"]);
 }

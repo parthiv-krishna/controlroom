@@ -79,6 +79,7 @@ fn viewer(subject: &str, groups: &[&str], admin: bool) -> Viewer {
         subject: subject.into(),
         groups: groups.iter().map(|g| (*g).into()).collect(),
         admin,
+        admitted: true,
     }
 }
 

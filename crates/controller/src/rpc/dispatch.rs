@@ -175,7 +175,7 @@ async fn create(
 
 /// `models.catalog`: the models of the agents the user may use.
 async fn models_catalog(conn: &Conn) -> UiModelsCatalog {
-    let usable: Vec<AgentId> = conn.hub.lock().usable.iter().cloned().collect();
+    let usable = conn.hub.lock().usable.clone();
     crate::accounts::catalog(&conn.hub.fleet, &usable).await
 }
 

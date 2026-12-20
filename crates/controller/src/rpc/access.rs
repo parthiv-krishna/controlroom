@@ -126,9 +126,9 @@ pub(super) fn authorize(conn: &Conn, target: &Target<'_>) -> Result<(), RpcError
             .iter()
             .try_for_each(|s| hub.session_agent(*s).map(drop)),
         Target::Schedule(schedule) => hub.schedule(*schedule).map(drop),
-        // A login's roles hold while it lives: its groups are as of the sign-in, and the
-        // policy as of the controller's start.
-        Target::Models if conn.principal.admin => Ok(()),
+        // An admin by the login's groups and by the user's latest sign-in's: one who signed in
+        // again without the admin group is no admin on their older logins either.
+        Target::Models if conn.principal.admin && hub.is_admin() => Ok(()),
         Target::Models => Err(RpcError::new(
             ErrorData::Forbidden,
             "Settings › Models is for admins",

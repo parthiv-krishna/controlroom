@@ -30,11 +30,17 @@ pub(crate) struct Viewer {
     pub groups: Vec<String>,
     /// An admin.
     pub admin: bool,
+    /// The sign-in policy admits them now. A user it no longer admits (taken off the lists)
+    /// keeps their hub, with their devices, but may use no agent: nothing reaches them.
+    pub admitted: bool,
 }
 
 impl Viewer {
     /// Whether the user may use an agent with `access`.
     pub(crate) fn may_use(&self, access: &AgentAccess) -> bool {
+        if !self.admitted {
+            return false;
+        }
         if access.is_empty() {
             return self.admin;
         }
@@ -81,7 +87,11 @@ impl FleetState {
 
     /// A user's new hub joins (before any client connects to it).
     pub(crate) fn join(&mut self, hub: &Arc<Hub>, viewer: Viewer) {
-        hub.lock().usable = self.usable_by(&viewer);
+        {
+            let mut st = hub.lock();
+            st.usable = self.usable_by(&viewer);
+            st.admin = viewer.admin;
+        }
         self.members.insert(
             hub.owner.clone(),
             Member {
@@ -128,7 +138,11 @@ impl FleetState {
             return;
         };
         let usable = self.usable_by(&member.viewer);
-        let before = std::mem::replace(&mut hub.lock().usable, usable.clone());
+        let before = {
+            let mut st = hub.lock();
+            st.admin = member.viewer.admin;
+            std::mem::replace(&mut st.usable, usable.clone())
+        };
         for agent in usable.difference(&before) {
             tracing::debug!(%owner, %agent, "the user may use the agent");
             self.reveal(store, &hub, agent);
@@ -215,6 +229,7 @@ mod tests {
             subject: subject.into(),
             groups: groups.iter().map(|g| (*g).into()).collect(),
             admin,
+            admitted: true,
         }
     }
 
@@ -239,5 +254,13 @@ mod tests {
             "an admin isn't a member unless listed"
         );
         assert!(admin.may_use(&access(&[], &["admins"])));
+        let gone = Viewer {
+            admitted: false,
+            ..alice
+        };
+        assert!(
+            !gone.may_use(&access(&["alice"], &["staff"])),
+            "no longer admitted: nothing"
+        );
     }
 }

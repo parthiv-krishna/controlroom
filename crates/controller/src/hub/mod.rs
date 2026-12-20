@@ -55,6 +55,8 @@ pub(crate) struct HubState {
     pub timelines: HashMap<TimelineKey, Fanout>,
     /// The agents the user may use: the fleet keeps it current (`crate::fleet::Viewer`).
     pub usable: BTreeSet<AgentId>,
+    /// The user is an admin, as of their latest sign-in's groups: the fleet keeps it current.
+    pub admin: bool,
     /// The user's read cursor per session (none: nothing read).
     read_marks: HashMap<SessionId, Seq>,
     bus: broadcast::Sender<BusEvent>,
@@ -96,6 +98,7 @@ impl Hub {
                 clients: HashMap::new(),
                 timelines: HashMap::new(),
                 usable: BTreeSet::new(),
+                admin: false,
                 read_marks,
                 bus,
             }),

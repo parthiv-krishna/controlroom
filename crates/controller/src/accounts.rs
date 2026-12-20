@@ -11,14 +11,16 @@
 //!   a newer one; each agent has its own turn, so one stalled agent holds up only its own.
 //! - **Catalog:** the models pi offers come from the agents' own pi (`models.catalog`), and so
 //!   does each account's usage: the controller puts them into the Settings › Models state the
-//!   accounts service answers with, merged over the agents, and a user's model picker gets the
-//!   models of the agents they may use (`models.catalog`, [`catalog`]). A stalled agent doesn't hold up
-//!   Settings › Models: its catalog gets [`crate::Tuning::catalog_timeout`]. Catalogs are a
+//!   accounts service answers with: the models (and why they may be incomplete) of the agents the
+//!   admin may use, each account's usage summed over every agent (the accounts are the
+//!   deployment's). A user's model picker gets the models of the agents they may use
+//!   (`models.catalog`, [`catalog`]). Neither names an agent the user may not use. A stalled
+//!   agent doesn't hold up Settings › Models: its catalog gets [`crate::Tuning::catalog_timeout`]. Catalogs are a
 //!   guest's answer: they are bounded ([`crate::limits::bound_catalog`]), the merged models too,
 //!   and only declared accounts' usage is read. A sleeping agent isn't woken for its catalog:
 //!   its last one stands in (kept in memory, from the last time it was asked).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -171,9 +173,10 @@ pub(crate) async fn reconfigure(fleet: &Fleet) {
     .await;
 }
 
-/// The agents' catalogs merged: the models any of them offers, each account's usage summed over
-/// them, why the models may be incomplete (an agent that can't be asked is named, unless it is
-/// the only one; no agent at all can't be asked either), and whether none has a catalog yet.
+/// The agents' catalogs merged: the models any shown agent offers, each account's usage summed
+/// over every agent asked, why the models may be incomplete (a shown agent that can't be asked is
+/// named, unless it is the only one; no agent at all can't be asked either), and whether no shown
+/// agent has a catalog yet.
 struct Merged {
     models: Vec<ModelChoice>,
     usage: BTreeMap<String, AccountUsage>,
@@ -182,9 +185,10 @@ struct Merged {
 }
 
 /// Asks `agents` for their catalogs (their pi's models, each account's usage by their sessions)
-/// and merges them. A sleeping agent isn't woken: its last catalog stands in, and one that never
+/// and merges them; of an agent not in `shown` (one the caller may not use) only its usage
+/// counts. A sleeping agent isn't woken: its last catalog stands in, and one that never
 /// ran has none yet (not an error).
-async fn merged_catalog(fleet: &Fleet, agents: &[AgentId]) -> Merged {
+async fn merged_catalog(fleet: &Fleet, agents: &[AgentId], shown: &BTreeSet<AgentId>) -> Merged {
     let catalogs = futures::future::join_all(agents.iter().map(|agent| async move {
         let catalog = match fleet.agent_client(agent) {
             Err(_) if fleet.asleep(agent) => Ok(fleet
@@ -212,12 +216,13 @@ async fn merged_catalog(fleet: &Fleet, agents: &[AgentId]) -> Merged {
         models: Vec::new(),
         usage: BTreeMap::new(),
         error: None,
-        no_catalog: !agents.is_empty(),
+        no_catalog: !shown.is_empty(),
     };
     let mut errors = Vec::new();
     for (agent, catalog) in catalogs {
+        let shown_agent = shown.contains(agent);
         let name = |e: String| {
-            if agents.len() == 1 {
+            if shown.len() == 1 {
                 e
             } else {
                 format!("{agent}: {e}")
@@ -226,9 +231,15 @@ async fn merged_catalog(fleet: &Fleet, agents: &[AgentId]) -> Merged {
         match catalog {
             Ok(None) => {}
             Ok(Some(mut catalog)) => {
-                merged.no_catalog = false;
                 crate::limits::bound_catalog(&mut catalog);
                 remember_catalog(fleet, agent, &catalog);
+                for (account, used) in &catalog.usage {
+                    add_usage(merged.usage.entry(account.clone()).or_default(), used);
+                }
+                if !shown_agent {
+                    continue;
+                }
+                merged.no_catalog = false;
                 for model in catalog.models {
                     if merged.models.len() < crate::limits::MODELS
                         && !merged
@@ -240,25 +251,28 @@ async fn merged_catalog(fleet: &Fleet, agents: &[AgentId]) -> Merged {
                     }
                 }
                 errors.extend(catalog.error.map(name));
-                for (account, used) in catalog.usage {
-                    add_usage(merged.usage.entry(account).or_default(), &used);
-                }
             }
-            Err(e) => errors.push(name(e)),
+            Err(e) if shown_agent => errors.push(name(e)),
+            Err(_) => {}
         }
     }
-    if agents.is_empty() {
+    if shown.is_empty() {
         errors.push("Can't reach the agent".to_owned());
     }
     merged.error = (!errors.is_empty()).then(|| errors.join("; "));
     merged
 }
 
-/// Puts every agent's catalog into Settings › Models' `state`: the models any agent offers, and
-/// each account's usage summed over the agents (only accounts the state lists).
-pub(crate) async fn with_catalog(fleet: &Fleet, mut state: ModelsState) -> ModelsState {
+/// Puts the agents' catalogs into Settings › Models' `state`: the models any agent in `usable`
+/// (the admin's) offers, and each account's usage summed over every agent (only accounts the
+/// state lists).
+pub(crate) async fn with_catalog(
+    fleet: &Fleet,
+    usable: &BTreeSet<AgentId>,
+    mut state: ModelsState,
+) -> ModelsState {
     let declared: Vec<AgentId> = fleet.lock().agents.keys().cloned().collect();
-    let merged = merged_catalog(fleet, &declared).await;
+    let merged = merged_catalog(fleet, &declared, usable).await;
     state.models = merged.models;
     state.models_error = merged.error;
     state.no_catalog = merged.no_catalog;
@@ -270,8 +284,9 @@ pub(crate) async fn with_catalog(fleet: &Fleet, mut state: ModelsState) -> Model
 
 /// `models.catalog`: the models `agents` (a user's) offer, for a session's model picker; no
 /// accounts.
-pub(crate) async fn catalog(fleet: &Fleet, agents: &[AgentId]) -> UiModelsCatalog {
-    let merged = merged_catalog(fleet, agents).await;
+pub(crate) async fn catalog(fleet: &Fleet, agents: &BTreeSet<AgentId>) -> UiModelsCatalog {
+    let asked: Vec<AgentId> = agents.iter().cloned().collect();
+    let merged = merged_catalog(fleet, &asked, agents).await;
     UiModelsCatalog {
         models: merged.models,
         models_error: merged.error,

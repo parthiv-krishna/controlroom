@@ -19,6 +19,12 @@ impl Hub {
         self.lock().usable.contains(agent)
     }
 
+    /// Whether the user is an admin now (their latest sign-in's groups; an older login of theirs
+    /// may say otherwise).
+    pub(crate) fn is_admin(&self) -> bool {
+        self.lock().admin
+    }
+
     /// `Ok` if the user may use `agent`; else the error for an agent that isn't declared.
     pub(crate) fn agent(&self, agent: &AgentId) -> Result<(), RpcError> {
         if self.may_use(agent) {
@@ -39,21 +45,28 @@ impl Hub {
     }
 
     /// The connection to `agent`'s daemon for a call the user addresses to it, waking it if it
-    /// sleeps (`crate::fleet::Fleet::agent_ready`); refused like [`Self::agent`].
+    /// sleeps (`crate::fleet::Fleet::agent_ready`); refused like [`Self::agent`], also when the
+    /// user lost the agent while the call waited for it.
     pub(crate) async fn agent_ready(&self, agent: &AgentId) -> Result<DaemonClient, RpcError> {
         self.agent(agent)?;
-        self.fleet.agent_ready(agent).await
+        let ready = self.fleet.agent_ready(agent).await;
+        self.agent(agent)?;
+        ready
     }
 
     /// The connection to the daemon of the agent `session` runs on, for a call the user makes
-    /// about it, waking the agent if it sleeps; refused like [`Self::session_agent`].
+    /// about it, waking the agent if it sleeps; refused like [`Self::session_agent`], also when
+    /// the user lost the agent while the call waited for it.
     pub(crate) async fn session_ready(
         &self,
         session: SessionId,
     ) -> Result<(AgentId, DaemonClient), RpcError> {
         let agent = self.session_agent(session)?;
-        let client = self.fleet.agent_ready(&agent).await?;
-        Ok((agent, client))
+        let ready = self.fleet.agent_ready(&agent).await;
+        if !self.may_use(&agent) {
+            return Err(unknown_session(session));
+        }
+        Ok((agent, ready?))
     }
 
     /// A schedule of an agent the user may use; else `not_found`, as for one that doesn't

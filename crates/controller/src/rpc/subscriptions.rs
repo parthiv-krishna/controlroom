@@ -15,6 +15,7 @@ use controlroom_protocol::{Ack, RpcError, RpcOutcome, Seq};
 
 use super::{Conn, Reply, reply};
 use crate::errors::not_found;
+use crate::fleet::unknown_session;
 use crate::hub::{Hub, JoinPlan, TimelineKey, client_gone};
 use crate::rpc::passthrough::agentd_error;
 
@@ -87,9 +88,13 @@ pub(super) async fn subscribe(
     };
     let (plan, joined) = {
         let mut st = hub.lock();
-        // A client that closed meanwhile must not leave a subscription behind.
+        // A client that closed meanwhile must not leave a subscription behind, nor a user who
+        // lost the agent meanwhile (losing it drops the hub's fanouts on it under this lock).
         if !st.clients.contains_key(&conn.client) {
             return Err(client_gone());
+        }
+        if !st.usable.contains(&key.agent) {
+            return Err(unknown_session(p.id));
         }
         let fanout = st.timelines.entry(key.clone()).or_default();
         let plan = fanout.add(ui_sub, conn.client, p.since_seq, p.raw_since, key.timeline);
@@ -113,6 +118,10 @@ pub(super) async fn subscribe(
             }
         }
     };
+    // Lost while the agent was asked: its fanouts went with it, and so does the answer.
+    if !hub.may_use(&key.agent) {
+        return Err(unknown_session(p.id));
+    }
     let detail = detail.ok_or_else(|| crate::errors::internal("no session detail yet"))?;
     let mut reply = reply(SessionSubscribeResult {
         subscription_id: ui_sub,

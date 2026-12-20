@@ -543,6 +543,70 @@ async fn after_a_host_reboot_an_agent_sleeps_and_a_prompt_wakes_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn calls_held_for_a_waking_agent_the_user_lost_meanwhile_are_refused_and_never_reach_it() {
+    let alpha = FakeAgentd::named(ALPHA).await;
+    let systemctl = FakeSystemctl::new();
+    systemctl.set(UNIT, "active");
+    let (clock, _time) = manual();
+    let dir = tempfile::tempdir().unwrap();
+    let id = session(&alpha, SessionState::Idle);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    laptop
+        .wait("the session", |m| m.sessions.contains_key(&id.to_string()))
+        .await;
+    drop(laptop);
+    controller.shutdown().await;
+    host_rebooted(&systemctl, &alpha);
+    let controller = start(dir.path(), &alpha, &systemctl, &clock, support::tuning());
+    let mut laptop = ui(&controller, "laptop").await;
+    wait_state(&mut laptop, "sleeping").await;
+
+    // Calls about the session wait for the agent to wake...
+    let subscribe = laptop
+        .send(
+            "session.subscribe",
+            json!({"id": id, "since_seq": 0, "timeline": true}),
+        )
+        .await;
+    let prompt = laptop
+        .send(
+            "session.prompt",
+            json!({"op_id": op(), "id": id, "content": text("still mine?")}),
+        )
+        .await;
+    let create = laptop
+        .send("session.create", json!({"op_id": op(), "agent": ALPHA}))
+        .await;
+    wait_until("the wake", || started(&systemctl)).await;
+    // ...while the agent stops being the user's (it is alice's now).
+    alpha.set_access(&["alice"], &[]);
+    write_manifest(&dir.path().join("agents.json"), &[&alpha]);
+    laptop
+        .wait("the agent gone", |m| {
+            m.agents.is_empty() && m.sessions.is_empty()
+        })
+        .await;
+    alpha.set_down(false);
+
+    // Back, it gets none of them: each is refused as about nothing.
+    for (call, kind) in [
+        (subscribe, "unknown_session"),
+        (prompt, "unknown_session"),
+        (create, "invalid_params"),
+    ] {
+        let answer = laptop.response(call).await;
+        assert_eq!(answer["error"]["data"]["kind"], kind, "{answer}");
+    }
+    assert!(
+        alpha.calls("session.subscribe").is_empty(),
+        "no subscription left"
+    );
+    assert!(alpha.prompts().is_empty());
+    assert!(alpha.calls("session.create").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_the_user_stopped_stays_stopped_across_a_restart_until_the_user_starts_it() {
     let (alpha, systemctl) = idle_agent().await;
     let (clock, _time) = manual();

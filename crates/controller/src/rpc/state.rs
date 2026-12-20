@@ -38,11 +38,14 @@ pub(super) fn hello(conn: &Conn, p: UiHelloParams) -> Result<UiHelloResult, RpcE
         conn.set_device(device);
     }
     mark_helloed(conn);
+    let mut user = conn.principal.user_info();
+    // As Settings › Models checks it (`super::access`).
+    user.admin = user.admin && conn.hub.is_admin();
     Ok(UiHelloResult {
         server_version: services.server_version.clone(),
         protocol_version: UI_PROTOCOL_VERSION,
         auth: services.auth.mode,
-        user: conn.principal.user_info(),
+        user,
         push: services.push.as_ref().map(|p| PushInfo {
             vapid_public_key: p.vapid_public_key.clone(),
         }),
