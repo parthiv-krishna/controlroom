@@ -75,6 +75,13 @@ pub struct OidcConfig {
     /// Groups whose members may sign in (the `groups` claim; the `groups` scope is requested).
     #[serde(default)]
     pub allowed_groups: Vec<String>,
+    /// Subjects that are admins (Settings › Models, the agents without an access list); they
+    /// may sign in too.
+    #[serde(default)]
+    pub admin_subjects: Vec<String>,
+    /// Groups whose members are admins (and may sign in).
+    #[serde(default)]
+    pub admin_groups: Vec<String>,
     /// Scopes beyond `openid`, `profile`, `email` (and `groups`).
     #[serde(default)]
     pub extra_scopes: Vec<String>,

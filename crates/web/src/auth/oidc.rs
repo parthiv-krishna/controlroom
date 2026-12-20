@@ -6,7 +6,7 @@
 //! `GET /auth/callback` opens the cookie, checks `state`, exchanges the code with the
 //! verifier, validates the ID token (signature, issuer, audience, expiry, nonce, `at_hash`),
 //! reads the groups (ID token, else userinfo), and hands the identity to the controller, which
-//! applies the allow-list now and on every later request.
+//! applies the allow-list and the roles now and on every later request.
 //!
 //! Outbound requests (discovery, token, userinfo) go through a client that never follows
 //! redirects and a global [`RateLimiter`].
@@ -312,7 +312,9 @@ impl Oidc {
             }
         }
         let mut groups = claims.additional_claims().groups.clone();
-        if groups.is_none() && !self.settings.allowed_groups.is_empty() {
+        let by_group =
+            !self.settings.allowed_groups.is_empty() || !self.settings.admin_groups.is_empty();
+        if groups.is_none() && by_group {
             groups = self
                 .userinfo_groups(&client, tokens.access_token().clone(), claims.subject())
                 .await;

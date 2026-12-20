@@ -273,3 +273,43 @@ async fn the_allow_list_is_rechecked_after_a_change() {
     assert_eq!(session_info(&dev, &dev_cookie).await.0, 401);
     dev.server.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn admins_sign_in_through_their_group_and_are_told_so() {
+    let idp = MockIdp::start(user("root", &["controlroom-admins"], false)).await;
+    let dir = state_dir();
+    let s = oidc_server_with(
+        dir.clone(),
+        &idp,
+        "allowed_groups = [\"controlroom-users\"]\nadmin_groups = [\"controlroom-admins\"]",
+    )
+    .await;
+    // In the admin group only: admitted (its groups from userinfo), an admin.
+    let root = sign_in(&s).await;
+    let (status, body) = session_info(&s, &root).await;
+    assert_eq!((status, &body["user"]["admin"]), (200, &json!(true)));
+    let mut ws = ws_connect(&s, Some(PUBLIC_ORIGIN), Some(&root))
+        .await
+        .unwrap();
+    assert_eq!(ws.hello("laptop").await["user"]["admin"], true);
+    drop(ws);
+    // A user: admitted, not an admin, and Settings › Models is refused.
+    idp.set_user(user("alice", &["controlroom-users"], true));
+    let alice = sign_in(&s).await;
+    let (status, body) = session_info(&s, &alice).await;
+    assert_eq!((status, &body["user"]["admin"]), (200, &json!(false)));
+    let mut ws = ws_connect(&s, Some(PUBLIC_ORIGIN), Some(&alice))
+        .await
+        .unwrap();
+    ws.hello("phone").await;
+    let refused = ws.call("models.list", json!({})).await;
+    assert_eq!(refused["error"]["data"]["kind"], "forbidden", "{refused}");
+    drop(ws);
+    s.stop().await;
+
+    // Roles are re-checked: without the admin group configured, root is no one.
+    let s = oidc_server_with(dir, &idp, "allowed_groups = [\"controlroom-users\"]").await;
+    assert_eq!(session_info(&s, &root).await.0, 401);
+    assert_eq!(session_info(&s, &alice).await.0, 200);
+    s.stop().await;
+}

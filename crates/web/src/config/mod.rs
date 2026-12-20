@@ -4,8 +4,8 @@
 //! The startup refusals live here, so they are testable without binding sockets:
 //! - dev-token mode anywhere but a loopback TCP address, or with a non-loopback public URL →
 //!   refuse (so a non-loopback listener always needs OIDC);
-//! - OIDC without an https bare-origin `public_url`, issuer, client, secret or allow-list →
-//!   refuse.
+//! - OIDC without an https bare-origin `public_url`, issuer, client, secret, or anyone who may
+//!   sign in (the allow-list or the admins) → refuse.
 //!
 //! Secrets come only from files. Relative secret paths name systemd credentials
 //! (`$CREDENTIALS_DIRECTORY/<name>`, from `LoadCredential=`).
@@ -22,6 +22,7 @@
 //! client_id = "controlroom"           # or client_id_file = "oidc-client-id"
 //! client_secret_file = "oidc-client-secret"
 //! allowed_groups = ["controlroom-users"]
+//! admin_groups = ["controlroom-admins"]
 //!
 //! [push]
 //! vapid_key_file = "vapid-key"
@@ -142,6 +143,10 @@ pub struct OidcSettings {
     pub allowed_subjects: Vec<String>,
     /// Groups whose members may sign in.
     pub allowed_groups: Vec<String>,
+    /// Subjects that are admins (and may sign in).
+    pub admin_subjects: Vec<String>,
+    /// Groups whose members are admins (and may sign in).
+    pub admin_groups: Vec<String>,
     /// Scopes requested besides `openid`.
     pub scopes: Vec<String>,
 }
@@ -314,13 +319,23 @@ fn resolve_oidc(oidc: OidcConfig, env: &Env) -> Result<OidcSettings, ConfigError
             .client_secret_file
             .ok_or_else(|| missing("client_secret_file"))?,
     )?;
-    if oidc.allowed_subjects.is_empty() && oidc.allowed_groups.is_empty() {
+    if [
+        &oidc.allowed_subjects,
+        &oidc.allowed_groups,
+        &oidc.admin_subjects,
+        &oidc.admin_groups,
+    ]
+    .iter()
+    .all(|list| list.is_empty())
+    {
         return Err(ConfigError::Invalid(
-            "auth.oidc needs allowed_subjects and/or allowed_groups; nobody could sign in".into(),
+            "auth.oidc needs allowed_subjects, allowed_groups, admin_subjects or admin_groups; \
+             nobody could sign in"
+                .into(),
         ));
     }
     let mut scopes = vec!["profile".to_owned(), "email".to_owned()];
-    if !oidc.allowed_groups.is_empty() {
+    if !oidc.allowed_groups.is_empty() || !oidc.admin_groups.is_empty() {
         scopes.push("groups".to_owned());
     }
     for scope in oidc.extra_scopes {
@@ -334,6 +349,8 @@ fn resolve_oidc(oidc: OidcConfig, env: &Env) -> Result<OidcSettings, ConfigError
         client_secret_file,
         allowed_subjects: oidc.allowed_subjects,
         allowed_groups: oidc.allowed_groups,
+        admin_subjects: oidc.admin_subjects,
+        admin_groups: oidc.admin_groups,
         scopes,
     })
 }
@@ -407,6 +424,19 @@ mod tests {
         assert_eq!(
             oidc.scopes,
             ["profile", "email", "groups", "offline_access"]
+        );
+        // Admins alone may sign in, and their groups are asked for too.
+        let admins = OIDC.replace(
+            "allowed_subjects = [\"alice\"]",
+            "admin_groups = [\"admins\"]\nadmin_subjects = [\"root\"]",
+        );
+        let AuthSettings::Oidc(oidc) = resolve(&admins).unwrap().auth else {
+            panic!("oidc expected")
+        };
+        assert_eq!(oidc.scopes, ["profile", "email", "groups"]);
+        assert_eq!(
+            (&oidc.admin_subjects[..], &oidc.admin_groups[..]),
+            (&["root".to_owned()][..], &["admins".to_owned()][..])
         );
     }
 

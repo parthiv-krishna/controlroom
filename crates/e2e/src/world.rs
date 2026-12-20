@@ -112,6 +112,8 @@ fn start_controller(store: &Path, accounts: &Accounts) -> Controller {
             mode: AuthMode::DevToken,
             allowed_subjects: vec![],
             allowed_groups: vec![],
+            admin_subjects: vec![],
+            admin_groups: vec![],
         },
         push: None,
         agents_manifest: Some(store.join("agents.json")),

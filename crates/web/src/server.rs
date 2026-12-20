@@ -163,6 +163,8 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
                 mode: AuthMode::DevToken,
                 allowed_subjects: Vec::new(),
                 allowed_groups: Vec::new(),
+                admin_subjects: Vec::new(),
+                admin_groups: Vec::new(),
             },
         ),
         AuthSettings::Oidc(oidc) => {
@@ -175,6 +177,8 @@ pub async fn start(settings: Settings, options: StartOptions) -> anyhow::Result<
                 mode: AuthMode::Oidc,
                 allowed_subjects: oidc.allowed_subjects.clone(),
                 allowed_groups: oidc.allowed_groups.clone(),
+                admin_subjects: oidc.admin_subjects.clone(),
+                admin_groups: oidc.admin_groups.clone(),
             };
             let oidc = Oidc::new(oidc.clone(), client_id, secret, &origin.public_origin)?;
             (AuthRuntime::Oidc(Box::new(oidc)), policy)
