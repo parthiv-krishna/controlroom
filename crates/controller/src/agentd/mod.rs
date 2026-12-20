@@ -11,8 +11,8 @@
 //! After each `hello` (as this controller) the link pushes the agent's model configuration
 //! ([`crate::accounts`]; again every [`crate::Tuning::configure_every`], so a sign-in made
 //! outside Settings › Models reaches the agent too), then subscribes to every session's summary
-//! (`sessions.subscribe` from the last applied revision) and resumes the agent's open UI
-//! session subscriptions. Response hooks apply each subscription's result before any of its
+//! (`sessions.subscribe` from the last applied revision) and resumes every hub's open UI session
+//! subscriptions on the agent (one link serves every user who may use the agent). Response hooks apply each subscription's result before any of its
 //! notifications are routed. A message longer than [`MAX_LINE_BYTES`] is discarded; a
 //! subscription result discarded so marks the agent failed ("its sessions feed is too large").
 //! The agent's sessions' summaries are saved every [`crate::Tuning::save_summaries_every`] and
@@ -22,7 +22,7 @@
 //!
 //! - [`client`]: the line-delimited JSON-RPC client;
 //! - [`handshake`]: the controller's `hello`;
-//! - [`intake`]: an agent's sessions feed into the hub.
+//! - [`intake`]: an agent's sessions feed into the fleet.
 
 pub(crate) mod client;
 mod handshake;
@@ -46,7 +46,7 @@ use tokio::task::JoinSet;
 use self::client::{CallOptions, ClientOptions, DaemonClient};
 use self::handshake::{HelloError, agentd_hello};
 use self::intake::Intake;
-use crate::hub::{Hub, Rest};
+use crate::fleet::{Fleet, Rest};
 
 /// The longest message an agent's daemon may send (a sessions snapshot holds up to
 /// [`crate::Tuning::max_sessions_per_agent`] summaries, each bounded once taken in).
@@ -55,10 +55,10 @@ const MAX_LINE_BYTES: usize = 16 << 20;
 /// Why an agent whose sessions snapshot is over [`MAX_LINE_BYTES`] is failed.
 const FEED_TOO_LARGE: &str = "its sessions feed is too large";
 
-/// Keeps the agent's connection up and its sessions feed flowing until the hub is gone or the
+/// Keeps the agent's connection up and its sessions feed flowing until the fleet is gone or the
 /// manager aborts the task. `retry` cuts a backoff short.
-pub(crate) async fn run(hub: Weak<Hub>, agent: AgentId, socket: PathBuf, retry: Arc<Notify>) {
-    let Some(max_sessions) = hub
+pub(crate) async fn run(fleet: Weak<Fleet>, agent: AgentId, socket: PathBuf, retry: Arc<Notify>) {
+    let Some(max_sessions) = fleet
         .upgrade()
         .map(|h| h.services.tuning.max_sessions_per_agent)
     else {
@@ -66,29 +66,29 @@ pub(crate) async fn run(hub: Weak<Hub>, agent: AgentId, socket: PathBuf, retry: 
     };
     let intake = Arc::new(Intake::new(max_sessions));
     tokio::join!(
-        link(&hub, &agent, &socket, &intake, &retry),
-        intake::apply(hub.clone(), agent.clone(), &intake),
-        save_summaries(&hub, &agent),
+        link(&fleet, &agent, &socket, &intake, &retry),
+        intake::apply(fleet.clone(), agent.clone(), &intake),
+        save_summaries(&fleet, &agent),
     );
 }
 
-/// Saves the agent's changed summaries now and then, until the hub is gone.
-async fn save_summaries(hub: &Weak<Hub>, agent: &AgentId) {
+/// Saves the agent's changed summaries now and then, until the fleet is gone.
+async fn save_summaries(fleet: &Weak<Fleet>, agent: &AgentId) {
     loop {
-        let Some(every) = hub
+        let Some(every) = fleet
             .upgrade()
             .map(|h| h.services.tuning.save_summaries_every)
         else {
             return;
         };
         tokio::time::sleep(every).await;
-        let Some(hub) = hub.upgrade() else { return };
-        hub.save_summaries(Some(agent));
+        let Some(fleet) = fleet.upgrade() else { return };
+        fleet.save_summaries(Some(agent));
     }
 }
 
 async fn link(
-    hub: &Weak<Hub>,
+    fleet: &Weak<Fleet>,
     agent: &AgentId,
     socket: &std::path::Path,
     intake: &Arc<Intake>,
@@ -96,7 +96,9 @@ async fn link(
 ) {
     let mut attempt: u32 = 0;
     loop {
-        let Some(strong) = hub.upgrade() else { return };
+        let Some(strong) = fleet.upgrade() else {
+            return;
+        };
         let backoff = strong.services.tuning.backoff;
         let every = strong.services.tuning.configure_every;
         let rest = strong.rest(agent);
@@ -126,10 +128,10 @@ async fn link(
                             if !periodic.is_empty() {
                                 continue;
                             }
-                            let (hub, agent) = (hub.clone(), agent.clone());
+                            let (fleet, agent) = (fleet.clone(), agent.clone());
                             periodic.spawn(async move {
-                                if let Some(hub) = hub.upgrade() {
-                                    crate::accounts::reconfigure_agent(&hub, &agent).await;
+                                if let Some(fleet) = fleet.upgrade() {
+                                    crate::accounts::reconfigure_agent(&fleet, &agent).await;
                                 }
                             });
                         }
@@ -138,7 +140,9 @@ async fn link(
                 drop(periodic);
                 tracing::info!(%agent, %reason, "agent daemon connection lost");
                 intake.disconnected();
-                let Some(strong) = hub.upgrade() else { return };
+                let Some(strong) = fleet.upgrade() else {
+                    return;
+                };
                 strong.agent_disconnected(agent, &client);
                 strong.save_summaries(Some(agent));
             }
@@ -160,7 +164,7 @@ async fn link(
 
 /// Connects, says hello and runs the post-connect steps.
 async fn connect(
-    hub: &Arc<Hub>,
+    fleet: &Arc<Fleet>,
     agent: &AgentId,
     socket: &std::path::Path,
     intake: &Arc<Intake>,
@@ -169,12 +173,12 @@ async fn connect(
         .await
         .map_err(|e| format!("connecting: {e}"))?;
     let (reader, writer) = stream.into_split();
-    let (weak, notified, feed) = (Arc::downgrade(hub), agent.clone(), intake.clone());
+    let (weak, notified, feed) = (Arc::downgrade(fleet), agent.clone(), intake.clone());
     let client = DaemonClient::start(
         reader,
         writer,
         ClientOptions {
-            call_timeout: hub.services.tuning.call_timeout,
+            call_timeout: fleet.services.tuning.call_timeout,
             max_line_bytes: MAX_LINE_BYTES,
             ..ClientOptions::default()
         },
@@ -182,8 +186,8 @@ async fn connect(
     );
     let hello = match agentd_hello(
         &client,
-        &hub.services.client_name(),
-        hub.services.controller_id,
+        &fleet.services.client_name(),
+        fleet.services.controller_id,
     )
     .await
     {
@@ -191,7 +195,7 @@ async fn connect(
         Err(e) => {
             client.close();
             if let HelloError::Incompatible { .. } = &e {
-                hub.agent_incompatible(agent, format!("its agent daemon {e}"));
+                fleet.agent_incompatible(agent, format!("its agent daemon {e}"));
             }
             return Err(e.to_string());
         }
@@ -199,33 +203,34 @@ async fn connect(
     tracing::info!(%agent, version = %hello.daemon_version, "connected to the agent daemon");
     // Before anything can launch an agent through this connection: an agent launched before
     // the configuration lands would be replaced right away.
-    if let Err(e) = crate::accounts::push_configuration(hub, agent, &client).await {
+    if let Err(e) = crate::accounts::push_configuration(fleet, agent, &client).await {
         tracing::warn!(%agent, "pushing the agent's model configuration: {e}");
     }
-    // Read marks kept while it slept land before any other call can.
-    crate::hub::deliver_read_marks(hub, agent, &client).await;
-    hub.agent_connected(agent, client.clone());
-    if let Err(e) = subscribe(hub, agent, intake, &client).await {
+    fleet.agent_connected(agent, client.clone());
+    if let Err(e) = subscribe(fleet, agent, intake, &client).await {
         client.close();
         intake.disconnected();
-        hub.agent_disconnected(agent, &client);
+        fleet.agent_disconnected(agent, &client);
         if client.discarded_lines() > 0 {
-            hub.agent_feed_failed(agent, FEED_TOO_LARGE);
+            fleet.agent_feed_failed(agent, FEED_TOO_LARGE);
         }
         return Err(e);
     }
-    crate::rpc::resubscribe(hub, agent, &client).await;
+    let members = fleet.lock().hubs();
+    for member in members {
+        crate::rpc::resubscribe(&member, agent, &client).await;
+    }
     Ok(client)
 }
 
 async fn subscribe(
-    hub: &Arc<Hub>,
+    fleet: &Arc<Fleet>,
     agent: &AgentId,
     intake: &Arc<Intake>,
     client: &DaemonClient,
 ) -> Result<(), String> {
     let since_rev = intake.applied_rev();
-    let (hook_hub, hook_agent, hook_intake) = (hub.clone(), agent.clone(), intake.clone());
+    let (hook_fleet, hook_agent, hook_intake) = (fleet.clone(), agent.clone(), intake.clone());
     let options = CallOptions {
         on_response: Some(Box::new(move |response| {
             let RpcOutcome::Result(value) = &response.outcome else {
@@ -233,7 +238,7 @@ async fn subscribe(
             };
             match serde_json::from_value::<SessionsSubscribeResult>(value.clone()) {
                 Ok(result) => {
-                    let owned = hook_hub.lock().sessions.owned_by(&hook_agent);
+                    let owned = hook_fleet.lock().sessions.owned_by(&hook_agent);
                     hook_intake.subscribed(result, owned);
                 }
                 Err(e) => {
@@ -251,12 +256,17 @@ async fn subscribe(
 }
 
 /// Routes a notification of `agent`'s daemon (on the reader task).
-fn on_notification(hub: &Weak<Hub>, agent: &AgentId, intake: &Intake, n: RpcNotification<Value>) {
+fn on_notification(
+    fleet: &Weak<Fleet>,
+    agent: &AgentId,
+    intake: &Intake,
+    n: RpcNotification<Value>,
+) {
     match AgentdNotification::from_parts(&n.method, n.params) {
         Ok(AgentdNotification::SessionsEvents(p)) => intake.events(p),
         Ok(AgentdNotification::SessionEvents(p)) => {
-            if let Some(hub) = hub.upgrade() {
-                hub.timeline_events(agent, &p);
+            if let Some(fleet) = fleet.upgrade() {
+                fleet.timeline_events(agent, &p);
             }
         }
         Err(e) => {

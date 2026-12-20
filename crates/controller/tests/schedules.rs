@@ -8,7 +8,7 @@ mod support;
 use std::path::Path;
 use std::time::Duration;
 
-use controlroom_controller::store::{OwnerId, Store, Timing};
+use controlroom_controller::store::{Store, Timing};
 use controlroom_controller::test_support::{FakeAgentd, UiDriver, session_summary};
 use controlroom_controller::{Clock, Controller, ManualClock};
 use controlroom_protocol::UnixMillis;
@@ -133,10 +133,8 @@ async fn a_due_time_fires_once_across_restarts() {
     first.shutdown().await;
 
     // Rewind to the moment after the claim, before the outcome was recorded.
-    let owner = OwnerId::local();
     let rewound = Store::open(&store)
         .unwrap()
-        .owner(&owner)
         .schedules()
         .update(
             &SchedulesUpdateParams {

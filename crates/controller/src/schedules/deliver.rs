@@ -5,7 +5,7 @@
 //! after a controller restart) returns the first result instead of prompting twice.
 //!
 //! A due time of a sleeping agent wakes it: the delivery waits for it like any call
-//! (`crate::Hub::agent_ready`), and is retried (same op id) if it isn't back in time.
+//! (`crate::fleet::Fleet::agent_ready`), and is retried (same op id) if it isn't back in time.
 
 use std::sync::Arc;
 
@@ -16,7 +16,7 @@ use controlroom_protocol::ui::{Schedule, ScheduleOutcome};
 use controlroom_protocol::{ErrorData, RpcError, UnixMillis};
 
 use crate::agentd::client::CallError;
-use crate::hub::Hub;
+use crate::fleet::Fleet;
 
 /// How a delivery ended.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,12 +39,12 @@ pub(crate) fn op_id(schedule: &Schedule, at: UnixMillis) -> OpId {
 }
 
 /// Sends the prompt for due time `at`.
-pub(crate) async fn deliver(hub: &Arc<Hub>, schedule: &Schedule, at: UnixMillis) -> Delivered {
-    let state = hub
+pub(crate) async fn deliver(fleet: &Arc<Fleet>, schedule: &Schedule, at: UnixMillis) -> Delivered {
+    let state = fleet
         .session(schedule.session_id)
         .filter(|s| s.agent == schedule.agent)
         .map(|s| s.summary.state);
-    let daemon = match hub.agent_ready(&schedule.agent).await {
+    let daemon = match fleet.agent_ready(&schedule.agent).await {
         Ok(daemon) => daemon,
         Err(e) => return Delivered::Retry(e),
     };

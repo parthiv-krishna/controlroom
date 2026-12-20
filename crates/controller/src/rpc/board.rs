@@ -1,5 +1,7 @@
-//! Tasks (`tasks.*`). Each handler writes the changed columns and emits the result to the
-//! state feed under the hub lock, so the feed order matches the store's.
+//! Tasks (`tasks.*`): each user's own board. A task links sessions (of any agents); the user sees
+//! and adds links to the sessions of the agents they may use only. Each handler writes the changed
+//! columns and emits the result to the state feed under the hub lock, so the feed order matches
+//! the store's.
 
 use controlroom_protocol::error::Resource;
 use controlroom_protocol::ids::{SessionId, TaskId};
@@ -35,7 +37,7 @@ fn edit_task(
     }
     let task = conn.hub.task(id)?;
     conn.hub.emit_task(&mut st, &task);
-    Ok(task)
+    Ok(st.shown_task(task))
 }
 
 pub(super) fn tasks_create(conn: &Conn, p: TasksCreateParams) -> Result<Task, RpcError> {
@@ -56,7 +58,7 @@ pub(super) fn tasks_create(conn: &Conn, p: TasksCreateParams) -> Result<Task, Rp
     let mut st = conn.hub.lock();
     let task = conn.hub.repo().tasks().insert(task).map_err(store_error)?;
     conn.hub.emit_task(&mut st, &task);
-    Ok(task)
+    Ok(st.shown_task(task))
 }
 
 pub(super) fn tasks_update(conn: &Conn, p: TasksUpdateParams) -> Result<Task, RpcError> {
@@ -92,7 +94,7 @@ pub(super) fn tasks_delete(conn: &Conn, p: TaskRef) -> Result<Ack, RpcError> {
     Ok(Ack {})
 }
 
-/// A link to `session` with its agent; `unknown_session` when no agent has it.
+/// A link to `session` with its agent; `unknown_session` when no agent the user may use has it.
 fn link_of(conn: &Conn, session: SessionId) -> Result<TaskLink, RpcError> {
     Ok(TaskLink {
         agent: conn.hub.session_agent(session)?,

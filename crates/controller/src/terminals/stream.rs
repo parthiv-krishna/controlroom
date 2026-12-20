@@ -12,7 +12,8 @@ use tokio::sync::{mpsc, watch};
 use super::link::{self, Io, Outcome};
 use super::{AUTH_RECHECK, Input, Opener, TerminalFrame, closed};
 use crate::auth::reauthorize;
-use crate::hub::{BusEvent, ClientId, CloseReason, Hub, TerminalRoute, close_once};
+use crate::fleet::{StreamId, TerminalRoute};
+use crate::hub::{BusEvent, CloseReason, Hub, close_once};
 
 /// The first and the longest wait between attach attempts while nothing else wakes the
 /// stream.
@@ -22,7 +23,7 @@ const RETRY_MAX: Duration = Duration::from_secs(5);
 /// One stream's state.
 pub(super) struct Stream {
     pub hub: Arc<Hub>,
-    pub id: ClientId,
+    pub id: StreamId,
     pub agent: AgentId,
     pub terminal: TerminalId,
     pub opener: Opener,
@@ -33,23 +34,30 @@ pub(super) struct Stream {
 
 /// Runs the stream, then forgets it.
 pub(super) async fn run(mut stream: Stream) {
-    let (hub, opener, close) = (
+    let (hub, opener, agent, close) = (
         stream.hub.clone(),
         stream.opener.clone(),
+        stream.agent.clone(),
         stream.close.clone(),
     );
     tokio::select! {
         () = stream.serve() => {}
-        () = watchdog(&hub, &opener, &close) => {}
+        () = watchdog(&hub, &opener, &agent, &close) => {}
     }
-    hub.remove_terminal_stream(stream.id);
+    hub.fleet.remove_terminal_stream(stream.id);
 }
 
-/// Re-checks the login every [`AUTH_RECHECK`]; closes the stream once it fails.
-async fn watchdog(hub: &Hub, opener: &Opener, close: &watch::Sender<Option<CloseReason>>) {
+/// Re-checks the login and the access every [`AUTH_RECHECK`]; closes the stream once either
+/// fails.
+async fn watchdog(
+    hub: &Hub,
+    opener: &Opener,
+    agent: &AgentId,
+    close: &watch::Sender<Option<CloseReason>>,
+) {
     loop {
         tokio::time::sleep(AUTH_RECHECK).await;
-        if !authorized(hub, opener) {
+        if !authorized(hub, opener, agent) {
             close_once(close, CloseReason::Unauthenticated);
             break;
         }
@@ -57,13 +65,15 @@ async fn watchdog(hub: &Hub, opener: &Opener, close: &watch::Sender<Option<Close
     std::future::pending().await
 }
 
-fn authorized(hub: &Hub, opener: &Opener) -> bool {
+/// Whether the login is still live and admitted, and the user may still use `agent`.
+fn authorized(hub: &Hub, opener: &Opener, agent: &AgentId) -> bool {
     reauthorize(
         &hub.services,
         opener.token_hash.as_deref(),
         &opener.principal,
     )
     .is_ok()
+        && hub.may_use(agent)
 }
 
 impl Stream {
@@ -73,11 +83,11 @@ impl Stream {
         let mut retry = RETRY_FIRST;
         let mut detached = false;
         loop {
-            if !authorized(&self.hub, &self.opener) {
+            if !authorized(&self.hub, &self.opener, &self.agent) {
                 close_once(&self.close, CloseReason::Unauthenticated);
                 return;
             }
-            let socket = match self.hub.terminal_route(&self.agent, self.terminal) {
+            let socket = match self.hub.fleet.terminal_route(&self.agent, self.terminal) {
                 TerminalRoute::Gone(why) => return self.end(why, &mut close).await,
                 TerminalRoute::Running(socket) => Some(socket),
                 TerminalRoute::Waiting => None,
@@ -92,7 +102,7 @@ impl Stream {
                 };
                 match link::attach(&socket, self.terminal, &client_name, io).await {
                     Outcome::Ended(why) => {
-                        self.hub.terminal_ended(self.terminal);
+                        self.hub.fleet.terminal_ended(self.terminal);
                         return self.end(why, &mut close).await;
                     }
                     Outcome::Closed => return,
@@ -126,7 +136,7 @@ impl Stream {
         size: &mut Option<(u16, u16)>,
         delay: Duration,
     ) -> bool {
-        let mut bus = self.hub.subscribe_bus();
+        let mut bus = self.hub.fleet.subscribe_bus();
         let timer = tokio::time::sleep(delay);
         tokio::pin!(timer);
         loop {

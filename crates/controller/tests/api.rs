@@ -191,13 +191,14 @@ async fn devices_and_preferences() {
     }
     a.ok("client.activity", json!({})).await;
 
-    // Schedules need a valid spec (the rest is in tests/schedules.rs).
+    // Schedules need a session of one of the user's agents, which is checked before anything
+    // else (the rest is in tests/schedules.rs).
     a.err(
         "schedules.create",
         json!({"session_id": "01HZY3K6W8Q9X2V4N7B5C1D3E7", "name": "inbox",
                "spec": {"kind": "cron", "expr": "0 9 * *"}, "timezone": "Etc/UTC",
                "message": "Check inbox/"}),
-        "invalid_params",
+        "unknown_session",
     )
     .await;
     a.wait("the feed carries devices", |m| {

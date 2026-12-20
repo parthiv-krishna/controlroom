@@ -11,7 +11,7 @@
 use controlroom_protocol::ids::{AgentId, SessionId};
 use controlroom_protocol::session::SessionSummary;
 
-use super::{OwnerId, Store, StoreResult, parsed_col, to_json};
+use super::{Store, StoreResult, parsed_col, to_json};
 
 /// What claiming a session id for an agent found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,28 +33,26 @@ pub struct OwnedSession {
     pub summary: Option<SessionSummary>,
 }
 
-/// Owner-scoped session ownership.
+/// Which agent each session runs on (an agent's rows: shared by its members).
 pub struct SessionAgents<'a> {
     store: &'a Store,
-    owner: &'a OwnerId,
 }
 
 impl<'a> SessionAgents<'a> {
-    pub(super) fn new(store: &'a Store, owner: &'a OwnerId) -> Self {
-        Self { store, owner }
+    pub(super) fn new(store: &'a Store) -> Self {
+        Self { store }
     }
 
     /// Records `session` as `agent`'s, unless another agent has it.
     pub fn claim(&self, session: SessionId, agent: &AgentId) -> StoreResult<Claim> {
         self.store.transaction(|tx| {
             tx.execute(
-                "INSERT OR IGNORE INTO session_agents (owner_id, session_id, agent_id)
-                 VALUES (?1, ?2, ?3)",
-                (self.owner.as_str(), session.to_string(), agent.as_str()),
+                "INSERT OR IGNORE INTO session_agents (session_id, agent_id) VALUES (?1, ?2)",
+                (session.to_string(), agent.as_str()),
             )?;
             let owner: String = tx.query_row(
-                "SELECT agent_id FROM session_agents WHERE owner_id = ?1 AND session_id = ?2",
-                (self.owner.as_str(), session.to_string()),
+                "SELECT agent_id FROM session_agents WHERE session_id = ?1",
+                [session.to_string()],
                 |r| r.get(0),
             )?;
             Ok(if owner == agent.as_str() {
@@ -65,11 +63,11 @@ impl<'a> SessionAgents<'a> {
         })
     }
 
-    /// Forgets `session`, deleted by its agent `agent`.
+    /// Forgets `session`, deleted by its agent `agent`, with every user's read mark of it.
     pub fn release(&self, session: SessionId, agent: &AgentId) -> StoreResult<()> {
         self.store.lock().execute(
-            "DELETE FROM session_agents WHERE owner_id = ?1 AND session_id = ?2 AND agent_id = ?3",
-            (self.owner.as_str(), session.to_string(), agent.as_str()),
+            "DELETE FROM session_agents WHERE session_id = ?1 AND agent_id = ?2",
+            (session.to_string(), agent.as_str()),
         )?;
         Ok(())
     }
@@ -78,16 +76,10 @@ impl<'a> SessionAgents<'a> {
     pub fn save_summaries(&self, summaries: &[(AgentId, SessionSummary)]) -> StoreResult<()> {
         self.store.transaction(|tx| {
             let mut stmt = tx.prepare(
-                "UPDATE session_agents SET summary = ?4
-                 WHERE owner_id = ?1 AND session_id = ?2 AND agent_id = ?3",
+                "UPDATE session_agents SET summary = ?3 WHERE session_id = ?1 AND agent_id = ?2",
             )?;
             for (agent, summary) in summaries {
-                stmt.execute((
-                    self.owner.as_str(),
-                    summary.id.to_string(),
-                    agent.as_str(),
-                    to_json(summary)?,
-                ))?;
+                stmt.execute((summary.id.to_string(), agent.as_str(), to_json(summary)?))?;
             }
             Ok(())
         })
@@ -96,11 +88,9 @@ impl<'a> SessionAgents<'a> {
     /// Every session id with its agent and last summary.
     pub fn list(&self) -> StoreResult<Vec<OwnedSession>> {
         let conn = self.store.lock();
-        let mut stmt = conn.prepare(
-            "SELECT session_id, agent_id, summary FROM session_agents WHERE owner_id = ?1",
-        )?;
+        let mut stmt = conn.prepare("SELECT session_id, agent_id, summary FROM session_agents")?;
         let rows = stmt
-            .query_map([self.owner.as_str()], |r| {
+            .query_map([], |r| {
                 Ok((
                     parsed_col::<SessionId>(r, 0)?,
                     AgentId::new(r.get::<_, String>(1)?),

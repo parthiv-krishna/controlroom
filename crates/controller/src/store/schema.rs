@@ -3,13 +3,15 @@
 //! every change bumps it. An existing database with another version is refused (delete it to
 //! start over); there are no upgrades.
 //!
-//! Every table except `owners` and `installation` carries a non-null `owner_id`. Child tables
-//! reference their parents through composite `(id, owner_id)` keys, so a row can never point at
-//! another owner's row. Task links deliberately have no foreign key to sessions: they survive
-//! session purges and render as "missing session". Sessions are the agent daemons';
-//! `session_agents` records which agent each session id belongs to (the first agent that
-//! reported it) and the session's last summary, and every row naming a session names its agent
-//! too.
+//! Two kinds of rows. **A user's** (tasks, devices, login sessions, push, preferences, read
+//! marks) carry a non-null `owner_id`; child tables reference their parents through composite
+//! `(id, owner_id)` keys, so a row can never point at another owner's row. **An agent's**
+//! (`session_agents`, `schedules`, `stopped_agents`, `agent_catalogs`) carry its `agent_id` and
+//! are shared by every user who may use the agent (its `access`, decided by the controller).
+//! Task links deliberately have no foreign key to sessions: they survive session purges and
+//! render as "missing session". Sessions are the agent daemons'; `session_agents` records which
+//! agent each session id belongs to (the first agent that reported it) and the session's last
+//! summary, and every row naming a session names its agent too.
 
 use rusqlite::Connection;
 
@@ -23,8 +25,11 @@ CREATE TABLE installation (
     controller_id  TEXT NOT NULL
 ) STRICT;
 
+-- The users. `groups` (JSON) are the OIDC groups of their latest sign-in: with the subject (the
+-- id), they decide which agents the user may use.
 CREATE TABLE owners (
     id          TEXT PRIMARY KEY NOT NULL,
+    groups      TEXT NOT NULL,
     created_at  INTEGER NOT NULL
 ) STRICT;
 
@@ -57,10 +62,16 @@ CREATE INDEX task_checklist_task ON task_checklist (owner_id, task_id, position)
 -- Which agent each session id belongs to: the first agent that reported it, while it exists;
 -- with the session's last summary (JSON), shown while its agent isn't running.
 CREATE TABLE session_agents (
-    owner_id    TEXT NOT NULL REFERENCES owners(id),
-    session_id  TEXT NOT NULL,
+    session_id  TEXT PRIMARY KEY NOT NULL,
     agent_id    TEXT NOT NULL,
-    summary     TEXT,
+    summary     TEXT
+) STRICT;
+
+-- Each user's read cursor per session; it goes with the session's row.
+CREATE TABLE read_marks (
+    owner_id    TEXT NOT NULL REFERENCES owners(id),
+    session_id  TEXT NOT NULL REFERENCES session_agents(session_id) ON DELETE CASCADE,
+    read_seq    INTEGER NOT NULL,
     PRIMARY KEY (owner_id, session_id)
 ) STRICT;
 
@@ -127,9 +138,9 @@ CREATE TABLE push_deliveries (
 ) STRICT;
 CREATE INDEX push_deliveries_age ON push_deliveries (sent_at);
 
+-- A schedule is its agent's, shared by every member; `created_by` is the subject who made it.
 CREATE TABLE schedules (
     id           TEXT PRIMARY KEY NOT NULL,
-    owner_id     TEXT NOT NULL REFERENCES owners(id),
     agent_id     TEXT NOT NULL,
     session_id   TEXT NOT NULL,
     name         TEXT NOT NULL,
@@ -142,24 +153,21 @@ CREATE TABLE schedules (
     next_run     INTEGER,
     pending_run  INTEGER,
     recent_runs  TEXT NOT NULL,
-    created_at   INTEGER NOT NULL
+    created_at   INTEGER NOT NULL,
+    created_by   TEXT NOT NULL
 ) STRICT;
-CREATE INDEX schedules_owner ON schedules (owner_id);
+CREATE INDEX schedules_agent ON schedules (agent_id);
 
 -- The agents the user stopped, since when: only the user starts them again.
 CREATE TABLE stopped_agents (
-    owner_id  TEXT NOT NULL REFERENCES owners(id),
-    agent_id  TEXT NOT NULL,
-    since     INTEGER NOT NULL,
-    PRIMARY KEY (owner_id, agent_id)
+    agent_id  TEXT PRIMARY KEY NOT NULL,
+    since     INTEGER NOT NULL
 ) STRICT;
 
 -- Each declared agent's last model catalog (JSON), shown while it sleeps.
 CREATE TABLE agent_catalogs (
-    owner_id  TEXT NOT NULL REFERENCES owners(id),
-    agent_id  TEXT NOT NULL,
-    catalog   TEXT NOT NULL,
-    PRIMARY KEY (owner_id, agent_id)
+    agent_id  TEXT PRIMARY KEY NOT NULL,
+    catalog   TEXT NOT NULL
 ) STRICT;
 
 -- Per-owner UI and notification preferences (JSON values).

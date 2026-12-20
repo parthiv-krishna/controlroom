@@ -1,18 +1,18 @@
-//! One agent's sessions feed on its way into the hub, bounded and rate-limited (spec §3.1):
+//! One agent's sessions feed on its way into the fleet, bounded and rate-limited (spec §3.1):
 //!
 //! - the link's reader hands each `sessions.events` (and a subscription's snapshot) to the
 //!   intake, which cuts every summary to the bounds first ([`BoundedSummary`]) and keeps only
 //!   the latest change per session: at most one pending change per session, and no more
 //!   sessions than [`crate::Tuning::max_sessions_per_agent`] (removals may go up to twice that,
 //!   so a snapshot can remove every session the agent had);
-//! - [`apply`] moves pending changes into the hub no faster than the agent's
+//! - [`apply`] moves pending changes into the fleet no faster than the agent's
 //!   [`crate::Tuning::feed_rate`], so a flooding agent's summaries are coalesced while the other
-//!   agents and the hub carry on.
+//!   agents and the fleet carry on.
 //!
 //! Summaries are sent whole, so coalescing loses nothing a client needs. The feed's revision is
 //! taken as applied once nothing is pending; a reconnect resumes from there. Once a
 //! subscription's result is applied in full, the agent's feed is in sync
-//! ([`Hub::feed_synced`]): only then does the hub judge the agent's sessions (the safe point for
+//! ([`Fleet::feed_synced`]): only then does the fleet judge the agent's sessions (the safe point for
 //! a restart, `crate::agents`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +26,7 @@ use controlroom_protocol::ids::{AgentId, SessionId, SubscriptionId};
 use controlroom_protocol::session::SessionSummary;
 use tokio::sync::Notify;
 
-use crate::hub::{Hub, SessionChange};
+use crate::fleet::{Fleet, SessionChange};
 use crate::limits::{BoundedSummary, Bucket};
 
 #[derive(Default)]
@@ -98,7 +98,7 @@ impl Intake {
     }
 
     /// A new `sessions.subscribe` result (from its response hook, before any of its events).
-    /// A snapshot replaces what the hub has of the agent: the sessions the agent owns (`owned`)
+    /// A snapshot replaces what the fleet has of the agent: the sessions the agent owns (`owned`)
     /// that it lacks are removed.
     pub(crate) fn subscribed(&self, result: SessionsSubscribeResult, owned: BTreeSet<SessionId>) {
         let snapshot = result.snapshot.map(|snapshot| {
@@ -201,9 +201,9 @@ impl Intake {
     }
 }
 
-/// Moves `agent`'s pending changes into the hub at its feed rate, until the hub is gone.
-pub(crate) async fn apply(hub: Weak<Hub>, agent: AgentId, intake: &Intake) {
-    let Some(rate) = hub.upgrade().map(|h| h.services.tuning.feed_rate) else {
+/// Moves `agent`'s pending changes into the fleet at its feed rate, until the fleet is gone.
+pub(crate) async fn apply(fleet: Weak<Fleet>, agent: AgentId, intake: &Intake) {
+    let Some(rate) = fleet.upgrade().map(|h| h.services.tuning.feed_rate) else {
         return;
     };
     let mut bucket = Bucket::new(rate);
@@ -226,11 +226,11 @@ pub(crate) async fn apply(hub: Weak<Hub>, agent: AgentId, intake: &Intake) {
                     "an agent reported more sessions than it may have, or summaries over the bounds"
                 );
             }
-            let Some(hub) = hub.upgrade() else { return };
-            hub.apply_sessions(&agent, batch);
+            let Some(fleet) = fleet.upgrade() else { return };
+            fleet.apply_sessions(&agent, batch);
         }
-        let Some(hub) = hub.upgrade() else { return };
-        hub.feed_synced(&agent, intake);
+        let Some(fleet) = fleet.upgrade() else { return };
+        fleet.feed_synced(&agent, intake);
     }
 }
 

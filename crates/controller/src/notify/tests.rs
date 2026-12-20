@@ -8,17 +8,16 @@ use std::time::Duration;
 use controlroom_protocol::ids::{DeviceId, SessionId};
 use controlroom_protocol::session::{RequestState, SessionSummary};
 use controlroom_protocol::timeline::NoticeLevel;
-use controlroom_protocol::ui::{AuthMode, NotificationsSetPreferencesParams};
+use controlroom_protocol::ui::NotificationsSetPreferencesParams;
 use futures::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 
 use super::{PushConfig, PushOutcome, PushSender, prefs};
 use crate::attention::tests::{notice, request, summary};
-use crate::auth::AuthPolicy;
-use crate::config::{Services, Tuning};
-use crate::hub::tests::{report, upsert};
+use crate::config::Tuning;
+use crate::fleet::tests::{admin_hub, apply, declare, report, services, shared, upsert};
 use crate::hub::{ClientId, ClientSink, Focus, Hub};
-use crate::store::{OwnerId, PushSubscriptionRow, Store};
+use crate::store::{PushSubscriptionRow, Store};
 
 /// One recorded push: the device, the payload's `state`, and whether it was urgent.
 type Sent = (String, String, bool);
@@ -99,7 +98,8 @@ impl Setup {
     /// Stops the hub and starts a new one on the same store, as a controller restart does: the
     /// agent daemon's sessions arrive again as first observations.
     async fn restart(&mut self) {
-        self.hub.shutdown().await;
+        self.hub.fleet.shutdown().await;
+        self.hub.shutdown();
         self.hub = start_hub(&self.store, &self.push);
         self.queues.clear();
     }
@@ -134,25 +134,11 @@ impl Setup {
 }
 
 fn start_hub(store: &Store, push: &Arc<Recorder>) -> Arc<Hub> {
-    let services = Arc::new(Services {
-        store: store.clone(),
-        server_version: "0.0.0-test".into(),
-        controller_id: store.controller_id().unwrap(),
-        auth: AuthPolicy {
-            mode: AuthMode::DevToken,
-            allowed_subjects: vec![],
-            allowed_groups: vec![],
-        },
-        push: Some(PushConfig {
-            vapid_public_key: "BTest".into(),
-            sender: push.clone(),
-        }),
-        agents_manifest: None,
-        systemctl: None,
-        accounts: None,
-        tuning: Tuning::default(),
-    });
-    Hub::start(services, OwnerId::local()).unwrap()
+    let push = PushConfig {
+        vapid_public_key: "BTest".into(),
+        sender: push.clone(),
+    };
+    admin_hub(services(store.clone(), Tuning::default(), Some(push)))
 }
 
 /// Lets the paused clock run `secs` seconds; every task gets to run first.
@@ -569,4 +555,28 @@ async fn one_agent_cant_flood_the_phone() {
     report(&s.hub, "agent-alpha", &late);
     settle().await;
     assert_eq!(s.push.payloads().len(), burst * 2 + 4);
+}
+
+/// An agent newly shared with the user (a manifest change, a new group): its sessions are a first
+/// sight, and what they already had pushes nothing; what changes after it does.
+#[tokio::test(start_paused = true)]
+async fn an_agent_newly_shared_pushes_only_what_changes_after() {
+    let s = Setup::new();
+    let fleet = s.hub.fleet.clone();
+    declare(&fleet, vec![shared("agent-alpha", &["alice"], &[])]);
+    let waiting = noticed(&[("e1", NoticeLevel::Error)]);
+    apply(&fleet, "agent-alpha", &waiting);
+    apply(&fleet, "agent-alpha", &asking("r1"));
+    pass(31).await;
+    assert!(s.push.sent().is_empty(), "not an agent of the user");
+    declare(&fleet, vec![shared("agent-alpha", &["alice", "root"], &[])]);
+    assert!(
+        s.hub.session(summary().id).is_some(),
+        "the user sees it now"
+    );
+    pass(31).await;
+    assert!(s.push.sent().is_empty(), "a first sight pushes nothing");
+    apply(&fleet, "agent-alpha", &asking("r2"));
+    pass(31).await;
+    assert_eq!(s.push.devices(), ["laptop", "phone"]);
 }

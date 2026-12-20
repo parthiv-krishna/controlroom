@@ -7,12 +7,14 @@
 //!
 //! **Per request:** the login session and allow-list are re-checked (a revoked session or a
 //! subject removed from the allow-list closes the connection); `hello` must come first and is
-//! handled before the next frame is read; the [`order`] contract decides what runs
+//! handled before the next frame is read; every call passes the [`access`] check (the agent it
+//! acts on must be one the user may use; Settings › Models is for admins); the [`order`] contract decides what runs
 //! concurrently; at most [`crate::Tuning::max_concurrent_requests`] requests run at once, and
 //! the connection isn't read further while at the cap. A request held for a sleeping agent to
 //! wake gives its place up ([`release_permit`]): it counts against that agent's held calls
 //! instead.
 
+mod access;
 mod board;
 mod dispatch;
 mod order;

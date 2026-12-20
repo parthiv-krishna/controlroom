@@ -710,7 +710,8 @@ async fn an_agents_declaration_and_egress_log_reach_the_ui() {
         laptop.mirror.agents[ALPHA]["declaration"],
         json!({"memory": 2048, "vcpus": 2, "accounts": ["mock"],
                "routes": [{"name": "forge", "host": "forge.internal"}],
-               "egress_allow": ["*.example.org"], "idle_stop_s": null})
+               "egress_allow": ["*.example.org"], "idle_stop_s": null,
+               "access": {"users": [], "groups": []}})
     );
 
     let page = |before: Option<i64>| json!({"agent": ALPHA, "before": before, "limit": 2});

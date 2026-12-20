@@ -4,8 +4,9 @@
 //! and attaches there ([`link`], [`controlroom_protocol::terminal::frames`]). Several streams may
 //! attach to one terminal, and each of them types into it.
 //!
-//! - **Routing.** The agent comes from the stream's path, and it must own the terminal: the
-//!   agent whose own daemon reported it (the hub's owner index). A terminal the hub doesn't
+//! - **Routing.** The agent comes from the stream's path; the user must be one who may use it
+//!   (else the terminal is as unknown as one that doesn't exist), and it must own the terminal:
+//!   the agent whose own daemon reported it (the fleet's owner index). A terminal the fleet doesn't
 //!   know yet is looked up in that agent's list; one another agent owns is refused like an
 //!   unknown one. Nothing a guest sends names an agent.
 //! - **Replay and reattach.** Every attach starts with `attached {reset: true}` and the
@@ -15,11 +16,12 @@
 //!   [`OUTPUT_CHUNK`] bytes wait for the browser, and [`INPUT_QUEUE`] frames from it. The link
 //!   reads the agent's connection only while the browser's queue has room, so a browser that
 //!   falls behind slows its own stream back to the agent daemon, which skips the output the
-//!   terminal's scrollback dropped meanwhile and starts over (`attached {reset: true}`). The hub
+//!   terminal's scrollback dropped meanwhile and starts over (`attached {reset: true}`). A user
 //!   holds at most [`MAX_STREAMS`] streams.
-//! - **Auth.** Revocation (logout, device removal, owner revoke) and shutdown close a stream like
-//!   a UI connection ([`CloseReason`]); the login session and allow-list are re-checked before
-//!   every attach and every [`AUTH_RECHECK`].
+//! - **Auth.** Revocation (logout, device removal, owner revoke), losing the agent (its access
+//!   changed) and shutdown close a stream like a UI connection ([`CloseReason`]); the login
+//!   session, the allow-list and the access are re-checked before every attach and every
+//!   [`AUTH_RECHECK`].
 //! - **End.** When the shell exits, the terminal is closed, or its agent stops or fails (a
 //!   terminal dies with its VM), the stream sends `ended` and closes.
 
@@ -36,7 +38,8 @@ use controlroom_protocol::{ErrorData, NoParams, Resource, RpcError};
 use tokio::sync::{mpsc, watch};
 
 use crate::auth::Principal;
-use crate::hub::{CloseReason, Credentials, Hub, TerminalEntry};
+use crate::fleet::{Fleet, TerminalEntry};
+use crate::hub::{CloseReason, Credentials, Hub};
 
 /// Output frames waiting for the browser.
 const OUTPUT_QUEUE: usize = 16;
@@ -46,7 +49,7 @@ const OUTPUT_CHUNK: usize = 64 * 1024;
 const INPUT_QUEUE: usize = 16;
 /// How often an open stream re-checks its login session.
 const AUTH_RECHECK: Duration = Duration::from_secs(60);
-/// Terminal streams one hub holds at once.
+/// Terminal streams one user holds at once.
 pub(crate) const MAX_STREAMS: usize = 32;
 
 /// A browser's terminal. [`Self::split`] gives its halves: feed the browser's input to the
@@ -150,8 +153,8 @@ pub(crate) struct Opener {
     pub device: Option<DeviceId>,
 }
 
-/// Opens a stream to terminal `id` of `agent`: `not_found` unless `agent` owns it (`busy` while
-/// the hub holds [`MAX_STREAMS`]). An agent that can't be reached now is no error: the stream
+/// Opens a stream to terminal `id` of `agent`: `not_found` unless the user may use `agent` and it
+/// owns the terminal (`busy` while the user holds [`MAX_STREAMS`]). An agent that can't be reached now is no error: the stream
 /// waits for it (or ends, if it stopped).
 pub(crate) async fn open(
     hub: Arc<Hub>,
@@ -159,10 +162,14 @@ pub(crate) async fn open(
     agent: AgentId,
     id: TerminalId,
 ) -> Result<TerminalStream, RpcError> {
-    if hub.terminal_owner(id).is_none() {
-        refresh_owners(&hub, &agent).await;
+    if !hub.may_use(&agent) {
+        return Err(not_found(id));
     }
-    match hub.terminal_owner(id) {
+    let fleet = &hub.fleet;
+    if fleet.terminal_owner(id).is_none() {
+        refresh_owners(fleet, &agent).await;
+    }
+    match fleet.terminal_owner(id) {
         Some(owner) if owner == agent => {}
         Some(owner) => {
             tracing::warn!(%id, %owner, %agent, "refused a terminal stream through another agent");
@@ -175,13 +182,14 @@ pub(crate) async fn open(
     let (close_tx, close_rx) = watch::channel(None);
     let entry = TerminalEntry {
         agent: agent.clone(),
+        owner: hub.owner.clone(),
         close: close_tx.clone(),
         credentials: Credentials {
             device: opener.device.clone(),
             auth_token_hash: opener.token_hash.clone(),
         },
     };
-    let Some(stream_id) = hub.add_terminal_stream(entry, MAX_STREAMS) else {
+    let Some(stream_id) = fleet.add_terminal_stream(entry, MAX_STREAMS) else {
         return Err(RpcError::new(
             ErrorData::Busy,
             format!("at most {MAX_STREAMS} terminal streams at once"),
@@ -210,14 +218,14 @@ pub(crate) async fn open(
 }
 
 /// Asks `agent`'s daemon for its terminals (a controller that restarted doesn't know them yet).
-async fn refresh_owners(hub: &Hub, agent: &AgentId) {
-    let Ok(client) = hub.agent_client(agent) else {
+async fn refresh_owners(fleet: &Fleet, agent: &AgentId) {
+    let Ok(client) = fleet.agent_client(agent) else {
         return;
     };
     match client.call::<TerminalListMethod>(&NoParams {}).await {
         Ok(mut list) => {
             crate::limits::bound_terminals(&mut list.terminals);
-            hub.terminals_listed(agent, list.terminals);
+            fleet.terminals_listed(agent, list.terminals);
         }
         Err(e) => tracing::debug!(%agent, "listing the terminals: {e}"),
     }

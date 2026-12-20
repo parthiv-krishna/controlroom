@@ -1,6 +1,6 @@
-//! The per-owner scheduler task.
+//! The scheduler task (one, the fleet's: a schedule is its agent's).
 //!
-//! Each pass re-reads every enabled schedule under the hub lock (so it never races an edit),
+//! Each pass re-reads every enabled schedule under the fleet lock (so it never races an edit),
 //! applies [`plan::step`], records misses, claims due times, and starts a delivery for each
 //! pending due time that isn't being delivered or waiting to retry. Deliveries run
 //! concurrently, so a slow delivery never holds up another schedule. A delivery that can't
@@ -30,10 +30,11 @@ use super::plan;
 use super::recurrence::Recurrence;
 use super::runs;
 use crate::errors::{not_found, store_error};
-use crate::hub::{BusEvent, Hub, HubState};
+use crate::fleet::{Fleet, FleetState};
+use crate::hub::BusEvent;
 use crate::store::Timing;
 
-/// The handle the hub keeps: wakes and stops the task.
+/// The handle the fleet keeps: wakes and stops the task.
 #[derive(Default)]
 pub(crate) struct Scheduler {
     wake: Arc<Notify>,
@@ -42,9 +43,9 @@ pub(crate) struct Scheduler {
 
 impl Scheduler {
     /// Starts the task.
-    pub(crate) fn start(&self, hub: &Arc<Hub>) {
+    pub(crate) fn start(&self, fleet: &Arc<Fleet>) {
         let task = Task {
-            hub: Arc::downgrade(hub),
+            fleet: Arc::downgrade(fleet),
             wake: self.wake.clone(),
             in_flight: HashSet::new(),
             retry_at: HashMap::new(),
@@ -52,7 +53,7 @@ impl Scheduler {
             attempts: JoinSet::new(),
             connects: 0,
         };
-        let bus = hub.subscribe_bus();
+        let bus = fleet.subscribe_bus();
         let handle = tokio::spawn(task.run(bus));
         *self.lock() = Some(handle);
     }
@@ -86,7 +87,7 @@ struct Attempt {
 }
 
 struct Task {
-    hub: Weak<Hub>,
+    fleet: Weak<Fleet>,
     wake: Arc<Notify>,
     /// Schedules with a delivery running.
     in_flight: HashSet<ScheduleId>,
@@ -102,7 +103,11 @@ struct Task {
 
 impl Task {
     async fn run(mut self, mut bus: broadcast::Receiver<BusEvent>) {
-        let Some(clock) = self.hub.upgrade().map(|h| h.services.tuning.clock.clone()) else {
+        let Some(clock) = self
+            .fleet
+            .upgrade()
+            .map(|h| h.services.tuning.clock.clone())
+        else {
             return;
         };
         let mut first = true;
@@ -110,10 +115,10 @@ impl Task {
         let mut wake_at = None;
         loop {
             if dirty {
-                let Some(hub) = self.hub.upgrade() else {
+                let Some(fleet) = self.fleet.upgrade() else {
                     return;
                 };
-                wake_at = self.pass(&hub, clock.now(), first);
+                wake_at = self.pass(&fleet, clock.now(), first);
                 first = false;
                 dirty = false;
             }
@@ -127,8 +132,8 @@ impl Task {
                 () = sleep => dirty = true,
                 () = self.wake.notified() => dirty = true,
                 Some(done) = self.attempts.join_next(), if !self.attempts.is_empty() => {
-                    if let (Ok(attempt), Some(hub)) = (done, self.hub.upgrade()) {
-                        self.finish(&hub, attempt, clock.now());
+                    if let (Ok(attempt), Some(fleet)) = (done, self.fleet.upgrade()) {
+                        self.finish(&fleet, attempt, clock.now());
                     }
                     dirty = true;
                 }
@@ -151,10 +156,14 @@ impl Task {
             }
             BusEvent::Session { current, .. } => current.state == SessionState::Closed,
             BusEvent::SessionRemoved { session_id } => {
-                if let Some(hub) = self.hub.upgrade() {
-                    let ids = hub.repo().schedules().enabled_for_session(session_id);
+                if let Some(fleet) = self.fleet.upgrade() {
+                    let ids = fleet
+                        .services
+                        .store
+                        .schedules()
+                        .enabled_for_session(session_id);
                     match ids {
-                        Ok(ids) => ids.into_iter().for_each(|id| disable(&hub, id)),
+                        Ok(ids) => ids.into_iter().for_each(|id| disable(&fleet, id)),
                         Err(e) => tracing::warn!(error = %e, "reading schedules"),
                     }
                 }
@@ -165,12 +174,12 @@ impl Task {
     }
 
     /// One pass; returns when the next one is due.
-    fn pass(&mut self, hub: &Arc<Hub>, now: UnixMillis, first: bool) -> Option<UnixMillis> {
-        let schedules = match hub.repo().schedules().list() {
+    fn pass(&mut self, fleet: &Arc<Fleet>, now: UnixMillis, first: bool) -> Option<UnixMillis> {
+        let schedules = match fleet.services.store.schedules().list() {
             Ok(list) => list,
             Err(e) => {
                 tracing::warn!(error = %e, "reading schedules");
-                return Some(retry_time(hub, now));
+                return Some(retry_time(fleet, now));
             }
         };
         let mut wake_at: Option<UnixMillis> = None;
@@ -183,7 +192,7 @@ impl Task {
             if !s.enabled || self.in_flight.contains(&s.id) {
                 continue;
             }
-            let Some(s) = self.advance(hub, s.id, now, first) else {
+            let Some(s) = self.advance(fleet, s.id, now, first) else {
                 continue;
             };
             soonest(s.next_run);
@@ -192,29 +201,29 @@ impl Task {
             };
             match self.retry_at.get(&s.id) {
                 Some(retry) if *retry > now => soonest(Some(*retry)),
-                _ => self.start_delivery(hub, s, at),
+                _ => self.start_delivery(fleet, s, at),
             }
         }
         wake_at
     }
 
-    /// Re-reads a schedule under the hub lock and applies the plan; returns it, unless it is
+    /// Re-reads a schedule under the fleet lock and applies the plan; returns it, unless it is
     /// no longer enabled.
     fn advance(
         &mut self,
-        hub: &Hub,
+        fleet: &Fleet,
         id: ScheduleId,
         now: UnixMillis,
         first: bool,
     ) -> Option<Schedule> {
-        let mut st = hub.lock();
-        let repo = hub.repo();
-        let s = repo.schedules().get(id).ok().flatten()?;
+        let mut st = fleet.lock();
+        let schedules = fleet.services.store.schedules();
+        let s = schedules.get(id).ok().flatten()?;
         if !s.enabled {
             return None;
         }
         if gone(&st, &s) {
-            disable_locked(hub, &mut st, id);
+            disable_locked(fleet, &mut st, id);
             return None;
         }
         // A spec stored by another build may not parse here: it never fires.
@@ -236,7 +245,7 @@ impl Task {
             next_run: step.next_run,
             pending_run: step.pending_run,
         };
-        match repo.schedules().advance(id, &step.missed, timing) {
+        match schedules.advance(id, &step.missed, timing) {
             Ok(Some(s)) => {
                 st.emit_schedule(&s);
                 Some(s)
@@ -249,12 +258,12 @@ impl Task {
         }
     }
 
-    fn start_delivery(&mut self, hub: &Arc<Hub>, s: Schedule, at: UnixMillis) {
+    fn start_delivery(&mut self, fleet: &Arc<Fleet>, s: Schedule, at: UnixMillis) {
         self.in_flight.insert(s.id);
-        let hub = hub.clone();
+        let fleet = fleet.clone();
         let connects = self.connects;
         self.attempts.spawn(async move {
-            let result = deliver(&hub, &s, at).await;
+            let result = deliver(&fleet, &s, at).await;
             Attempt {
                 id: s.id,
                 at,
@@ -264,7 +273,7 @@ impl Task {
         });
     }
 
-    fn finish(&mut self, hub: &Hub, attempt: Attempt, now: UnixMillis) {
+    fn finish(&mut self, fleet: &Fleet, attempt: Attempt, now: UnixMillis) {
         let Attempt {
             id,
             at,
@@ -279,7 +288,7 @@ impl Task {
             }
             Delivered::Retry(e) => {
                 tracing::debug!(schedule = %id, error = %e.message, "schedule delivery will be retried");
-                self.retry_at.insert(id, retry_time(hub, now));
+                self.retry_at.insert(id, retry_time(fleet, now));
             }
             Delivered::Done {
                 outcome,
@@ -292,34 +301,34 @@ impl Task {
                     (Some(n), Some(d)) => Some(format!("{n}; {d}")),
                     (n, d) => n.or(d),
                 };
-                record(hub, id, runs::run(at, outcome, detail), Some(at));
+                record(fleet, id, runs::run(at, outcome, detail), Some(at));
                 if off {
-                    disable(hub, id);
+                    disable(fleet, id);
                 }
             }
         }
     }
 }
 
-fn retry_time(hub: &Hub, now: UnixMillis) -> UnixMillis {
-    let retry = i64::try_from(hub.services.tuning.schedule_retry.as_millis()).unwrap_or(i64::MAX);
+fn retry_time(fleet: &Fleet, now: UnixMillis) -> UnixMillis {
+    let retry = i64::try_from(fleet.services.tuning.schedule_retry.as_millis()).unwrap_or(i64::MAX);
     UnixMillis(now.0.saturating_add(retry))
 }
 
 /// The schedule's session is closed.
-fn gone(st: &HubState, s: &Schedule) -> bool {
+fn gone(st: &FleetState, s: &Schedule) -> bool {
     st.sessions
         .get(s.session_id)
         .is_some_and(|e| e.summary.state == SessionState::Closed)
 }
 
-fn disable(hub: &Hub, id: ScheduleId) {
-    let mut st = hub.lock();
-    disable_locked(hub, &mut st, id);
+fn disable(fleet: &Fleet, id: ScheduleId) {
+    let mut st = fleet.lock();
+    disable_locked(fleet, &mut st, id);
 }
 
-fn disable_locked(hub: &Hub, st: &mut HubState, id: ScheduleId) {
-    match hub.repo().schedules().disable(id) {
+fn disable_locked(fleet: &Fleet, st: &mut FleetState, id: ScheduleId) {
+    match fleet.services.store.schedules().disable(id) {
         Ok(Some(schedule)) => st.emit_schedule(&schedule),
         Ok(None) => {}
         Err(e) => tracing::warn!(error = %e, "disabling a schedule"),
@@ -328,13 +337,13 @@ fn disable_locked(hub: &Hub, st: &mut HubState, id: ScheduleId) {
 
 /// Records a run and emits the schedule; returns it.
 fn record(
-    hub: &Hub,
+    fleet: &Fleet,
     id: ScheduleId,
     run: ScheduleRun,
     resolves: Option<UnixMillis>,
 ) -> Option<Schedule> {
-    let mut st = hub.lock();
-    match hub.repo().schedules().record(id, run, resolves) {
+    let st = fleet.lock();
+    match fleet.services.store.schedules().record(id, run, resolves) {
         Ok(Some(schedule)) => {
             st.emit_schedule(&schedule);
             Some(schedule)
@@ -349,15 +358,16 @@ fn record(
 
 /// `schedules.run_now`: delivers the message now (same busy rule), as due time "now". An
 /// unreachable agent daemon is an error and records nothing.
-pub(crate) async fn run_now(hub: &Arc<Hub>, id: ScheduleId) -> Result<Schedule, RpcError> {
-    let schedule = hub
-        .repo()
+pub(crate) async fn run_now(fleet: &Arc<Fleet>, id: ScheduleId) -> Result<Schedule, RpcError> {
+    let schedule = fleet
+        .services
+        .store
         .schedules()
         .get(id)
         .map_err(store_error)?
         .ok_or_else(|| not_found(Resource::Schedule, id))?;
-    let at = hub.services.tuning.clock.now();
-    match deliver(hub, &schedule, at).await {
+    let at = fleet.services.tuning.clock.now();
+    match deliver(fleet, &schedule, at).await {
         Delivered::Retry(e) => Err(e),
         Delivered::Done {
             outcome,
@@ -365,11 +375,13 @@ pub(crate) async fn run_now(hub: &Arc<Hub>, id: ScheduleId) -> Result<Schedule, 
             disable: off,
         } => {
             let detail = Some(detail.map_or("run now".to_owned(), |d| format!("run now; {d}")));
-            record(hub, id, runs::run(at, outcome, detail), None);
+            record(fleet, id, runs::run(at, outcome, detail), None);
             if off {
-                disable(hub, id);
+                disable(fleet, id);
             }
-            hub.repo()
+            fleet
+                .services
+                .store
                 .schedules()
                 .get(id)
                 .map_err(store_error)?

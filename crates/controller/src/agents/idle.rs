@@ -1,6 +1,6 @@
 //! The idle policy (spec §12, "Idle stop"): an agent idle for its `idle_stop_s` (declared
 //! in Nix, `idleStop`) is stopped to free its memory: it sleeps, and anything
-//! addressed to it starts it again (`crate::Hub::agent_ready`).
+//! addressed to it starts it again (`crate::fleet::Fleet::agent_ready`).
 //!
 //! **Idle** means its feed is in sync with its daemon (so the controller sees its sessions as
 //! they are) and nothing of it runs or is about to:
@@ -29,7 +29,7 @@ use controlroom_protocol::{NoParams, UnixMillis};
 
 use super::{Verb, upgrade};
 use crate::agentd::client::{CallOptions, CallTimeout};
-use crate::hub::{Hub, HubState, Rest};
+use crate::fleet::{Fleet, FleetState, Rest};
 
 /// How long before a schedule's due time its agent isn't stopped: about a cold boot, since the
 /// due time wakes it anyway.
@@ -73,7 +73,7 @@ fn quiet<'a>(
 /// Looks at `name` for the idle policy at `now`: whether it has been idle for its whole idle
 /// window, so it must stop. An agent that isn't idle starts its window over.
 pub(crate) fn stop_due(
-    st: &mut HubState,
+    st: &mut FleetState,
     schedules: &[Schedule],
     name: &AgentId,
     now: UnixMillis,
@@ -112,11 +112,11 @@ pub(crate) fn stop_due(
 /// connection is dropped (its link doesn't dial a sleeping agent), and its VM unit is stopped.
 /// A terminal (or no answer) starts its idle window over. A stop `systemctl` refuses leaves it
 /// awake, with its window started over; then this returns true: its link must dial it again.
-pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) -> bool {
-    let Some(systemctl) = &hub.services.systemctl else {
+pub(crate) async fn stop(fleet: &Arc<Fleet>, name: &AgentId) -> bool {
+    let Some(systemctl) = &fleet.services.systemctl else {
         return false;
     };
-    let Some((unit, lock, window)) = hub.lock().agents.get(name).map(|a| {
+    let Some((unit, lock, window)) = fleet.lock().agents.get(name).map(|a| {
         (
             a.manifest.vm_unit.clone(),
             a.lifecycle_lock.clone(),
@@ -129,36 +129,38 @@ pub(crate) async fn stop(hub: &Arc<Hub>, name: &AgentId) -> bool {
     let Ok(_turn) = lock.try_lock() else {
         return false;
     };
-    if has_terminals(hub, name).await {
-        restart_window(hub, name);
+    if has_terminals(fleet, name).await {
+        restart_window(fleet, name);
         return false;
     }
-    let now = hub.services.tuning.clock.now();
-    let schedules = hub.repo().schedules().list().unwrap_or_else(|e| {
+    let now = fleet.services.tuning.clock.now();
+    let schedules = fleet.services.store.schedules().list().unwrap_or_else(|e| {
         tracing::warn!(error = %e, "reading the schedules");
         Vec::new()
     });
     {
-        let mut st = hub.lock();
+        let mut st = fleet.lock();
         if !stop_due(&mut st, &schedules, name, now) {
             return false;
         }
-        st.set_rest(&hub.repo(), name, Rest::Asleep, now);
+        st.set_rest(&fleet.services.store, name, Rest::Asleep, now);
         st.drop_connection(name);
     }
     tracing::info!(agent = %name, idle_s = window.unwrap_or_default(), "stopping the agent: it is idle");
     if let Err(e) = systemctl.act(Verb::Stop, &unit).await {
         tracing::warn!(agent = %name, "stopping the idle agent: {e}");
-        hub.lock().set_rest(&hub.repo(), name, Rest::Awake, now);
-        restart_window(hub, name);
+        fleet
+            .lock()
+            .set_rest(&fleet.services.store, name, Rest::Awake, now);
+        restart_window(fleet, name);
         return true;
     }
     false
 }
 
 /// Whether `name`'s daemon lists a terminal, or can't say.
-async fn has_terminals(hub: &Hub, name: &AgentId) -> bool {
-    let Ok(client) = hub.agent_client(name) else {
+async fn has_terminals(fleet: &Fleet, name: &AgentId) -> bool {
+    let Ok(client) = fleet.agent_client(name) else {
         return true;
     };
     let options = CallOptions {
@@ -178,9 +180,9 @@ async fn has_terminals(hub: &Hub, name: &AgentId) -> bool {
 }
 
 /// Starts `name`'s idle window over, now.
-fn restart_window(hub: &Hub, name: &AgentId) {
-    let now = hub.services.tuning.clock.now();
-    if let Some(entry) = hub.lock().agents.get_mut(name) {
+fn restart_window(fleet: &Fleet, name: &AgentId) {
+    let now = fleet.services.tuning.clock.now();
+    if let Some(entry) = fleet.lock().agents.get_mut(name) {
         entry.last_active = now;
     }
 }
@@ -213,6 +215,7 @@ mod tests {
             pending_run: None,
             recent_runs: Vec::new(),
             created_at: UnixMillis(0),
+            created_by: "alice".into(),
         }
     }
 

@@ -1,12 +1,15 @@
 //! Routes one UI request to its handler after validating its params against the method's type,
-//! so malformed params are `invalid_params` before anything happens.
+//! so malformed params are `invalid_params` before anything happens, and checking that the user
+//! may make it ([`access`]).
 //!
 //! Session commands pass through to the daemon of the session's agent ([`passthrough`]);
 //! `session.create` does more (the agent, attribution, task links); `doctor.report` goes to the
 //! named agent's daemon with a longer timeout; `agent.*` start, stop and restart agents
 //! (`crate::agents`) and read an agent's egress log (`crate::egress_log`); `terminal.*` go to the
 //! named agent's daemon ([`terminals`]). A call addressed to a sleeping agent wakes it and waits
-//! for it (`crate::Hub::agent_ready`).
+//! for it (`crate::fleet::Fleet::agent_ready`). Read marks are the user's own and stay with the
+//! controller (`crate::hub`). Lifecycle actions, session creation and terminals are logged with
+//! the user and the device.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,17 +21,19 @@ use controlroom_protocol::error::Resource;
 use controlroom_protocol::ids::AgentId;
 use controlroom_protocol::session::PromptOrigin;
 use controlroom_protocol::ui::{
-    EgressLogPage, EgressLogParams, TaskLink, TaskStatus, UiRequest, UiSessionCreateParams,
+    EgressLogPage, EgressLogParams, TaskLink, TaskStatus, UiModelsCatalog, UiRequest,
+    UiSessionCreateParams,
 };
 use controlroom_protocol::{Ack, NoParams, RpcError, RpcRequest};
 use serde_json::Value;
 
 use super::{
-    Conn, Reply, board, passthrough, people, reply, schedules, state, subscriptions, terminals,
+    Conn, Reply, access, board, passthrough, people, reply, schedules, state, subscriptions,
+    terminals,
 };
 use crate::agentd::client::{CallOptions, CallTimeout};
 use crate::agents::Verb;
-use crate::errors::{internal, invalid_params, not_found, store_error};
+use crate::errors::{internal, not_found, store_error};
 use crate::hub::Focus;
 
 pub(super) async fn dispatch(
@@ -37,6 +42,7 @@ pub(super) async fn dispatch(
 ) -> Result<Reply, RpcError> {
     let RpcRequest { method, params, .. } = request;
     let call = UiRequest::from_parts(&method, params.clone())?;
+    access::authorize(conn, &access::target(&call))?;
     if passthrough::is_passed_through(&method) {
         return passthrough::pass(conn, &method, params).await;
     }
@@ -47,6 +53,9 @@ pub(super) async fn dispatch(
         UiRequest::SessionSubscribe(p) => subscriptions::subscribe(conn, p).await,
         UiRequest::Unsubscribe(p) => reply(subscriptions::unsubscribe(conn, p).await?),
         UiRequest::SessionCreate(p) => reply(create(conn, p).await?),
+        UiRequest::SessionMarkRead(p) => reply(conn.hub.mark_read(p.id, p.seq)?),
+        UiRequest::SessionMarkUnread(p) => reply(conn.hub.mark_unread(p.id)?),
+        UiRequest::ModelsCatalogMethod(_) => reply(models_catalog(conn).await),
 
         UiRequest::TasksCreate(p) => reply(board::tasks_create(conn, p)?),
         UiRequest::TasksUpdate(p) => reply(board::tasks_update(conn, p)?),
@@ -132,8 +141,8 @@ async fn create(
         .await
         .map_err(|e| passthrough::agentd_error(&p.agent, e))?;
     let session = created.session.id;
-    hub.session_created(&p.agent, &created.session);
-    if hub.session_agent(session)? != p.agent {
+    hub.fleet.session_created(&p.agent, &created.session);
+    if hub.fleet.session_agent(session)? != p.agent {
         return Err(internal(format!(
             "agent {} answered with session {session}, another agent's",
             p.agent
@@ -160,7 +169,14 @@ async fn create(
         let row = hub.task(*task)?;
         hub.emit_task(&mut st, &row);
     }
+    tracing::info!(agent = %p.agent, %session, user = %conn.principal.user(), device = %passthrough::device(conn), "session created");
     Ok(created)
+}
+
+/// `models.catalog`: the models of the agents the user may use.
+async fn models_catalog(conn: &Conn) -> UiModelsCatalog {
+    let usable: Vec<AgentId> = conn.hub.lock().usable.iter().cloned().collect();
+    crate::accounts::catalog(&conn.hub.fleet, &usable).await
 }
 
 /// `doctor.report`: the checks of `agent`'s daemon.
@@ -180,13 +196,15 @@ async fn doctor(conn: &Arc<Conn>, agent: &AgentId) -> Result<DoctorReport, RpcEr
 /// `agent.egress_log`: a page of the agent's egress log, read off the connection loop (the log
 /// is on the host, so it is there whether the agent runs or not).
 async fn egress_log(conn: &Conn, p: EgressLogParams) -> Result<EgressLogPage, RpcError> {
+    conn.hub.agent(&p.agent)?;
     let path = conn
         .hub
+        .fleet
         .lock()
         .agents
         .get(&p.agent)
         .map(|a| PathBuf::from(&a.manifest.egress_log))
-        .ok_or_else(|| invalid_params(format!("agent {} isn't declared", p.agent)))?;
+        .ok_or_else(|| crate::fleet::no_agent(&p.agent))?;
     let query = crate::egress_log::Query {
         before: p.before,
         limit: p.limit,
@@ -201,10 +219,11 @@ async fn egress_log(conn: &Conn, p: EgressLogParams) -> Result<EgressLogPage, Rp
         })
 }
 
-/// `agent.start`, `agent.stop` and `agent.restart`, logged with the device.
+/// `agent.start`, `agent.stop` and `agent.restart`, logged with the user and the device.
 async fn lifecycle(conn: &Conn, agent: &AgentId, verb: Verb) -> Result<Ack, RpcError> {
-    crate::agents::act(&conn.hub, agent, verb).await?;
-    tracing::info!(%agent, ?verb, device = %passthrough::device(conn), "agent lifecycle");
+    conn.hub.agent(agent)?;
+    crate::agents::act(&conn.hub.fleet, agent, verb).await?;
+    tracing::info!(%agent, ?verb, user = %conn.principal.user(), device = %passthrough::device(conn), "agent lifecycle");
     Ok(Ack {})
 }
 
@@ -222,6 +241,9 @@ mod tests {
             "session.subscribe",
             "unsubscribe",
             "session.create",
+            "session.mark_read",
+            "session.mark_unread",
+            "models.catalog",
             "doctor.report",
             "agent.start",
             "agent.stop",

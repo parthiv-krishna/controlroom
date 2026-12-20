@@ -14,6 +14,7 @@ use crate::auth::{
 };
 use crate::config::{ControllerConfig, Services};
 use crate::errors::{invalid_params, not_found, store_error};
+use crate::fleet::{Fleet, Viewer};
 use crate::hub::{CloseReason, Hub};
 use crate::notify::parse_subscription;
 use crate::rpc::{self, UiClient};
@@ -26,6 +27,9 @@ pub enum StartError {
     /// The client store couldn't be opened.
     #[error("client store: {0}")]
     Store(#[from] StoreError),
+    /// The agents couldn't be loaded.
+    #[error("the agents: {0}")]
+    Fleet(RpcError),
     /// An owner's hub couldn't start.
     #[error("starting owner {owner}: {error}")]
     Hub {
@@ -40,11 +44,14 @@ pub enum StartError {
 #[derive(Clone)]
 pub struct Controller {
     services: Arc<Services>,
+    /// Every agent, shared by the users' hubs.
+    fleet: Arc<Fleet>,
     hubs: Arc<Mutex<HashMap<OwnerId, Arc<Hub>>>>,
 }
 
 impl Controller {
-    /// Opens the store and starts every owner's hub. Must run inside a Tokio runtime.
+    /// Opens the store, starts the fleet (the agent manager, the links and the scheduler) and
+    /// every user's hub. Must run inside a Tokio runtime.
     pub fn start(config: ControllerConfig) -> Result<Self, StartError> {
         let store = Store::open(&config.store_path)?;
         let controller_id = store.controller_id()?;
@@ -61,15 +68,13 @@ impl Controller {
                 .map(|socket| Accounts::new(socket, config.tuning.call_timeout)),
             tuning: config.tuning,
         });
+        let fleet = Fleet::start(services.clone()).map_err(StartError::Fleet)?;
         let controller = Self {
             services,
+            fleet,
             hubs: Arc::default(),
         };
-        let mut owners = controller.services.store.owner_ids()?;
-        if owners.is_empty() {
-            owners.push(OwnerId::local());
-        }
-        for owner in owners {
+        for (owner, _) in controller.services.store.owners()? {
             controller
                 .hub(&owner)
                 .map_err(|error| StartError::Hub { owner, error })?;
@@ -77,15 +82,54 @@ impl Controller {
         Ok(controller)
     }
 
-    /// The owner's hub, started on first use.
+    /// Who `owner` is for agent access: their subject, the groups of their latest sign-in and
+    /// whether that makes them an admin.
+    fn viewer(&self, owner: &OwnerId, groups: Vec<String>) -> Viewer {
+        let auth = &self.services.auth;
+        Viewer {
+            admin: auth.is_admin(auth.mode, owner.as_str(), &groups),
+            subject: owner.as_str().to_owned(),
+            groups,
+        }
+    }
+
+    /// The owner's hub, started on first use (with the groups the store has for them).
     fn hub(&self, owner: &OwnerId) -> Result<Arc<Hub>, RpcError> {
         let mut hubs = self.hubs.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(hub) = hubs.get(owner) {
             return Ok(hub.clone());
         }
-        let hub = Hub::start(self.services.clone(), owner.clone())?;
+        let groups = self
+            .services
+            .store
+            .owners()
+            .map_err(store_error)?
+            .into_iter()
+            .find(|(o, _)| o == owner)
+            .map(|(_, groups)| groups)
+            .ok_or_else(|| invalid_params(format!("no user {owner}")))?;
+        let hub = Hub::start(&self.fleet, owner.clone(), self.viewer(owner, groups))?;
         hubs.insert(owner.clone(), hub.clone());
         Ok(hub)
+    }
+
+    /// Records the groups `principal` signed in with as their user's: a running hub of the user
+    /// follows them at once (the agents the user may use), a new one starts with them.
+    fn signed_in(&self, principal: &Principal) -> Result<(), StoreError> {
+        let owner = &principal.owner;
+        self.services.store.ensure_owner(owner, &principal.groups)?;
+        let running = self
+            .hubs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(owner);
+        if running {
+            let viewer = self.viewer(owner, principal.groups.clone());
+            self.fleet
+                .lock()
+                .set_viewer(&self.services.store, owner, viewer);
+        }
+        Ok(())
     }
 
     /// The deployment's auth mode.
@@ -118,7 +162,7 @@ impl Controller {
         let token = random_token();
         let csrf_token = random_token();
         let expires_at = self.expiry(UnixMillis::now());
-        self.services.store.ensure_owner(&principal.owner)?;
+        self.signed_in(principal)?;
         self.services
             .store
             .owner(&principal.owner)
@@ -147,7 +191,7 @@ impl Controller {
     }
 
     /// Resolves a cookie token: the live login session, its expiry slid forward, re-checked
-    /// against the auth mode and allow-list. Call it on every HTTP request.
+    /// against the auth mode, the allow-list and the roles. Call it on every HTTP request.
     pub fn authenticate(&self, token: &str) -> Result<Authenticated, AuthError> {
         let now = UnixMillis::now();
         let hash = token_hash(token);
@@ -157,8 +201,7 @@ impl Controller {
             .auth_sessions()
             .touch(&hash, now, self.expiry(now))?
             .ok_or(AuthError::NoSession)?;
-        let principal = Principal::from_session(&row);
-        self.services.auth.check(&principal)?;
+        let principal = self.services.auth.session_principal(&row)?;
         Ok(Authenticated {
             principal,
             token_hash: hash,
@@ -188,7 +231,7 @@ impl Controller {
         remove_device(&*self.hub(owner)?, device)
     }
 
-    /// Signs the owner out everywhere: every login session and connection.
+    /// Signs the user out everywhere: every login session, connection and terminal stream.
     pub fn revoke_owner(&self, owner: &OwnerId) -> Result<(), RpcError> {
         let hub = self.hub(owner)?;
         hub.repo()
@@ -223,6 +266,7 @@ impl Controller {
     /// Opens a UI connection for a principal without a login session (an embedding that
     /// authenticates otherwise, and tests). The allow-list is still re-checked per request.
     pub fn open_trusted_client(&self, principal: Principal) -> Result<UiClient, RpcError> {
+        self.signed_in(&principal).map_err(store_error)?;
         let hub = self.hub(&principal.owner)?;
         Ok(rpc::open(hub, principal, None))
     }
@@ -254,6 +298,7 @@ impl Controller {
         agent: AgentId,
         id: TerminalId,
     ) -> Result<TerminalStream, RpcError> {
+        self.signed_in(&principal).map_err(store_error)?;
         let hub = self.hub(&principal.owner)?;
         let opener = Opener {
             principal,
@@ -263,10 +308,10 @@ impl Controller {
         terminals::open(hub, opener, agent, id).await
     }
 
-    /// How many terminal streams the owner's hub holds.
+    /// How many terminal streams the owner holds.
     #[cfg(feature = "test-support")]
     pub fn terminal_streams(&self, owner: &OwnerId) -> usize {
-        self.hub(owner).map_or(0, |hub| hub.terminal_streams())
+        self.fleet.terminal_streams(owner)
     }
 
     /// Attaches a browser's `PushSubscription.toJSON()` to a registered device (the same as
@@ -289,7 +334,7 @@ impl Controller {
         Ok(())
     }
 
-    /// Closes every connection and stops every hub.
+    /// Closes every connection, stops the fleet and every hub.
     pub async fn shutdown(&self) {
         let hubs: Vec<_> = self
             .hubs
@@ -299,8 +344,9 @@ impl Controller {
             .map(|(_, hub)| hub)
             .collect();
         for hub in hubs {
-            hub.shutdown().await;
+            hub.shutdown();
         }
+        self.fleet.shutdown().await;
     }
 }
 

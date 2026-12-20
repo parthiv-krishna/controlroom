@@ -1,9 +1,13 @@
-//! The client store: SQLite, with every row scoped to an owner.
+//! The client store: SQLite, with each row either a user's (an owner's) or an agent's.
 //!
-//! All row access goes through [`OwnerRepo`] ([`Store::owner`]); every query it issues filters
-//! on its owner id, so one owner can never read or change another owner's rows. The unscoped
-//! operations are owner management, the installation's controller id, and resolving an auth
-//! cookie to its session ([`Store::auth_sessions`]).
+//! **A user's rows** (tasks, devices, login sessions, push, preferences, read marks) go through
+//! [`OwnerRepo`] ([`Store::owner`]); every query it issues filters on its owner id, so one owner
+//! can never read or change another owner's rows. **An agent's rows** (which agent each session
+//! is on and its saved summary, schedules, whether a user stopped it, its last catalog) are shared
+//! by every user who may use the agent: [`Store::session_agents`], [`Store::schedules`],
+//! [`Store::stopped_agents`] and [`Store::agent_catalogs`]; the controller decides who may use an
+//! agent. The other unscoped operations are owner management, the installation's controller id,
+//! and resolving an auth cookie to its session ([`Store::auth_sessions`]).
 //!
 //! **Writes touch only the columns they change.** Nothing reads a row, awaits, and writes the
 //! whole row back: that was the prototype's lost-update bug (spec §16). Edits that must read
@@ -18,6 +22,7 @@ mod auth_sessions;
 mod devices;
 mod prefs;
 mod push;
+mod read_marks;
 mod schedules;
 mod schema;
 mod session_agents;
@@ -41,6 +46,7 @@ pub use auth_sessions::{AuthSessionLookup, AuthSessionRow, AuthSessions, NewAuth
 pub use devices::Devices;
 pub use prefs::Prefs;
 pub use push::{Delivery, PushSubscriptionRow, PushSubscriptions};
+pub use read_marks::ReadMarks;
 pub use schedules::{NewSchedule, Schedules, Timing};
 pub use session_agents::{Claim, OwnedSession, SessionAgents};
 pub use stopped_agents::StoppedAgents;
@@ -82,22 +88,15 @@ pub enum StoreError {
 /// A store result.
 pub type StoreResult<T> = Result<T, StoreError>;
 
-/// The owner whose rows a repository may touch.
+/// A user, by their subject (the OIDC subject, or the dev-token identity): whose rows a
+/// repository may touch.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct OwnerId(String);
 
 impl OwnerId {
-    /// The single owner of a v1 deployment.
-    pub const LOCAL: &str = "local";
-
     /// Wraps an owner id.
     pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
-    }
-
-    /// The single owner every v1 deployment uses.
-    pub fn local() -> Self {
-        Self(Self::LOCAL.to_owned())
     }
 
     /// The id as a string.
@@ -167,23 +166,44 @@ impl Store {
         }
     }
 
-    /// Creates an owner row if it doesn't exist yet.
-    pub fn ensure_owner(&self, owner: &OwnerId) -> StoreResult<()> {
+    /// Creates an owner row, or records the groups of their latest sign-in.
+    pub fn ensure_owner(&self, owner: &OwnerId, groups: &[String]) -> StoreResult<()> {
         self.lock().execute(
-            "INSERT OR IGNORE INTO owners (id, created_at) VALUES (?1, ?2)",
-            (owner.as_str(), UnixMillis::now().0),
+            "INSERT INTO owners (id, groups, created_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET groups = excluded.groups",
+            (owner.as_str(), to_json(groups)?, UnixMillis::now().0),
         )?;
         Ok(())
     }
 
-    /// Every owner, in id order.
-    pub fn owner_ids(&self) -> StoreResult<Vec<OwnerId>> {
+    /// Every owner with the groups of their latest sign-in, in id order.
+    pub fn owners(&self) -> StoreResult<Vec<(OwnerId, Vec<String>)>> {
         let conn = self.lock();
-        let mut stmt = conn.prepare("SELECT id FROM owners ORDER BY id")?;
+        let mut stmt = conn.prepare("SELECT id, groups FROM owners ORDER BY id")?;
         let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))?
+            .query_map([], |row| Ok((OwnerId(row.get(0)?), json_col(row, 1)?)))?
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows.into_iter().map(OwnerId).collect())
+        Ok(rows)
+    }
+
+    /// Which agent each session runs on, with its saved summary.
+    pub fn session_agents(&self) -> SessionAgents<'_> {
+        SessionAgents::new(self)
+    }
+
+    /// Schedules.
+    pub fn schedules(&self) -> Schedules<'_> {
+        Schedules::new(self)
+    }
+
+    /// The agents a user stopped.
+    pub fn stopped_agents(&self) -> StoppedAgents<'_> {
+        StoppedAgents::new(self)
+    }
+
+    /// The agents' last model catalogs.
+    pub fn agent_catalogs(&self) -> AgentCatalogs<'_> {
+        AgentCatalogs::new(self)
     }
 
     /// This installation's controller id, generated on first use. The agent daemon serves one
@@ -217,11 +237,6 @@ pub struct OwnerRepo<'s> {
 }
 
 impl OwnerRepo<'_> {
-    /// Which agent each session runs on.
-    pub fn session_agents(&self) -> SessionAgents<'_> {
-        SessionAgents::new(self.store, &self.owner)
-    }
-
     /// Tasks, their checklists and session links.
     pub fn tasks(&self) -> Tasks<'_> {
         Tasks::new(self.store, &self.owner)
@@ -242,24 +257,14 @@ impl OwnerRepo<'_> {
         PushSubscriptions::new(self.store, &self.owner)
     }
 
-    /// Schedules.
-    pub fn schedules(&self) -> Schedules<'_> {
-        Schedules::new(self.store, &self.owner)
-    }
-
     /// UI and notification preferences.
     pub fn prefs(&self) -> Prefs<'_> {
         Prefs::new(self.store, &self.owner)
     }
 
-    /// The agents the user stopped.
-    pub fn stopped_agents(&self) -> StoppedAgents<'_> {
-        StoppedAgents::new(self.store, &self.owner)
-    }
-
-    /// The agents' last model catalogs.
-    pub fn agent_catalogs(&self) -> AgentCatalogs<'_> {
-        AgentCatalogs::new(self.store, &self.owner)
+    /// The user's read marks.
+    pub fn read_marks(&self) -> ReadMarks<'_> {
+        ReadMarks::new(self.store, &self.owner)
     }
 }
 

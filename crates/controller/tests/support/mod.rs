@@ -39,6 +39,8 @@ pub fn config(store_path: &Path, push: Option<PushConfig>) -> ControllerConfig {
             mode: AuthMode::DevToken,
             allowed_subjects: vec![],
             allowed_groups: vec![],
+            admin_subjects: vec![],
+            admin_groups: vec![],
         },
         push,
         agents_manifest: None,

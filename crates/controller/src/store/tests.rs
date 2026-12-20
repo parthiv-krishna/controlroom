@@ -6,8 +6,8 @@ use super::*;
 
 fn store() -> (Store, OwnerId) {
     let store = Store::open_in_memory().unwrap();
-    let owner = OwnerId::local();
-    store.ensure_owner(&owner).unwrap();
+    let owner = OwnerId::new("alice");
+    store.ensure_owner(&owner, &[]).unwrap();
     (store, owner)
 }
 
@@ -49,7 +49,7 @@ fn controller_id_is_stable() {
 fn rows_are_scoped_to_their_owner() {
     let (store, alice) = store();
     let bob = OwnerId::new("bob");
-    store.ensure_owner(&bob).unwrap();
+    store.ensure_owner(&bob, &["staff".to_owned()]).unwrap();
     let task = store.owner(&alice).tasks().insert(new_task("app")).unwrap();
     assert!(store.owner(&bob).tasks().get(task.id).unwrap().is_none());
     assert!(store.owner(&bob).tasks().list().unwrap().is_empty());
@@ -61,7 +61,13 @@ fn rows_are_scoped_to_their_owner() {
             .unwrap()
     );
     assert!(!store.owner(&bob).tasks().delete(task.id).unwrap());
-    assert_eq!(store.owner_ids().unwrap().len(), 2);
+    assert_eq!(
+        store.owners().unwrap(),
+        [(alice, vec![]), (bob.clone(), vec!["staff".to_owned()])]
+    );
+    // A later sign-in records its groups.
+    store.ensure_owner(&bob, &[]).unwrap();
+    assert_eq!(store.owners().unwrap()[1], (bob, vec![]));
 }
 
 #[test]
@@ -243,9 +249,8 @@ fn auth_sessions_slide_and_expire() {
 
 #[test]
 fn a_session_id_is_its_first_agents_while_it_exists() {
-    let (store, owner) = store();
-    let repo = store.owner(&owner);
-    let ids = repo.session_agents();
+    let (store, _) = store();
+    let ids = store.session_agents();
     let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
     let s = SessionId::generate();
     assert_eq!(ids.claim(s, &alpha).unwrap(), Claim::Granted);
@@ -266,8 +271,7 @@ fn a_session_id_is_its_first_agents_while_it_exists() {
 #[test]
 fn a_sessions_last_summary_is_saved_with_its_id_and_goes_with_it() {
     let (store, owner) = store();
-    let repo = store.owner(&owner);
-    let ids = repo.session_agents();
+    let ids = store.session_agents();
     let (alpha, beta) = (AgentId::new("agent-alpha"), AgentId::new("agent-beta"));
     let mut summary = crate::attention::tests::summary();
     summary.id = SessionId::generate();
@@ -288,43 +292,35 @@ fn a_sessions_last_summary_is_saved_with_its_id_and_goes_with_it() {
             summary: Some(summary.clone()),
         }]
     );
+    // A user's read mark goes with the row.
+    let repo = store.owner(&owner);
+    let marks = repo.read_marks();
+    marks.set(s, controlroom_protocol::Seq(3)).unwrap();
+    assert_eq!(marks.list().unwrap(), [(s, controlroom_protocol::Seq(3))]);
     ids.release(s, &alpha).unwrap();
     ids.save_summaries(&[(alpha.clone(), summary)]).unwrap();
     assert!(ids.list().unwrap().is_empty(), "no row comes back");
+    assert!(marks.list().unwrap().is_empty());
 }
 
 #[test]
-fn an_agent_is_stopped_from_the_users_stop_until_it_is_cleared() {
-    let (store, owner) = store();
-    let other = OwnerId::new("other");
-    store.ensure_owner(&other).unwrap();
-    let repo = store.owner(&owner);
-    let stopped = repo.stopped_agents();
+fn an_agent_is_stopped_from_a_users_stop_until_it_is_cleared() {
+    let (store, _) = store();
+    let stopped = store.stopped_agents();
     let alpha = AgentId::new("agent-alpha");
     stopped.set(&alpha, UnixMillis(1)).unwrap();
     stopped.set(&alpha, UnixMillis(2)).unwrap();
     assert_eq!(stopped.list().unwrap(), std::slice::from_ref(&alpha));
-    assert!(
-        store
-            .owner(&other)
-            .stopped_agents()
-            .list()
-            .unwrap()
-            .is_empty()
-    );
     stopped.clear(&alpha).unwrap();
     assert!(stopped.list().unwrap().is_empty());
 }
 
 #[test]
-fn an_agents_last_catalog_is_kept_per_owner_until_it_is_removed() {
+fn an_agents_last_catalog_is_kept_until_it_is_removed() {
     use controlroom_protocol::agentd::ModelsCatalog;
 
-    let (store, owner) = store();
-    let other = OwnerId::new("other");
-    store.ensure_owner(&other).unwrap();
-    let repo = store.owner(&owner);
-    let catalogs = repo.agent_catalogs();
+    let (store, _) = store();
+    let catalogs = store.agent_catalogs();
     let alpha = AgentId::new("agent-alpha");
     assert_eq!(catalogs.get(&alpha).unwrap(), None);
     let mut catalog = ModelsCatalog {
@@ -335,10 +331,6 @@ fn an_agents_last_catalog_is_kept_per_owner_until_it_is_removed() {
     catalog.error = None;
     catalogs.set(&alpha, &catalog).unwrap();
     assert_eq!(catalogs.get(&alpha).unwrap(), Some(catalog));
-    assert_eq!(
-        store.owner(&other).agent_catalogs().get(&alpha).unwrap(),
-        None
-    );
     catalogs.remove(&alpha).unwrap();
     assert_eq!(catalogs.get(&alpha).unwrap(), None);
 }

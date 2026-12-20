@@ -1,5 +1,6 @@
-//! The agents' terminals as the hub sees them (spec §15): which agent owns each one, where its
-//! stream reaches its agent, and the streams attached, so revocation and shutdown close them.
+//! The agents' terminals (spec §15): which agent owns each one, where its stream reaches its
+//! agent, and every user's streams attached, so revocation, a lost access and shutdown close
+//! them.
 //!
 //! **The owner index:** a terminal is the agent's whose own daemon reported it, over its own
 //! link, never what a guest says. A terminal is attached only through its owner; an id another
@@ -19,13 +20,21 @@ use controlroom_protocol::ids::{AgentId, TerminalId};
 use controlroom_protocol::ui::AgentState;
 use tokio::sync::watch;
 
-use super::{ClientId, CloseReason, Credentials, Hub};
+use super::{Fleet, FleetState};
+use crate::hub::{CloseReason, Credentials, close_once};
+use crate::store::OwnerId;
+
+/// Identifies one attached terminal stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct StreamId(u64);
 
 /// An attached terminal stream (see `crate::terminals`): revocation and shutdown close it like
 /// a UI client.
 pub(crate) struct TerminalEntry {
     /// The agent whose terminal it attaches.
     pub agent: AgentId,
+    /// The user who opened it.
+    pub owner: OwnerId,
     pub close: watch::Sender<Option<CloseReason>>,
     pub credentials: Credentials,
 }
@@ -42,7 +51,7 @@ pub(crate) enum TerminalRoute {
     Gone(String),
 }
 
-impl super::HubState {
+impl FleetState {
     /// How many terminal streams are attached to `agent`'s terminals.
     pub(crate) fn terminal_streams_of(&self, agent: &AgentId) -> usize {
         self.terminal_streams
@@ -52,8 +61,8 @@ impl super::HubState {
     }
 }
 
-impl Hub {
-    /// The agent that owns terminal `id`, if the hub knows it.
+impl Fleet {
+    /// The agent that owns terminal `id`, if the fleet knows it.
     pub(crate) fn terminal_owner(&self, id: TerminalId) -> Option<AgentId> {
         self.lock().terminal_owners.owner(id).cloned()
     }
@@ -107,27 +116,51 @@ impl Hub {
         }
     }
 
-    /// Registers a terminal stream, so revocation and shutdown close it; `None` while the hub
-    /// holds `max` streams already.
-    pub(crate) fn add_terminal_stream(&self, entry: TerminalEntry, max: usize) -> Option<ClientId> {
+    /// Registers a terminal stream, so revocation, a lost access and shutdown close it; `None`
+    /// while its user holds `max` streams already.
+    pub(crate) fn add_terminal_stream(&self, entry: TerminalEntry, max: usize) -> Option<StreamId> {
         let mut st = self.lock();
-        if st.terminal_streams.len() >= max {
+        let held = st
+            .terminal_streams
+            .values()
+            .filter(|s| s.owner == entry.owner)
+            .count();
+        if held >= max {
             return None;
         }
-        let id = ClientId(self.next_client.fetch_add(1, Ordering::Relaxed));
+        let id = StreamId(self.next_stream.fetch_add(1, Ordering::Relaxed));
         st.terminal_streams.insert(id, entry);
         Some(id)
     }
 
     /// Forgets a terminal stream.
-    pub(crate) fn remove_terminal_stream(&self, id: ClientId) {
+    pub(crate) fn remove_terminal_stream(&self, id: StreamId) {
         self.lock().terminal_streams.remove(&id);
     }
 
-    /// How many terminal streams are attached.
+    /// Closes `owner`'s terminal streams whose credentials match `pred`.
+    pub(crate) fn close_terminal_streams(
+        &self,
+        owner: &OwnerId,
+        reason: CloseReason,
+        pred: impl Fn(&Credentials) -> bool,
+    ) {
+        let st = self.lock();
+        for stream in st.terminal_streams.values() {
+            if stream.owner == *owner && pred(&stream.credentials) {
+                close_once(&stream.close, reason);
+            }
+        }
+    }
+
+    /// How many terminal streams `owner` has attached.
     #[cfg(feature = "test-support")]
-    pub(crate) fn terminal_streams(&self) -> usize {
-        self.lock().terminal_streams.len()
+    pub(crate) fn terminal_streams(&self, owner: &OwnerId) -> usize {
+        self.lock()
+            .terminal_streams
+            .values()
+            .filter(|s| s.owner == *owner)
+            .count()
     }
 }
 

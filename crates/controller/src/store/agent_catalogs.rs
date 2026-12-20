@@ -6,17 +6,16 @@ use controlroom_protocol::agentd::ModelsCatalog;
 use controlroom_protocol::ids::AgentId;
 use rusqlite::OptionalExtension;
 
-use super::{OwnerId, Store, StoreResult, to_json};
+use super::{Store, StoreResult, to_json};
 
-/// Owner-scoped agent catalogs.
+/// The agents' catalogs (an agent's rows: shared by its members).
 pub struct AgentCatalogs<'a> {
     store: &'a Store,
-    owner: &'a OwnerId,
 }
 
 impl<'a> AgentCatalogs<'a> {
-    pub(super) fn new(store: &'a Store, owner: &'a OwnerId) -> Self {
-        Self { store, owner }
+    pub(super) fn new(store: &'a Store) -> Self {
+        Self { store }
     }
 
     /// `agent`'s last catalog, if one was recorded.
@@ -25,8 +24,8 @@ impl<'a> AgentCatalogs<'a> {
             .store
             .lock()
             .query_row(
-                "SELECT catalog FROM agent_catalogs WHERE owner_id = ?1 AND agent_id = ?2",
-                (self.owner.as_str(), agent.as_str()),
+                "SELECT catalog FROM agent_catalogs WHERE agent_id = ?1",
+                [agent.as_str()],
                 |row| row.get(0),
             )
             .optional()?;
@@ -36,9 +35,9 @@ impl<'a> AgentCatalogs<'a> {
     /// Records `catalog` as `agent`'s last one.
     pub fn set(&self, agent: &AgentId, catalog: &ModelsCatalog) -> StoreResult<()> {
         self.store.lock().execute(
-            "INSERT INTO agent_catalogs (owner_id, agent_id, catalog) VALUES (?1, ?2, ?3)
-             ON CONFLICT (owner_id, agent_id) DO UPDATE SET catalog = excluded.catalog",
-            (self.owner.as_str(), agent.as_str(), to_json(catalog)?),
+            "INSERT INTO agent_catalogs (agent_id, catalog) VALUES (?1, ?2)
+             ON CONFLICT (agent_id) DO UPDATE SET catalog = excluded.catalog",
+            (agent.as_str(), to_json(catalog)?),
         )?;
         Ok(())
     }
@@ -46,8 +45,8 @@ impl<'a> AgentCatalogs<'a> {
     /// Forgets `agent`'s catalog (it is no longer declared).
     pub fn remove(&self, agent: &AgentId) -> StoreResult<()> {
         self.store.lock().execute(
-            "DELETE FROM agent_catalogs WHERE owner_id = ?1 AND agent_id = ?2",
-            (self.owner.as_str(), agent.as_str()),
+            "DELETE FROM agent_catalogs WHERE agent_id = ?1",
+            [agent.as_str()],
         )?;
         Ok(())
     }

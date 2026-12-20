@@ -1,6 +1,7 @@
-//! Schedules (spec §8.1). The RPC handlers write the user's fields; the scheduler writes the
-//! timing (`next_run`, `pending_run`) and the recent runs. Both write under the hub lock, and
-//! a read-modify-write of the runs happens under one connection lock.
+//! Schedules (spec §8.1), each its agent's and shared by the agent's members. The RPC handlers
+//! write the user's fields; the scheduler writes the timing (`next_run`, `pending_run`) and the
+//! recent runs. Both write under the fleet lock, and a read-modify-write of the runs happens
+//! under one connection lock.
 
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::agentd::IfBusy;
@@ -10,7 +11,7 @@ use controlroom_protocol::ui::{
 };
 use rusqlite::{Connection, OptionalExtension};
 
-use super::{OwnerId, Store, StoreResult, enum_col, enum_str, json_col, parsed_col, to_json};
+use super::{Store, StoreResult, enum_col, enum_str, json_col, parsed_col, to_json};
 
 /// The fields of a new schedule.
 #[derive(Debug, Clone)]
@@ -35,6 +36,8 @@ pub struct NewSchedule {
     pub missed: MissedPolicy,
     /// The first due time (`None` while disabled).
     pub next_run: Option<UnixMillis>,
+    /// Who created it (their subject).
+    pub created_by: String,
 }
 
 /// A schedule's timing, written by the scheduler (and reset when the spec or `enabled`
@@ -47,14 +50,13 @@ pub struct Timing {
     pub pending_run: Option<UnixMillis>,
 }
 
-/// Owner-scoped schedule operations.
+/// The schedules (an agent's rows: shared by its members).
 pub struct Schedules<'a> {
     store: &'a Store,
-    owner: &'a OwnerId,
 }
 
 const COLUMNS: &str = "id, agent_id, session_id, name, spec, timezone, message, enabled, if_busy, \
-                       missed, next_run, pending_run, recent_runs, created_at";
+                       missed, next_run, pending_run, recent_runs, created_at, created_by";
 
 fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Schedule> {
     let millis =
@@ -74,25 +76,25 @@ fn map(row: &rusqlite::Row<'_>) -> rusqlite::Result<Schedule> {
         pending_run: millis(11)?,
         recent_runs: json_col(row, 12)?,
         created_at: UnixMillis(row.get(13)?),
+        created_by: row.get(14)?,
     })
 }
 
 impl<'a> Schedules<'a> {
-    pub(super) fn new(store: &'a Store, owner: &'a OwnerId) -> Self {
-        Self { store, owner }
+    pub(super) fn new(store: &'a Store) -> Self {
+        Self { store }
     }
 
     /// Creates a schedule.
     pub fn insert(&self, s: NewSchedule) -> StoreResult<Schedule> {
         let id = ScheduleId::generate();
         self.store.lock().execute(
-            "INSERT INTO schedules (id, owner_id, agent_id, session_id, name, spec, timezone,
-                                    message, enabled, if_busy, missed, next_run, recent_runs,
-                                    created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, '[]', ?13)",
+            "INSERT INTO schedules (id, agent_id, session_id, name, spec, timezone, message, enabled,
+                                    if_busy, missed, next_run, recent_runs, created_at,
+                                    created_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, '[]', ?12, ?13)",
             rusqlite::params![
                 id.to_string(),
-                self.owner.as_str(),
                 s.agent.as_str(),
                 s.session_id.to_string(),
                 s.name,
@@ -103,7 +105,8 @@ impl<'a> Schedules<'a> {
                 enum_str(&s.if_busy)?,
                 enum_str(&s.missed)?,
                 s.next_run.map(|t| t.0),
-                UnixMillis::now().0
+                UnixMillis::now().0,
+                s.created_by,
             ],
         )?;
         self.get(id)?
@@ -118,8 +121,8 @@ impl<'a> Schedules<'a> {
     fn get_in(&self, conn: &Connection, id: ScheduleId) -> StoreResult<Option<Schedule>> {
         Ok(conn
             .query_row(
-                &format!("SELECT {COLUMNS} FROM schedules WHERE owner_id = ?1 AND id = ?2"),
-                (self.owner.as_str(), id.to_string()),
+                &format!("SELECT {COLUMNS} FROM schedules WHERE id = ?1"),
+                [id.to_string()],
                 map,
             )
             .optional()?)
@@ -129,24 +132,19 @@ impl<'a> Schedules<'a> {
     pub fn list(&self) -> StoreResult<Vec<Schedule>> {
         let conn = self.store.lock();
         let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM schedules WHERE owner_id = ?1 ORDER BY created_at, rowid"
+            "SELECT {COLUMNS} FROM schedules ORDER BY created_at, rowid"
         ))?;
-        let rows = stmt
-            .query_map([self.owner.as_str()], map)?
-            .collect::<Result<Vec<_>, _>>()?;
+        let rows = stmt.query_map([], map)?.collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
 
     /// The enabled schedules of one session.
     pub fn enabled_for_session(&self, session: SessionId) -> StoreResult<Vec<ScheduleId>> {
         let conn = self.store.lock();
-        let mut stmt = conn.prepare(
-            "SELECT id FROM schedules WHERE owner_id = ?1 AND session_id = ?2 AND enabled = 1",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id FROM schedules WHERE session_id = ?1 AND enabled = 1")?;
         let rows = stmt
-            .query_map((self.owner.as_str(), session.to_string()), |row| {
-                parsed_col(row, 0)
-            })?
+            .query_map([session.to_string()], |row| parsed_col(row, 0))?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
     }
@@ -156,13 +154,12 @@ impl<'a> Schedules<'a> {
     pub fn update(&self, p: &SchedulesUpdateParams, timing: Option<Timing>) -> StoreResult<bool> {
         let conn = self.store.lock();
         let n = conn.execute(
-            "UPDATE schedules SET name = COALESCE(?3, name), spec = COALESCE(?4, spec),
-                 timezone = COALESCE(?5, timezone), message = COALESCE(?6, message),
-                 enabled = COALESCE(?7, enabled), if_busy = COALESCE(?8, if_busy),
-                 missed = COALESCE(?9, missed)
-             WHERE owner_id = ?1 AND id = ?2",
+            "UPDATE schedules SET name = COALESCE(?2, name), spec = COALESCE(?3, spec),
+                 timezone = COALESCE(?4, timezone), message = COALESCE(?5, message),
+                 enabled = COALESCE(?6, enabled), if_busy = COALESCE(?7, if_busy),
+                 missed = COALESCE(?8, missed)
+             WHERE id = ?1",
             rusqlite::params![
-                self.owner.as_str(),
                 p.schedule_id.to_string(),
                 p.name,
                 p.spec.as_ref().map(to_json).transpose()?,
@@ -183,9 +180,8 @@ impl<'a> Schedules<'a> {
 
     fn set_timing_in(&self, conn: &Connection, id: ScheduleId, t: Timing) -> StoreResult<()> {
         conn.execute(
-            "UPDATE schedules SET next_run = ?3, pending_run = ?4 WHERE owner_id = ?1 AND id = ?2",
+            "UPDATE schedules SET next_run = ?2, pending_run = ?3 WHERE id = ?1",
             rusqlite::params![
-                self.owner.as_str(),
                 id.to_string(),
                 t.next_run.map(|t| t.0),
                 t.pending_run.map(|t| t.0)
@@ -223,9 +219,8 @@ impl<'a> Schedules<'a> {
         }
         if let Some(at) = resolves {
             conn.execute(
-                "UPDATE schedules SET pending_run = NULL
-                 WHERE owner_id = ?1 AND id = ?2 AND pending_run = ?3",
-                rusqlite::params![self.owner.as_str(), id.to_string(), at.0],
+                "UPDATE schedules SET pending_run = NULL WHERE id = ?1 AND pending_run = ?2",
+                rusqlite::params![id.to_string(), at.0],
             )?;
         }
         self.get_in(&conn, id)
@@ -239,8 +234,8 @@ impl<'a> Schedules<'a> {
     ) -> StoreResult<bool> {
         let runs: Option<String> = conn
             .query_row(
-                "SELECT recent_runs FROM schedules WHERE owner_id = ?1 AND id = ?2",
-                (self.owner.as_str(), id.to_string()),
+                "SELECT recent_runs FROM schedules WHERE id = ?1",
+                [id.to_string()],
                 |row| row.get(0),
             )
             .optional()?;
@@ -255,8 +250,8 @@ impl<'a> Schedules<'a> {
             crate::schedules::push_run(&mut runs, run.clone());
         }
         conn.execute(
-            "UPDATE schedules SET recent_runs = ?3 WHERE owner_id = ?1 AND id = ?2",
-            rusqlite::params![self.owner.as_str(), id.to_string(), to_json(&runs)?],
+            "UPDATE schedules SET recent_runs = ?2 WHERE id = ?1",
+            rusqlite::params![id.to_string(), to_json(&runs)?],
         )?;
         Ok(true)
     }
@@ -265,19 +260,18 @@ impl<'a> Schedules<'a> {
     pub fn disable(&self, id: ScheduleId) -> StoreResult<Option<Schedule>> {
         let conn = self.store.lock();
         conn.execute(
-            "UPDATE schedules SET enabled = 0, next_run = NULL, pending_run = NULL
-             WHERE owner_id = ?1 AND id = ?2",
-            (self.owner.as_str(), id.to_string()),
+            "UPDATE schedules SET enabled = 0, next_run = NULL, pending_run = NULL WHERE id = ?1",
+            [id.to_string()],
         )?;
         self.get_in(&conn, id)
     }
 
     /// Deletes a schedule; returns whether it existed.
     pub fn delete(&self, id: ScheduleId) -> StoreResult<bool> {
-        let n = self.store.lock().execute(
-            "DELETE FROM schedules WHERE owner_id = ?1 AND id = ?2",
-            (self.owner.as_str(), id.to_string()),
-        )?;
+        let n = self
+            .store
+            .lock()
+            .execute("DELETE FROM schedules WHERE id = ?1", [id.to_string()])?;
         Ok(n > 0)
     }
 }

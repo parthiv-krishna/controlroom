@@ -56,11 +56,14 @@ pub(super) fn subscribe(conn: &Arc<Conn>, p: StateSubscribeParams) -> Result<Rep
     let hub = &conn.hub;
     let subscription_id = SubscriptionId::generate();
     let value = {
+        // The fleet emits into the hub under its own lock: under both, the snapshot and the
+        // feed agree.
+        let fleet = hub.fleet.lock();
         let mut st = hub.lock();
         let changes = st.feed.changes_since(p.since);
         let snapshot = match changes {
             Some(_) => None,
-            None => Some(hub.snapshot(&st)?),
+            None => Some(hub.snapshot(&fleet, &st)?),
         };
         let result = StateSubscribeResult {
             subscription_id,

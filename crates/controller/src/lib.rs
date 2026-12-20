@@ -11,12 +11,13 @@
 //!
 //! **Authentication.** The shell verifies the login (OIDC callback, or the dev token on
 //! loopback) and passes an [`Identity`] to [`Controller::resolve`], which applies the
-//! allow-list and returns a [`Principal`] (v1: every admitted identity is the one owner,
-//! [`OwnerId::local`]). [`Controller::create_login`] stores a login session tagged with the
-//! auth mode, subject and groups and returns the cookie token and CSRF token
+//! allow-list and the roles and returns a [`Principal`]: the user (its owner, [`OwnerId`], is the
+//! subject), an admin or not. [`Controller::create_login`] stores a login session tagged with the
+//! auth mode, subject and groups (the groups also decide which agents the user may use, as of
+//! their latest sign-in) and returns the cookie token and CSRF token
 //! ([`NewLogin`]); only the token's hash is stored. On **every HTTP request**, call
 //! [`Controller::authenticate`] with the cookie token: it slides the expiry and re-checks the
-//! mode and allow-list ([`Authenticated`]). [`Controller::logout`],
+//! mode, allow-list and roles ([`Authenticated`]). [`Controller::logout`],
 //! [`Controller::revoke_device`] and [`Controller::revoke_owner`] revoke login sessions **and
 //! close the affected open connections**.
 //!
@@ -47,8 +48,10 @@
 //! # Modules
 //!
 //! - [`store`]: the owner-scoped SQLite client store, with column-targeted writes;
-//! - `hub`: one owner's live state (session cache, state feed, session fan-out, UI clients)
-//!   and its event bus;
+//! - `fleet`: every declared agent, shared by the users' hubs (the agents, their links, their
+//!   sessions, terminals and schedules, and who may use which agent);
+//! - `hub`: one user's live state (their state feed of the agents they may use, session fan-out,
+//!   UI clients, read marks) and its event bus;
 //! - `agents`: the agent manager (the manifest, the agents' VM units, lifecycle, upgrades);
 //! - `agentd`: the links to the agents' daemons and their JSON-RPC client;
 //! - `egress_log`: reading an agent's egress log for its Agent page;
@@ -69,6 +72,7 @@ mod config;
 mod controller;
 mod egress_log;
 mod errors;
+mod fleet;
 mod hub;
 mod limits;
 mod notify;

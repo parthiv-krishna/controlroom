@@ -1,5 +1,7 @@
-//! Notifications: attention events from the hub's event bus, delivered as Web Push to every
-//! device of the owner.
+//! Notifications: attention events from a user's hub's event bus (the sessions of the agents
+//! the user may use, as the user sees them: their read marks), delivered as Web Push to every
+//! device of the user. A session the user sees for the first time (an agent newly shared with
+//! them) never pushes: only what changes after it does.
 //!
 //! - **Delay:** every push waits the owner's delay (default 30 s, `pending`). When it is due,
 //!   it is sent only if its attention is still pending (not answered, read or cleared).
@@ -288,7 +290,7 @@ async fn deliver(
         return Ok(());
     }
     let subject = Subject::of(&session.summary);
-    let named = hub.lock().agents.len() >= 2;
+    let named = hub.agent_count() >= 2;
     let body = serde_json::to_vec(&subject.payload(event.kind, named.then(|| agent.clone())))?;
     let urgent = event.kind == AttentionKind::Approval;
     let event_key = event.event_key();

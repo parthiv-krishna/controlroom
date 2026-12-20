@@ -1,4 +1,4 @@
-//! What the shell configures, and the services every hub shares.
+//! What the shell configures, and the services the fleet and every hub share.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -139,7 +139,7 @@ impl Backoff {
     }
 }
 
-/// The services every hub shares.
+/// The services the fleet and every hub share.
 pub(crate) struct Services {
     pub store: Store,
     pub server_version: String,

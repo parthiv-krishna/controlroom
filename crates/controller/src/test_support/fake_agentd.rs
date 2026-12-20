@@ -47,6 +47,8 @@ struct State {
     terminals: FakeTerminals,
     /// Its manifest entry's `idle_stop_s`.
     idle_stop_s: Option<u32>,
+    /// Its manifest entry's `access` (none: absent).
+    access: Option<Value>,
 }
 
 /// The fake agent daemon. Dropping it stops listening and closes its connection.
@@ -144,10 +146,11 @@ impl FakeAgentd {
     }
 
     /// The agent's manifest entry: its vsock socket, its VM unit `microvm@<name>.service`,
-    /// state directory and egress log, the account `mock`, a forge route, an allowed host and
-    /// its idle stop (none unless [`Self::set_idle_stop`]).
+    /// state directory and egress log, the account `mock`, a forge route, an allowed host, its
+    /// idle stop (none unless [`Self::set_idle_stop`]) and who may use it (admins only unless
+    /// [`Self::set_access`]).
     pub fn manifest_entry(&self) -> Value {
-        json!({
+        let mut entry = json!({
             "name": self.name, "vsock_socket": self.path,
             "vm_unit": format!("microvm@{}.service", self.name),
             "vm_state_dir": self.vm_state_dir(),
@@ -156,7 +159,16 @@ impl FakeAgentd {
             "routes": [{"name": "forge", "host": "forge.internal"}],
             "egress_allow": ["*.example.org"],
             "idle_stop_s": self.lock().idle_stop_s,
-        })
+        });
+        if let Some(access) = self.lock().access.clone() {
+            entry["access"] = access;
+        }
+        entry
+    }
+
+    /// Declares the users and groups who may use the agent (in the manifests written after).
+    pub fn set_access(&self, users: &[&str], groups: &[&str]) {
+        self.lock().access = Some(json!({"users": users, "groups": groups}));
     }
 
     /// Declares the agent to be stopped after `seconds` idle (in the manifests written after).

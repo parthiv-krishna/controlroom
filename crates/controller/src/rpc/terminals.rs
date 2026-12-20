@@ -1,6 +1,6 @@
 //! `terminal.*`: an agent's terminals, on its own daemon. The controller records which agent
-//! reported each terminal (the hub's owner index), refuses a terminal through another agent,
-//! and logs every opening and closing with the device. A stopped, failed or sleeping agent has
+//! reported each terminal (the fleet's owner index), refuses a terminal through another agent,
+//! and logs every opening and closing with the user and the device. A stopped, failed or sleeping agent has
 //! no terminals: they died with its VM. Opening one wakes a sleeping agent; listing or closing
 //! them doesn't.
 
@@ -25,21 +25,23 @@ pub(super) async fn open(conn: &Conn, p: UiTerminalOpenParams) -> Result<Termina
         .await
         .map_err(|e| agentd_error(&p.agent, e))?;
     bound_terminal(&mut terminal);
-    if !hub.terminal_opened(&p.agent, &terminal) {
+    if !hub.fleet.terminal_opened(&p.agent, &terminal) {
         return Err(internal(format!(
             "agent {} answered with terminal {}, another agent's",
             p.agent, terminal.id
         )));
     }
-    tracing::info!(agent = %p.agent, terminal = %terminal.id, name = %terminal.name, device = %device(conn), "terminal opened");
+    tracing::info!(agent = %p.agent, terminal = %terminal.id, name = %terminal.name, user = %conn.principal.user(), device = %device(conn), "terminal opened");
     Ok(terminal)
 }
 
 /// `terminal.list`: none while the agent is stopped, failed, asleep or waking.
 pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, RpcError> {
     let hub = &conn.hub;
-    let asleep = hub.asleep(agent);
-    let client = match hub.agent_client(agent) {
+    hub.agent(agent)?;
+    let fleet = &hub.fleet;
+    let asleep = fleet.asleep(agent);
+    let client = match fleet.agent_client(agent) {
         Ok(client) => client,
         Err(e)
             if asleep
@@ -48,7 +50,7 @@ pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, R
                     Some(ErrorData::AgentStopped { .. } | ErrorData::AgentFailed { .. })
                 ) =>
         {
-            hub.agent_terminals_gone(agent);
+            fleet.agent_terminals_gone(agent);
             return Ok(TerminalList::default());
         }
         Err(e) => return Err(e),
@@ -59,7 +61,7 @@ pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, R
         .map_err(|e| agentd_error(agent, e))?;
     bound_terminals(&mut list.terminals);
     Ok(TerminalList {
-        terminals: hub.terminals_listed(agent, list.terminals),
+        terminals: fleet.terminals_listed(agent, list.terminals),
     })
 }
 
@@ -67,7 +69,9 @@ pub(super) async fn list(conn: &Conn, agent: &AgentId) -> Result<TerminalList, R
 /// terminals died with its VM: closing one is done at once.
 pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError> {
     let hub = &conn.hub;
+    hub.agent(&p.agent)?;
     if hub
+        .fleet
         .terminal_owner(p.id)
         .is_some_and(|owner| owner != p.agent)
     {
@@ -80,8 +84,8 @@ pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError
             format!("agent {} has no terminal {}", p.agent, p.id),
         ));
     }
-    if hub.asleep(&p.agent) {
-        hub.terminal_ended(p.id);
+    if hub.fleet.asleep(&p.agent) {
+        hub.fleet.terminal_ended(p.id);
         return Ok(Ack {});
     }
     hub.agent_ready(&p.agent)
@@ -89,7 +93,7 @@ pub(super) async fn close(conn: &Conn, p: UiTerminalRef) -> Result<Ack, RpcError
         .call::<TerminalClose>(&TerminalRef { id: p.id })
         .await
         .map_err(|e| agentd_error(&p.agent, e))?;
-    hub.terminal_ended(p.id);
-    tracing::info!(agent = %p.agent, terminal = %p.id, device = %device(conn), "terminal closed");
+    hub.fleet.terminal_ended(p.id);
+    tracing::info!(agent = %p.agent, terminal = %p.id, user = %conn.principal.user(), device = %device(conn), "terminal closed");
     Ok(Ack {})
 }

@@ -3,8 +3,8 @@
 //! even one while it woke), and so does one never started or after a host reboot; each idle
 //! condition keeps it awake; a stop `systemctl` refuses leaves it running; a call to it starts
 //! it and is held until it is back, within a deadline and a bound, without holding up its
-//! connection's other calls; a due schedule wakes it; a read mark and closing a terminal wait
-//! for it without waking it; an agent the user stopped (also across a restart, until the user
+//! connection's other calls; a due schedule wakes it; a read mark (the user's own) never
+//! reaches or wakes it, and closing a terminal waits for it without waking it; an agent the user stopped (also across a restart, until the user
 //! starts it) or a failed one is never started by a call; its last model catalog is shown while
 //! it sleeps.
 #![cfg(unix)]
@@ -668,7 +668,7 @@ async fn a_due_schedule_wakes_a_sleeping_agent() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_read_mark_waits_for_a_sleeping_agent_without_waking_it() {
+async fn a_read_mark_is_the_users_and_wakes_no_agent() {
     let (alpha, systemctl) = idle_agent().await;
     let (clock, time) = manual();
     let dir = tempfile::tempdir().unwrap();
@@ -700,17 +700,14 @@ async fn a_read_mark_waits_for_a_sleeping_agent_without_waking_it() {
     assert!(!started(&systemctl));
     assert_eq!(laptop.mirror.agent_state(ALPHA), "sleeping");
 
-    // Delivered once it is back (woken by the user), before anything else.
+    // Never the agent's: once it is back (woken by the user), its own summary still says unread,
+    // and the user's mark stands.
     laptop.ok("agent.start", json!({"agent": ALPHA})).await;
     assert_eq!(laptop.mirror.agent_state(ALPHA), "waking");
     boots(&systemctl, &alpha).await;
-    wait_until("the read mark", || {
-        !alpha.calls("session.mark_read").is_empty()
-    })
-    .await;
-    let marks: Vec<Value> = alpha.calls("session.mark_read");
-    assert_eq!((marks.len(), &marks[0]["seq"]), (1, &json!(7)));
     wait_state(&mut laptop, "running").await;
+    assert!(alpha.calls("session.mark_read").is_empty());
+    assert_eq!(laptop.mirror.session(&id.to_string())["unread"], false);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

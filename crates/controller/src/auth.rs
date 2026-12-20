@@ -1,10 +1,15 @@
-//! Who may use the controller: identities, the allow-list, and login sessions.
+//! Who may use the controller: identities, the allow-list, admins, and login sessions.
 //!
 //! The web shell authenticates (OIDC or the dev token) and hands the controller an
-//! [`Identity`]; [`AuthPolicy::resolve`] admits it or not and maps it to an owner. A login
-//! session ([`crate::Controller::create_login`]) stores the mode, subject and groups, so the
-//! allow-list is re-checked on every request and a session made under another auth mode is
-//! never accepted. v1 has one owner: every admitted identity maps to [`OwnerId::local`].
+//! [`Identity`]; [`AuthPolicy::resolve`] admits it or not and maps it to an owner: the user,
+//! by their subject. A login session ([`crate::Controller::create_login`]) stores the mode,
+//! subject and groups, so the allow-list and the roles are re-checked on every request and a
+//! session made under another auth mode is never accepted.
+//!
+//! **Roles.** The allow-list (`allowed_subjects`, `allowed_groups`) admits users; admins
+//! (`admin_subjects`, `admin_groups`) are users with Settings › Models and every agent without
+//! an access list, and being one admits a user too. The dev-token identity is one admin. Which
+//! agents a user may use is the agents' `access` (`crate::hub::Viewer`).
 
 use controlroom_protocol::UnixMillis;
 use controlroom_protocol::ids::DeviceId;
@@ -36,7 +41,7 @@ pub enum Identity {
     DevToken,
 }
 
-/// Who may sign in.
+/// Who may sign in, and who is an admin.
 #[derive(Debug, Clone)]
 pub struct AuthPolicy {
     /// The deployment's auth mode; identities and sessions of another mode are refused.
@@ -45,23 +50,29 @@ pub struct AuthPolicy {
     pub allowed_subjects: Vec<String>,
     /// OIDC groups whose members may sign in.
     pub allowed_groups: Vec<String>,
+    /// OIDC subjects that are admins (and may sign in).
+    pub admin_subjects: Vec<String>,
+    /// OIDC groups whose members are admins (and may sign in).
+    pub admin_groups: Vec<String>,
 }
 
 /// An admitted identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Principal {
-    /// Whose data it may access.
+    /// Whose data it may access: the user, by subject.
     pub owner: OwnerId,
     /// How it signed in.
     pub mode: AuthMode,
     /// The OIDC subject or [`DEV_SUBJECT`].
     pub subject: String,
-    /// The OIDC groups.
+    /// The OIDC groups (as of the sign-in).
     pub groups: Vec<String>,
     /// Display name.
     pub name: Option<String>,
     /// Email.
     pub email: Option<String>,
+    /// An admin (as the policy says now).
+    pub admin: bool,
 }
 
 impl Principal {
@@ -71,10 +82,19 @@ impl Principal {
             id: self.subject.clone(),
             name: self.name.clone(),
             email: self.email.clone(),
+            admin: self.admin,
         }
     }
 
-    pub(crate) fn from_session(row: &AuthSessionRow) -> Self {
+    /// Who did something, for the log: the subject, and the name if there is one.
+    pub(crate) fn user(&self) -> String {
+        match &self.name {
+            Some(name) => format!("{} ({name})", self.subject),
+            None => self.subject.clone(),
+        }
+    }
+
+    fn from_session(row: &AuthSessionRow, policy: &AuthPolicy) -> Self {
         Self {
             owner: row.owner.clone(),
             mode: row.mode,
@@ -82,6 +102,7 @@ impl Principal {
             groups: row.groups.clone(),
             name: row.name.clone(),
             email: row.email.clone(),
+            admin: policy.is_admin(row.mode, &row.subject, &row.groups),
         }
     }
 }
@@ -104,7 +125,7 @@ pub enum AuthError {
 }
 
 impl AuthPolicy {
-    /// Whether the policy admits `subject` with `groups` under `mode`.
+    /// Whether the policy admits `subject` with `groups` under `mode`: a user or an admin.
     pub fn admits(&self, mode: AuthMode, subject: &str, groups: &[String]) -> bool {
         if mode != self.mode {
             return false;
@@ -112,37 +133,58 @@ impl AuthPolicy {
         match mode {
             AuthMode::DevToken => subject == DEV_SUBJECT,
             AuthMode::Oidc => {
-                self.allowed_subjects.iter().any(|s| s == subject)
-                    || groups.iter().any(|g| self.allowed_groups.contains(g))
+                listed(
+                    &self.allowed_subjects,
+                    &self.allowed_groups,
+                    subject,
+                    groups,
+                ) || self.is_admin(mode, subject, groups)
             }
             AuthMode::Unknown => false,
         }
     }
 
+    /// Whether `subject` with `groups` is an admin under `mode` (the dev-token identity is).
+    pub fn is_admin(&self, mode: AuthMode, subject: &str, groups: &[String]) -> bool {
+        mode == self.mode
+            && match mode {
+                AuthMode::DevToken => subject == DEV_SUBJECT,
+                AuthMode::Oidc => listed(&self.admin_subjects, &self.admin_groups, subject, groups),
+                AuthMode::Unknown => false,
+            }
+    }
+
     /// Admits `identity` or says why not.
     pub fn resolve(&self, identity: &Identity) -> Result<Principal, AuthError> {
-        let principal = match identity {
+        let (mode, subject, groups, name, email) = match identity {
             Identity::Oidc {
                 subject,
                 groups,
                 name,
                 email,
-            } => Principal {
-                owner: OwnerId::local(),
-                mode: AuthMode::Oidc,
-                subject: subject.clone(),
-                groups: groups.clone(),
-                name: name.clone(),
-                email: email.clone(),
-            },
-            Identity::DevToken => Principal {
-                owner: OwnerId::local(),
-                mode: AuthMode::DevToken,
-                subject: DEV_SUBJECT.into(),
-                groups: Vec::new(),
-                name: None,
-                email: None,
-            },
+            } => (
+                AuthMode::Oidc,
+                subject.clone(),
+                groups.clone(),
+                name.clone(),
+                email.clone(),
+            ),
+            Identity::DevToken => (
+                AuthMode::DevToken,
+                DEV_SUBJECT.into(),
+                Vec::new(),
+                None,
+                None,
+            ),
+        };
+        let principal = Principal {
+            owner: OwnerId::new(&subject),
+            admin: self.is_admin(mode, &subject, &groups),
+            mode,
+            subject,
+            groups,
+            name,
+            email,
         };
         self.check(&principal)?;
         Ok(principal)
@@ -158,6 +200,18 @@ impl AuthPolicy {
         }
         Ok(())
     }
+
+    /// The principal of a stored login session, checked against the current policy.
+    pub(crate) fn session_principal(&self, row: &AuthSessionRow) -> Result<Principal, AuthError> {
+        let principal = Principal::from_session(row, self);
+        self.check(&principal)?;
+        Ok(principal)
+    }
+}
+
+/// Whether `subject` or one of `groups` is listed.
+fn listed(subjects: &[String], listed_groups: &[String], subject: &str, groups: &[String]) -> bool {
+    subjects.iter().any(|s| s == subject) || groups.iter().any(|g| listed_groups.contains(g))
 }
 
 /// Re-checks an open connection: its login session (when it has one; `principal` otherwise) is
@@ -167,20 +221,17 @@ pub(crate) fn reauthorize(
     token_hash: Option<&str>,
     principal: &Principal,
 ) -> Result<(), AuthError> {
-    let current;
-    let principal = match token_hash {
+    match token_hash {
         Some(hash) => {
             let row = services
                 .store
                 .auth_sessions()
                 .get(hash, UnixMillis::now())?
                 .ok_or(AuthError::NoSession)?;
-            current = Principal::from_session(&row);
-            &current
+            services.auth.session_principal(&row).map(drop)
         }
-        None => principal,
-    };
-    services.auth.check(principal)
+        None => services.auth.check(principal),
+    }
 }
 
 /// A new login session's secrets, for the cookie and CSRF header.
@@ -228,6 +279,8 @@ mod tests {
             mode,
             allowed_subjects: vec!["alice".into()],
             allowed_groups: vec!["staff".into()],
+            admin_subjects: vec!["carol".into()],
+            admin_groups: vec!["admins".into()],
         }
     }
 
@@ -264,6 +317,25 @@ mod tests {
         let mut narrowed = p.clone();
         narrowed.allowed_subjects.clear();
         assert!(narrowed.check(&alice).is_err());
+    }
+
+    #[test]
+    fn admins_sign_in_and_are_told_apart_from_users() {
+        let p = policy(AuthMode::Oidc);
+        let alice = p.resolve(&oidc("alice", &["staff"])).unwrap();
+        assert_eq!((alice.owner.as_str(), alice.admin), ("alice", false));
+        assert!(!alice.user_info().admin);
+        // An admin needs no other listing to sign in, by subject or by group.
+        assert!(p.resolve(&oidc("carol", &[])).unwrap().admin);
+        let dave = p.resolve(&oidc("dave", &["admins"])).unwrap();
+        assert!(dave.admin && dave.user_info().admin);
+        assert_eq!(dave.owner, OwnerId::new("dave"));
+        // The dev-token identity is one admin.
+        let dev = policy(AuthMode::DevToken)
+            .resolve(&Identity::DevToken)
+            .unwrap();
+        assert!(dev.admin);
+        assert_eq!(dev.owner, OwnerId::new(DEV_SUBJECT));
     }
 
     #[test]

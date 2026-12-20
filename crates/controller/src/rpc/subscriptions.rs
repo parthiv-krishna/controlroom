@@ -75,9 +75,9 @@ pub(super) async fn subscribe(
     // Its transcript is in the agent's VM: a sleeping agent wakes. Waited for before the
     // agent's subscription turn, which its reconnect takes too.
     let (agent, _) = hub.session_ready(p.id).await?;
-    let lock = hub.subscription_lock(&agent);
+    let lock = hub.fleet.subscription_lock(&agent);
     let _guard = lock.lock().await;
-    let daemon = hub.agent_client(&agent)?;
+    let daemon = hub.fleet.agent_client(&agent)?;
     let ui_sub = SubscriptionId::generate();
     let key = TimelineKey {
         agent,
@@ -154,7 +154,7 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
     let Some(key) = found else {
         return Err(not_found(Resource::Subscription, sub));
     };
-    let lock = hub.subscription_lock(&key.agent);
+    let lock = hub.fleet.subscription_lock(&key.agent);
     let _guard = lock.lock().await;
     let ended = {
         let mut st = hub.lock();
@@ -171,10 +171,10 @@ pub(super) async fn unsubscribe(conn: &Conn, p: UnsubscribeParams) -> Result<Ack
     Ok(Ack {})
 }
 
-/// After `agent`'s daemon reconnected: resumes every subscription to the agent's sessions from
-/// the lowest seq its subscribers have, so they get exactly what they missed.
+/// After `agent`'s daemon reconnected: resumes every subscription of `hub` to the agent's
+/// sessions from the lowest seq its subscribers have, so they get exactly what they missed.
 pub(crate) async fn resubscribe(hub: &Arc<Hub>, agent: &AgentId, daemon: &DaemonClient) {
-    let lock = hub.subscription_lock(agent);
+    let lock = hub.fleet.subscription_lock(agent);
     let _guard = lock.lock().await;
     let wanted: Vec<_> = {
         let st = hub.lock();
