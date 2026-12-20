@@ -117,6 +117,9 @@ with subtest("the manifest lists the declared agents"):
     ], alpha
     # Stopped after the default 30 idle minutes; beta never.
     assert alpha["idle_stop_s"] == 1800 and agents[BETA]["idle_stop_s"] is None, manifest
+    # Admins only (no access list); beta is alice's and the group staff's.
+    assert alpha["access"] == {"users": [], "groups": []}, alpha
+    assert agents[BETA]["access"] == {"users": ["alice"], "groups": ["staff"]}, manifest
     print(json.dumps(manifest, indent=1))
 
 with subtest("the controller's user starts the agent (polkit) and reaches its vsock"):

@@ -14,7 +14,10 @@
       clientId = "controlroom";
       # Secrets are root-only files outside the Nix store (sops-nix, agenix or any other tool).
       clientSecretFile = "/run/secrets/controlroom/oidc-client-secret";
-      allowedGroups = [ "admin" ];
+      # Members of `controlroom` sign in; those of `controlroom-admins` too, and they manage the
+      # model accounts (Settings › Models) and the agents without an access list.
+      allowedGroups = [ "controlroom" ];
+      adminGroups = [ "controlroom-admins" ];
     };
     push.vapidPrivateKeyFile = "/run/secrets/controlroom/vapid-key";
   };

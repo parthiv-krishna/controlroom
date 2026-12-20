@@ -103,7 +103,9 @@ let
           client_id = "controlroom";
           client_secret_file = "oidc-client-secret";
           allowed_subjects = [ ];
-          allowed_groups = [ "admin" ];
+          allowed_groups = [ "controlroom" ];
+          admin_subjects = [ ];
+          admin_groups = [ "controlroom-admins" ];
         };
       };
       push.vapid_key_file = "vapid-key";
@@ -171,6 +173,10 @@ let
           "*.example.net"
         ];
         idle_stop_s = 3600;
+        access = {
+          users = [ "alice" ];
+          groups = [ "controlroom" ];
+        };
       }
     ];
   };
@@ -192,7 +198,8 @@ let
         issuer = "https://id.example.com";
         clientIdFile = "/run/secrets/client-id";
         clientSecretFile = "/run/secrets/client-secret";
-        allowedGroups = [ "admin" ];
+        allowedGroups = [ "controlroom" ];
+        adminSubjects = [ "root" ];
       };
       push.vapidPrivateKeyFile = "/run/secrets/vapid";
     };
@@ -223,6 +230,14 @@ let
         listenAddress = "0.0.0.0";
       };
     };
+    # An agent's access names real subjects and groups: an empty one is refused.
+    emptyAccessRefused =
+      !(builtins.tryEval (
+        builtins.deepSeq
+          (eval { controlroom.agents.agent-beta.access.groups = [ " " ]; })
+          .services.controlroom.agents.agent-beta.access
+          true
+      )).success;
   };
 
   expected = {
@@ -230,7 +245,7 @@ let
       "services.controlroom.publicUrl must be set to an https origin with OIDC (it defines the redirect URI and the allowed Host and Origin)."
       "services.controlroom.auth.oidc needs issuer and clientSecretFile."
       "services.controlroom.auth.oidc needs exactly one of clientId and clientIdFile."
-      "services.controlroom.auth.oidc needs allowedSubjects and/or allowedGroups; nobody could sign in."
+      "services.controlroom.auth.oidc needs allowedSubjects, allowedGroups, adminSubjects or adminGroups; nobody could sign in."
     ];
     oidc = [ ];
     oidcRendered = {
@@ -247,7 +262,9 @@ let
             client_id_file = "oidc-client-id";
             client_secret_file = "oidc-client-secret";
             allowed_subjects = [ ];
-            allowed_groups = [ "admin" ];
+            allowed_groups = [ "controlroom" ];
+            admin_subjects = [ "root" ];
+            admin_groups = [ ];
           };
         };
         push.vapid_key_file = "vapid-key";
@@ -276,6 +293,7 @@ let
     devTokenEverywhere = [
       "services.controlroom.auth.mode = \"dev-token\" is only allowed on a loopback listenAddress."
     ];
+    emptyAccessRefused = true;
   };
 
   json = name: value: pkgs.writeText name (builtins.toJSON value);

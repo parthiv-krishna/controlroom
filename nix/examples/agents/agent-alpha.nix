@@ -11,6 +11,13 @@
     # it starts it again); null: never.
     idleStop = 60;
 
+    # Who may use it (its sessions, terminals and egress log, and so its accounts and routes):
+    # OIDC subjects and groups. Without `access`, only admins may.
+    access = {
+      users = [ "alice" ];
+      groups = [ "controlroom" ];
+    };
+
     # The model accounts it may use, by name, as set up in Settings › Models.
     models.accounts = [
       "anthropic"

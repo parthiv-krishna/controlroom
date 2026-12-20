@@ -132,14 +132,27 @@ in
         allowedSubjects = mkOption {
           type = types.listOf types.str;
           default = [ ];
-          description = "OIDC subjects (`sub`) that may sign in. Re-checked on every request.";
+          description = "OIDC subjects (`sub`) that may sign in: users. Re-checked on every request.";
         };
 
         allowedGroups = mkOption {
           type = types.listOf types.str;
           default = [ ];
-          example = [ "admin" ];
-          description = "Members of these groups (the `groups` claim) may sign in. Re-checked on every request.";
+          example = [ "controlroom" ];
+          description = "Members of these groups (the `groups` claim) may sign in: users. Re-checked on every request.";
+        };
+
+        adminSubjects = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "OIDC subjects that are admins: users who also have Settings › Models (the model accounts) and every agent without an access list. They may sign in. Re-checked on every request.";
+        };
+
+        adminGroups = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "controlroom-admins" ];
+          description = "Members of these groups are admins (and may sign in). Re-checked on every request.";
         };
       };
     };
@@ -209,8 +222,13 @@ in
           message = "services.controlroom.auth.oidc needs exactly one of clientId and clientIdFile.";
         }
         {
-          assertion = isOidc -> oidc.allowedSubjects != [ ] || oidc.allowedGroups != [ ];
-          message = "services.controlroom.auth.oidc needs allowedSubjects and/or allowedGroups; nobody could sign in.";
+          assertion =
+            isOidc
+            -> oidc.allowedSubjects != [ ]
+              || oidc.allowedGroups != [ ]
+              || oidc.adminSubjects != [ ]
+              || oidc.adminGroups != [ ];
+          message = "services.controlroom.auth.oidc needs allowedSubjects, allowedGroups, adminSubjects or adminGroups; nobody could sign in.";
         }
         {
           assertion = !isOidc -> isLoopback;
@@ -235,6 +253,8 @@ in
           client_secret_file = "oidc-client-secret";
           allowed_subjects = oidc.allowedSubjects;
           allowed_groups = oidc.allowedGroups;
+          admin_subjects = oidc.adminSubjects;
+          admin_groups = oidc.adminGroups;
         }
         // (
           if oidc.clientIdFile != null then

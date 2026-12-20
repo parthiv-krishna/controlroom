@@ -80,7 +80,10 @@ The host's configuration enables the web server and imports each agent's file:
       clientId = "controlroom";
       # Secrets are root-only files outside the Nix store (sops-nix, agenix or any other tool).
       clientSecretFile = "/run/secrets/controlroom/oidc-client-secret";
-      allowedGroups = [ "admin" ];
+      # Members of `controlroom` sign in; those of `controlroom-admins` too, and they manage the
+      # model accounts (Settings › Models) and the agents without an access list.
+      allowedGroups = [ "controlroom" ];
+      adminGroups = [ "controlroom-admins" ];
     };
     push.vapidPrivateKeyFile = "/run/secrets/controlroom/vapid-key";
   };
@@ -99,8 +102,8 @@ The host's configuration enables the web server and imports each agent's file:
 | --- | --- |
 | `listenAddress`, `port` | Where the server listens (default `127.0.0.1:8080`). A non-loopback address requires OIDC. |
 | `publicUrl` | The bare https origin browsers use. It defines the OIDC redirect URI `<publicUrl>/auth/callback`, the Host allowlist and the expected Origin. Forwarded headers are never trusted. |
-| `auth.mode` | `oidc` (default) or `dev-token` (loopback only; development and tests). |
-| `auth.oidc.*` | `issuer`, `clientId` or `clientIdFile`, `clientSecretFile`, `allowedSubjects`, `allowedGroups`. The allow-list is re-checked on every request. |
+| `auth.mode` | `oidc` (default) or `dev-token` (loopback only; development and tests). The dev-token identity is one admin: it sees only the agents without an `access` list. |
+| `auth.oidc.*` | `issuer`, `clientId` or `clientIdFile`, `clientSecretFile`; who signs in: `allowedSubjects`, `allowedGroups` (users) and `adminSubjects`, `adminGroups` (admins, who may sign in too). Both are re-checked on every request (§3, *Users and sharing*). |
 | `push.vapidPrivateKeyFile`, `push.subject` | Web Push. The VAPID public key is derived from the private key. The subject defaults to `publicUrl`. |
 | `settings` | Any other key of the TOML configuration, e.g. `settings.session_ttl_days = 14` (default 30, sliding). |
 | `package`, `accounts.package`, `accounts.piBundle`, `agentHost.*` | The packages; `nixosModules.default` sets them to the flake's own. |
@@ -135,6 +138,13 @@ This file declares one with everything an agent can have:
     # Minutes without work before controlroom stops the VM (it sleeps; anything addressed to
     # it starts it again); null: never.
     idleStop = 60;
+
+    # Who may use it (its sessions, terminals and egress log, and so its accounts and routes):
+    # OIDC subjects and groups. Without `access`, only admins may.
+    access = {
+      users = [ "alice" ];
+      groups = [ "controlroom" ];
+    };
 
     # The model accounts it may use, by name, as set up in Settings › Models.
     models.accounts = [
@@ -223,6 +233,8 @@ This file declares one with everything an agent can have:
   networks, and the host's own addresses, stay closed whatever the list says
   (`egress.denyNetworks` changes the networks). Cleartext HTTP to anything that isn't a route is
   refused. Every request is logged (§10).
+- **`access`:** who may use the agent: OIDC subjects (`users`) and groups (`groups`). Without
+  it, only admins may (below).
 - **`idleStop`:** minutes without work before the VM is stopped (below).
 - **`packages`, `modules`:** the guest's packages and extra NixOS modules. The guest has `git`
   and `curl`; tools it should keep belong here, not in an install inside the VM (only `/home`
@@ -250,7 +262,8 @@ toggle away, and a *Terminal*: a login shell as the VM's user `agent` (passwordl
 to an agent you stopped says so and offers *Start*: an agent you stopped stays stopped until you
 start it. Any other agent whose VM doesn't run (never started, after a host reboot, or idle)
 *sleeps*, and anything addressed to it starts it (below).
-Every lifecycle action is logged in the controller's journal with the device that made it.
+Every lifecycle action is logged in the controller's journal with the user and the device that
+made it.
 
 **Idle stop.** An agent without work for its `idleStop` minutes (default 30; `null` or 0: never)
 is stopped to free its memory: it *sleeps*. Without work means no session starting, working or
@@ -269,6 +282,25 @@ is idle`, `waking the agent`); an agent you stopped stays stopped across a contr
 restart (unless `autostart` boots it with the host). Its VM is cold-booted: `/home` and
 `/var/lib/controlroom` (sessions and transcripts) stay, running shells and the terminals'
 scrollback don't.
+
+**Users and sharing.** Everyone the identity provider signs in is a *user*, by their OIDC
+subject: `allowedSubjects` and `allowedGroups` admit users, `adminSubjects` and `adminGroups`
+admins (who are users too). Each user has their own devices, push subscriptions, notification
+settings, read marks and task board. An agent is used by the users its `access` lists, by
+subject or by group; it is shared whole: every member sees and runs its sessions, answers its
+requests, edits its todos and schedules (a schedule records who made it), opens its terminals,
+reads its egress log and starts, stops and restarts it. Using an agent is using what its
+credentials can do (its forge account, its HTTP APIs, its model accounts): share an agent only
+with users you would give those to. An agent without `access` is the admins' only; an admin
+isn't a member of an agent with an `access` list unless listed. Admins alone manage the model
+accounts (**Settings › Models**, which others don't see); an agent uses the accounts its file
+declares, whoever prompts it. A user sees nothing of the agents they may not use (with none,
+the UI says *No agents shared with you*); an agent that may have more than one user says whom it
+is shared with on its page. Access is re-checked on every call: a changed `access` (a host
+switch) or a user's groups at their next sign-in take effect at once, live in their open tabs.
+The journal names the user, with their device, for every lifecycle action, session created,
+schedule change, terminal and Settings › Models change. In `dev-token` mode the one
+development identity is an admin and sees only the agents without `access`.
 
 **Inside the VM** the agent daemon runs as `controlroom` (state on its own volume,
 `/var/lib/controlroom`) and starts pi as `agent`, with pi's builtin tools and no capability.
@@ -305,7 +337,7 @@ with its hash (`Digest`, for Authelia's client registration). `nix shell nixpkgs
 `controlroom-accounts` holds every model account (user `controlroom-accounts`, state in
 `/var/lib/controlroom-accounts`, 0700). It gives an agent's egress the key or token of each
 account the agent declares (`models.accounts`), and the agent's pi only stand-ins: no agent
-ever holds a real credential. Configure accounts in the UI: **Settings › Models**.
+ever holds a real credential. Admins configure accounts in the UI: **Settings › Models**.
 
 - **API keys** for Anthropic, OpenAI, Google (Gemini) and OpenRouter: *Add key*. The key goes
   from the browser to the accounts service once and is never shown again (only its last four
@@ -353,7 +385,8 @@ applies at once. A new account, gateway or default changes the agent's pi files:
 daemon replaces a running agent launched before such a change right before its next run,
 resuming its conversation with the same model, so nothing needs a manual restart. Changes are
 stored in `/var/lib/controlroom-accounts/models/` (`keys.json` 0600, `accounts/` 0700) and logged
-by the web server and the accounts service with the device that made them, never with a key.
+by the web server and the accounts service with the device (and the web server with the user)
+that made them, never with a key.
 
 ## 6. Reverse proxy
 
@@ -388,8 +421,10 @@ identity_providers:
         userinfo_signed_response_alg: 'none'
 ```
 
-Prefer `allowedGroups`: Authelia's `sub` is an opaque identifier you only learn after a first
-sign-in. The `groups` scope is requested whenever `allowedGroups` is set.
+Prefer groups (`allowedGroups`, `adminGroups`, and an agent's `access.groups`): Authelia's `sub`
+is an opaque identifier you only learn after a first sign-in. The `groups` scope is requested
+whenever `allowedGroups` or `adminGroups` is set. A user's groups are those of their latest
+sign-in: after changing them in the identity provider, the user signs in again.
 
 ## 8. Phone: the installed app and push
 
@@ -412,7 +447,8 @@ systemd-analyze security controlroom controlroom-accounts
 journalctl -u controlroom -u controlroom-accounts -e
 ```
 
-Then sign in, add a model account in **Settings › Models**, and start a session on an agent:
+Then sign in as an admin, add a model account in **Settings › Models**, and start a session on an
+agent:
 its page shows the agent *Running* and its checks.
 
 ## 10. Troubleshooting

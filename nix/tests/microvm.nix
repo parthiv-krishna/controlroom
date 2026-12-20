@@ -217,6 +217,10 @@ pkgs.testers.runNixOSTest {
       # Declared for its egress: never booted here (and never stopped for idleness).
       services.controlroom.agents.agent-beta = {
         idleStop = null;
+        access = {
+          users = [ "alice" ];
+          groups = [ "staff" ];
+        };
         routes.api = {
           upstream = "http://127.0.0.1:3100";
           allow = [ "GET /api/v1/query" ];

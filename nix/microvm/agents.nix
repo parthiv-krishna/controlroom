@@ -162,6 +162,18 @@ let
           (it sleeps, and anything addressed to it starts it again); `null` or 0: never.
         '';
       };
+      access = {
+        users = mkOption {
+          type = types.listOf types.nonEmptyStr;
+          default = [ ];
+          description = "OIDC subjects who may use the agent: all of it (its sessions, schedules, terminals, egress log and lifecycle, and so its credentials' capabilities).";
+        };
+        groups = mkOption {
+          type = types.listOf types.nonEmptyStr;
+          default = [ ];
+          description = "OIDC groups whose members may use the agent. With neither `users` nor `groups`, only admins may; an admin isn't a member of a listed agent unless listed.";
+        };
+      };
       models.accounts = mkOption {
         type = types.listOf (types.strMatching "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
         default = [ ];
@@ -335,6 +347,7 @@ let
       accounts = agent.models.accounts;
       egress_allow = agent.egress.allow;
       idle_stop_s = if agent.idleStop == null || agent.idleStop == 0 then null else agent.idleStop * 60;
+      access = { inherit (agent.access) users groups; };
     }) cfg.agents;
   };
 
