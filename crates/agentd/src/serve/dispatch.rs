@@ -39,6 +39,7 @@ async fn blocking<T: Send + 'static>(
 
 /// Handles `request` and queues its response (subscriptions queue theirs before their feed).
 pub async fn handle(conn: &Arc<Conn>, request: RpcRequest<Value>) {
+    tracing::debug!("call {}", request.method);
     let id = request.id.clone();
     let call = match AgentdRequest::from_request(request) {
         Ok(call) => call,
