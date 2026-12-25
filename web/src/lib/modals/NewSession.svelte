@@ -1,14 +1,15 @@
 <script lang="ts">
-  // New session: its agent (picked when there are two or more; by default the agent of the group
-  // it was started from, of the open Agent page or of the open session, else the first that takes
-  // calls), name, tasks (pre-filled when started from a task, incl. "+ New task …"), first message,
+  // New session: its agent (picked when there are two or more, else a read-only line; by default the
+  // agent of the group it was started from, of the open Agent page or of the open session, else the
+  // first that takes calls; beside it that it sleeps, or wakes for the new session), name, tasks (pre-filled when started from a task, incl. "+ New task …"), first message,
   // and optionally its working directory in the agent's VM (by default ~/work/<name>-<id8>,
   // created if missing). Creating needs the agent to take calls (a sleeping one wakes for it); a
   // stopped one can be started from here.
   import { newOpId, useApp } from '../app/app.svelte';
   import type { NewSessionPreset } from '../app/view.svelte';
   import { describeError } from '../api/errors';
-  import { agentDetail, agentProblem, defaultAgent, namesAgents } from '../model/agents';
+  import AgentDot from '../agents/AgentDot.svelte';
+  import { agentDetail, agentProblem, asleepNote, defaultAgent, namesAgents } from '../model/agents';
   import { textContent } from '../model/misc';
   import { columnLabel } from '../model/tasks';
   import Dropdown from '../ui/Dropdown.svelte';
@@ -33,6 +34,7 @@
   // svelte-ignore state_referenced_locally
   let tasks = $state<string[]>(preset.tasks?.slice() ?? []);
   let busy = $state(false);
+  const note = $derived(agent ? asleepNote(agent, busy) : null);
   let error = $state<string | null>(null);
 
   function suggestTasks(q: string, picked: string[]): Suggestion[] {
@@ -82,13 +84,23 @@
 
 <Modal label="New session" oncancel={close} onprimary={create}>
   <h3>New session</h3>
-  {#if named && agent}<div class="field"><span>Agent</span><Dropdown label="Agent" value={agent.name} options={feed.agentList.map((a) => ({ value: a.name, label: a.name, hint: agentProblem(a, false) ?? undefined }))} onchange={(v) => (picked = v)} /></div>{/if}
+  {#if named && agent}
+    <div class="field">
+      <span>Agent</span><Dropdown label="Agent" value={agent.name} options={feed.agentList.map((a) => ({ value: a.name, label: a.name, hint: agentProblem(a, false) ?? undefined }))} onchange={(v) => (picked = v)} />
+      <span class="small" data-agent-note aria-live="polite">{note ?? ''}</span>
+    </div>
+  {:else if agent}
+    <div class="field">
+      <span>Agent</span>
+      <div class="agent" data-agent={agent.name} title={agentDetail(agent)}><AgentDot {agent} /><span class="nm">{agent.name}</span><span class="small" data-agent-note aria-live="polite">{note ?? ''}</span></div>
+    </div>
+  {/if}
   <label class="field"><span>Name</span><input placeholder="Optional" bind:value={name} data-autofocus /></label>
   <div class="field"><span>Tasks</span><TagInput label="Tasks" bind:values={tasks} suggest={suggestTasks} chip={taskChip} placeholder="Add to a task…" empty="Type to find a task" /></div>
   <label class="field"><span>Prompt</span><textarea rows="3" placeholder="Optional" bind:value={prompt}></textarea></label>
   <label class="field"><span>Directory</span><input aria-label="Working directory" placeholder="~/work/…" title="Absolute or under ~/; created if missing" autocomplete="off" spellcheck="false" bind:value={workdir} /></label>
   {#if problem}
-    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : app.admin ? 'Declare an agent in your NixOS configuration' : undefined}>
+    <div class="small warn-t problem" role="status" title={agent ? agentDetail(agent) : app.admin ? "Declare an agent in the server's NixOS configuration" : undefined}>
       {problem}
       {#if agent?.state === 'stopped'}{@const name = agent.name}<button class="btn xs" aria-label="Start {name}" disabled={!app.client.online} onclick={() => app.agentAction(name, 'start')}>Start</button>{/if}
     </div>
@@ -103,5 +115,9 @@
 <style>
   .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
   .problem { display: flex; align-items: center; gap: 8px; }
+  .agent { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--fg); padding: 2px 0; }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  [data-agent-note] { color: var(--muted); white-space: nowrap; }
+  [data-agent-note]:empty { display: none; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 </style>

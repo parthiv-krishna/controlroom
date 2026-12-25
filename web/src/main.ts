@@ -12,8 +12,8 @@ const base = new URL('./', location.href.split('#')[0].split('?')[0]).href;
 /**
  * Production talks to the web server. `--mode fixture` (pnpm dev, the e2e build) serves the
  * committed fixture instead; that code is not in the production bundle. `?offline` keeps the
- * fixture build disconnected, `?busy` adds the busy session (fixture-busy.ts), `?member` signs in a
- * user who isn't an admin; the fixture transport is exposed for the smoke tests. `?ws` uses the real
+ * fixture build disconnected, `?busy` adds the busy session (fixture-busy.ts), `?fresh` makes it a
+ * fresh deployment (fixture-fresh.ts), `?member` signs in a user who isn't an admin; the fixture transport is exposed for the smoke tests. `?ws` uses the real
  * transport instead (the smoke tests mock its socket), with `&backoff=<ms>` as its fixed backoff.
  */
 async function pickTransport(): Promise<Transport> {
@@ -25,12 +25,15 @@ async function pickTransport(): Promise<Transport> {
   if (import.meta.env.MODE === 'fixture') {
     const { FixtureTransport } = await import('./lib/api/fixture');
     const { withBusySession } = await import('./lib/api/fixture-busy');
+    const { freshDeployment } = await import('./lib/api/fixture-fresh');
     const { default: fixture } = await import('../fixtures/controlroom.json');
     const { default: timelines } = await import('../fixtures/timelines.json');
     // SAFETY: JSON imports widen string unions; fixture.test.ts checks the fixture's consistency.
-    const data = { ...fixture, timelines } as unknown as Fixture;
+    let data = { ...fixture, timelines } as unknown as Fixture;
+    if (query.has('busy')) data = withBusySession(data);
+    if (query.has('fresh')) data = freshDeployment(data);
     if (query.has('member')) data.hello = { ...data.hello, user: { ...data.hello.user, admin: false } };
-    const transport = new FixtureTransport(query.has('busy') ? withBusySession(data) : data, { offline: query.has('offline'), autoplay: !query.has('paused') });
+    const transport = new FixtureTransport(data, { offline: query.has('offline'), autoplay: !query.has('paused') });
     window.__fixture = transport;
     return transport;
   }

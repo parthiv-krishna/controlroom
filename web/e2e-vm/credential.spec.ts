@@ -9,7 +9,7 @@ import { choose, closeSettings, login, newSession, timeline } from './helpers';
 // provider"). The defaults go back to the mock model at the end.
 test('an expired sign-in shows on the session as a credential problem, without a restart', async ({ page }) => {
   await login(page, 'Laptop');
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('tab', { name: 'Models' }).click();
   const codex = settings.locator('[data-provider="openai-codex"]');
@@ -37,7 +37,7 @@ test('an expired sign-in shows on the session as a credential problem, without a
   await expect(timeline(page).getByText('Agent restarted: the model was unreachable')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await settings.getByRole('tab', { name: 'Models' }).click();
   await choose(defaults, 'Default provider', 'mock');
   await choose(defaults, 'Default model', 'mock-model');

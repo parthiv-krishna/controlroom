@@ -2,13 +2,16 @@
   // The session list: its title, the device naming prompt, filters, then groups. Group headers
   // fold, task groups take a dropped session (link) and offer ✎ details and ＋ "new session for
   // this task". With two or more agents the groups sit in one section per agent, under a header
-  // with its state (AgentMenu); unstarted tasks follow once. Without an agent, a hint replaces it.
+  // with its state (AgentMenu); unstarted tasks follow once. Without an agent, a hint replaces it;
+  // without a session, the first-run empty state (NoSessions) replaces the sections, unstarted
+  // tasks still following.
   import AgentMenu from '../agents/AgentMenu.svelte';
   import { useApp } from '../app/app.svelte';
   import type { Group } from '../model/grouping';
   import Icon from '../ui/Icon.svelte';
   import DeviceNamePrompt from './DeviceNamePrompt.svelte';
   import FilterBar from './FilterBar.svelte';
+  import NoSessions from './NoSessions.svelte';
   import SessionRow from './SessionRow.svelte';
 
   let { title = true }: { title?: boolean } = $props();
@@ -76,8 +79,11 @@
   <div class="lh"><FilterBar /></div>
   <div class="rows" role="listbox" aria-label="Session list">
     {#if feed.loaded && !feed.agentList.length}
-      {#if app.admin}<div class="empty" data-no-agent><b>No agents</b><span class="small">Declare an agent in your NixOS configuration</span></div>
+      {#if app.admin}<div class="empty" data-no-agent><b>No agents</b><span class="small">Declare an agent in the server's NixOS configuration</span></div>
       {:else}<div class="empty" data-no-agent><b>No agents shared with you</b></div>{/if}
+    {:else if feed.loaded && !app.sessions.length}
+      <NoSessions />
+      {#each listing.groups as g (g.key)}{@render group(g, undefined)}{/each}
     {:else if listing.sections}
       {#each listing.sections as x (x.key)}
         <div class="a" data-agent-section={x.agent.name}>

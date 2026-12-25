@@ -11,7 +11,7 @@ import { choose, closeSettings, env, header, lastReply, login, newSession, settl
 test('a key added in Settings › Models reaches the agent, and a session runs on it', async ({ page }) => {
   const key = readFileSync(env('E2E_MODEL_KEY_FILE'), 'utf8').trim();
   await login(page, 'Laptop');
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('tab', { name: 'Models' }).click();
   const defaults = settings.locator('[data-defaults]');

@@ -240,14 +240,14 @@ for (const v of VIEWPORTS) {
       await emitState(page, [{ kind: 'agent_removed', name: 'agent-alpha' }]);
       const empty = list(page).locator('[data-no-agent]');
       await expect(empty).toContainText('No agents');
-      await expect(empty).toContainText('Declare an agent in your NixOS configuration');
+      await expect(empty).toContainText("Declare an agent in the server's NixOS configuration");
       await expect(page.getByRole('button', { name: 'New session', exact: true })).toBeDisabled();
       if (!v.mobile) {
         await page.locator('body').press('n');
         await expect(page.getByRole('dialog', { name: 'New session' })).toHaveCount(0);
       }
       const settings = await openSettings(page, 'Agents');
-      await expect(settings.locator('[data-no-agent]')).toHaveText('Declare an agent in your NixOS configuration');
+      await expect(settings.locator('[data-no-agent]')).toHaveText("Declare an agent in the server's NixOS configuration");
     });
 
     test('the attention line names a stopped agent only when the session waits on it', async ({ page }) => {

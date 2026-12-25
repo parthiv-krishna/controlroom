@@ -123,7 +123,7 @@
   {#if notesShown}<NotificationsPanel overlay={!prefs.notesPin} />{/if}
   <main class="main">
     {#if view.agentPage}<AgentPage name={view.agentPage} />
-    {:else if cur}<SessionPane s={cur} />{:else}<div class="empty">Select a session</div>{/if}
+    {:else if cur}<SessionPane s={cur} />{:else if app.sessions.length}<div class="empty">Select a session</div>{/if}
   </main>
 
   {#if !prefs.leftPin && !view.leftPeek}

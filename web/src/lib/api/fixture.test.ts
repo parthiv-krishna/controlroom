@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { loadFixture } from '../../test/fixture';
 import type { SessionEventsParams, TimelineOp } from '../protocol';
 import { Timeline } from '../state/timeline.svelte';
-import { FixtureTransport } from './fixture';
+import { FixtureTransport, type Fixture } from './fixture';
+import { FRESH_ID, freshDeployment } from './fixture-fresh';
 
 const open = async (t: FixtureTransport) => {
   await Promise.resolve();
@@ -44,6 +45,18 @@ describe('FixtureTransport', () => {
     t.fail('session.update', 'busy', busy);
     await expect(t.request('session.update', { op_id: 'o', id: 's', name: 'x' })).rejects.toMatchObject({ data: busy });
     await expect(t.request('session.update', { op_id: 'o2', id: 's', name: 'x' })).resolves.toEqual({});
+  });
+
+  it("holds a test's held method until its result is queued", async () => {
+    const t = new FixtureTransport(loadFixture(), { autoplay: false });
+    await open(t);
+    t.hold('session.update');
+    let done = false;
+    const call = t.request('session.update', { op_id: 'o', id: 's', name: 'x' }).then((r) => ((done = true), r));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(done).toBe(false);
+    t.reply('session.update', {});
+    await expect(call).resolves.toEqual({});
   });
 
   it("answers every later call with a test's standing answer, after its queued results", async () => {
@@ -147,30 +160,7 @@ describe('the development fixture', () => {
     revs.forEach((rev, i) => expect(rev).toBe(f.cursor.rev + i + 1));
   });
 
-  it('has consistent recorded timelines', () => {
-    for (const [key, t] of Object.entries(f.timelines ?? {})) {
-      expect(sessions).toContain(key);
-      const ids = t.items.map((it) => it.id);
-      expect(new Set(ids).size).toBe(ids.length);
-      for (const it of t.items) expect(it.seq_to).toBeLessThanOrEqual(t.head_seq);
-      // Live steps move forward, and every append or end targets an item that exists by then.
-      const store = new Timeline();
-      store.apply(t.items.map((item) => ({ op: 'upsert' as const, item })), 0);
-      let head = t.head_seq;
-      for (const step of t.live) {
-        expect(step.head_seq).toBeGreaterThan(head);
-        for (const op of step.ops) {
-          if (op.op === 'append_text' || op.op === 'end') expect(store.get(op.id), `${key} ${op.id}`).toBeDefined();
-          if (op.op !== 'unknown') expect(op.op === 'upsert' ? op.item.seq_to : op.seq_to).toBeLessThanOrEqual(step.head_seq);
-        }
-        store.apply(step.ops, head);
-        head = step.head_seq;
-      }
-      const raw = [...t.raw, ...t.live.flatMap((s) => s.raw)].map((r) => r.seq);
-      expect(raw).toEqual([...raw].sort((a, b) => a - b));
-      expect(new Set(raw).size).toBe(raw.length);
-    }
-  });
+  it('has consistent recorded timelines', () => expectConsistentTimelines(f, sessions));
 
   it('keeps the recordings sanitized', () => {
     const text = JSON.stringify(f.timelines);
@@ -178,3 +168,46 @@ describe('the development fixture', () => {
     for (const [home] of text.matchAll(/\/home\/[a-z]+/g)) expect(home).toBe('/home/alice');
   });
 });
+
+describe('the fresh deployment', () => {
+  const f = freshDeployment(loadFixture());
+
+  it('has one sleeping agent and nothing else', () => {
+    expect(f.snapshot.agents.map((a) => [a.name, a.state])).toEqual([['agent-alpha', 'sleeping']]);
+    expect([f.snapshot.sessions, f.snapshot.tasks, f.snapshot.schedules, f.snapshot.devices, f.script]).toEqual([[], [], [], [], []]);
+    expect(f.hello.user.admin).toBe(true);
+  });
+
+  it("creates the first session on its agent, with that session's timeline", () => {
+    const created = f.responses['session.create']!.session;
+    expect(created).toMatchObject({ id: FRESH_ID, agent: 'agent-alpha', state: 'starting' });
+    expect(Object.keys(f.timelines ?? {})).toEqual([FRESH_ID]);
+    expectConsistentTimelines(f, new Set([FRESH_ID]));
+  });
+});
+
+/** Each timeline is of a known session, and its live steps apply in order to what exists by then. */
+function expectConsistentTimelines(f: Fixture, sessions: Set<string>): void {
+  for (const [key, t] of Object.entries(f.timelines ?? {})) {
+    expect(sessions).toContain(key);
+    const ids = t.items.map((it) => it.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const it of t.items) expect(it.seq_to).toBeLessThanOrEqual(t.head_seq);
+    // Live steps move forward, and every append or end targets an item that exists by then.
+    const store = new Timeline();
+    store.apply(t.items.map((item) => ({ op: 'upsert' as const, item })), 0);
+    let head = t.head_seq;
+    for (const step of t.live) {
+      expect(step.head_seq).toBeGreaterThan(head);
+      for (const op of step.ops) {
+        if (op.op === 'append_text' || op.op === 'end') expect(store.get(op.id), `${key} ${op.id}`).toBeDefined();
+        if (op.op !== 'unknown') expect(op.op === 'upsert' ? op.item.seq_to : op.seq_to).toBeLessThanOrEqual(step.head_seq);
+      }
+      store.apply(step.ops, head);
+      head = step.head_seq;
+    }
+    const raw = [...t.raw, ...t.live.flatMap((s) => s.raw)].map((r) => r.seq);
+    expect(raw).toEqual([...raw].sort((a, b) => a - b));
+    expect(new Set(raw).size).toBe(raw.length);
+  }
+}

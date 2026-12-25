@@ -5,7 +5,8 @@
 // answered with an ack, or a canned result when the fixture has one), and the feeds change only by
 // script. Tests can queue the next result (`reply`) or error (`fail`) of a method, answer all its
 // later calls (`respond`), and send state changes and timeline ops of their own (`emitState`,
-// `emitSession`); calls of `held` methods (long polls) wait for one.
+// `emitSession`); calls of `held` methods (long polls, and those a test holds with `hold`) wait
+// for one.
 import type {
   ErrorData,
   SessionDetail,
@@ -102,6 +103,8 @@ export class FixtureTransport implements Transport {
   private readonly waiting = new Map<UiMethod, ((outcome: unknown) => void)[]>();
   /** Standing answers set by `respond`. */
   private readonly handlers = new Map<UiMethod, (params: unknown) => unknown>();
+  /** Methods whose calls wait for a result queued with `reply`. */
+  private readonly held: Set<UiMethod>;
   private next = 0;
   private played = 0;
   /** The last revision sent on the state feed. */
@@ -113,6 +116,7 @@ export class FixtureTransport implements Transport {
     private readonly options: FixtureOptions = {},
   ) {
     this.rev = fixture.cursor.rev;
+    this.held = new Set(fixture.held);
     this.replays = new Map(Object.entries(fixture.timelines ?? {}).map(([key, t]) => [key, new TimelineReplay(t)]));
     if (options.offline) this.state = 'closed';
     else queueMicrotask(() => this.setState('open'));
@@ -126,7 +130,7 @@ export class FixtureTransport implements Transport {
     if (queued !== undefined) return Promise.resolve(queued as Result<M>);
     const handler = this.handlers.get(method);
     if (handler) return Promise.resolve().then(() => handler(params) as Result<M>);
-    if (this.fixture.held?.includes(method)) {
+    if (this.held.has(method)) {
       return new Promise((resolve, reject) => {
         const settle = (outcome: unknown) => (outcome instanceof RpcError ? reject(outcome) : resolve(outcome as Result<M>));
         this.waiting.set(method, [...(this.waiting.get(method) ?? []), settle]);
@@ -188,6 +192,11 @@ export class FixtureTransport implements Transport {
   respond<M extends UiMethod>(method: M, handler: (params: Params<M>) => Result<M>): void {
     // SAFETY: `request` only calls it with the params of `method`.
     this.handlers.set(method, handler as (params: unknown) => unknown);
+  }
+
+  /** Holds later calls of `method` until a result (or error) is queued for each with `reply` (or `fail`). */
+  hold(method: UiMethod): void {
+    this.held.add(method);
   }
 
   /** Fails the oldest waiting call of `method` with a typed error, or queues it for the next call. */

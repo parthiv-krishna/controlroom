@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Search, the two-pane Filter menu (State, Task), Group by, active filter chips, and
+  // Search, the two-pane Filter menu (State, Task), Group by (an icon), active filter chips, and
   // "+ Session" (disabled while no agent is declared). With one agent, a line while it can't take
   // calls (with Start when it is stopped; none while it sleeps or wakes: a call wakes it), except on
   // desktop while the open session's attention line says it (the session waits on it); two or more
@@ -71,11 +71,11 @@
 
 <div class="bar" bind:this={bar}>
   <input id="session-search" class="search" placeholder="Search" aria-label="Search sessions" bind:value={view.q} oninput={() => (view.keep = [])} onkeydown={searchKey} />
-  <button class="mbtn" class:open={view.menu === 'filter'} class:has={n > 0} aria-expanded={view.menu === 'filter'} onclick={() => (view.menu = view.menu === 'filter' ? null : 'filter')}>
-    <Icon name="filter" size={13} /><span>Filter</span>{#if n}<b>{n}</b>{/if}
+  <button class="mbtn" class:open={view.menu === 'filter'} class:has={n > 0} aria-expanded={view.menu === 'filter'} aria-label="Filter sessions{n ? `, ${n} on` : ''}" onclick={() => (view.menu = view.menu === 'filter' ? null : 'filter')}>
+    <Icon name="filter" size={13} /><span class="flabel">Filter</span>{#if n}<b>{n}</b>{/if}
   </button>
-  <button class="mbtn" class:open={view.menu === 'group'} aria-expanded={view.menu === 'group'} title="Group by (gr)" onclick={() => (view.menu = view.menu === 'group' ? null : 'group')}>
-    <span class="muted">Group</span> {groupLabel} <span class="caret">▾</span>
+  <button class="mbtn grp" class:open={view.menu === 'group'} aria-expanded={view.menu === 'group'} aria-label="Group by {groupLabel}" title="Group by {groupLabel} (gr)" onclick={() => (view.menu = view.menu === 'group' ? null : 'group')}>
+    <Icon name="group" size={13} /><span class="caret">▾</span>
   </button>
   <button class="new" title={app.canCreate ? 'New session (n)' : 'No agent to start a session on'} aria-label="New session" disabled={!app.canCreate} onclick={() => app.newSession()}>+</button>
   {#if view.menu === 'filter'}
@@ -121,10 +121,19 @@
 </div>{/if}
 
 <style>
-  .bar { display: flex; gap: 6px; align-items: center; position: relative; }
-  .search { flex: 1; min-width: 100px; border: none; background: var(--bg3); border-radius: 8px; padding: 6px 10px; }
+  /* The bar fits the narrowest list pane (Filter drops its label there), and wraps rather than clips. */
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; position: relative; }
+  @media (min-width: 761px) {
+    /* Desktop only: a container holds fixed descendants, and the phone's menus are fixed sheets. */
+    .bar { container: filterbar / inline-size; }
+  }
+  @container filterbar (max-width: 239px) {
+    .flabel { display: none; }
+  }
+  .search { flex: 1 1 0; min-width: 64px; border: none; background: var(--bg3); border-radius: 8px; padding: 6px 10px; }
   .mbtn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
   .mbtn:hover, .mbtn.open { border-color: var(--muted); }
+  .grp { gap: 4px; padding-inline: 8px; }
   .mbtn.has { border-color: var(--fg); }
   .mbtn b { background: var(--fg); color: var(--bg); border-radius: 999px; font-size: 10.5px; padding: 0 6px; }
   .caret { color: var(--muted); font-size: 10px; }

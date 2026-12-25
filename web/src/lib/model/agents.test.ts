@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { RpcError, describeError, stoppedAgent } from '../api/errors';
 import { loadFixture } from '../../test/fixture';
 import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
-import { agentActions, agentDetail, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents, sharedWith, unsetAccounts } from './agents';
+import { agentActions, agentDetail, asleepNote, agentModels, agentProblem, agentsUsing, blockedOn, defaultAgent, dimmed, idleStopLabel, isCached, namesAgents, sharedWith, unsetAccounts } from './agents';
 import { displayStatus, statusKind, statusLabel } from './status';
 
 const agent = (name: string, state: Agent['state'], accounts: string[] = []): Agent => ({
@@ -23,6 +23,14 @@ describe('agents', () => {
     expect(agentProblem(alpha, true)).toBe('agent-alpha is stopped');
     expect(agentProblem(agent('agent-beta', 'running'), true)).toBeNull();
     expect(agentProblem(undefined, false)).toBe('No agent');
+  });
+
+  it("say beside an agent's name where a session starts that it sleeps until then, or wakes for it", () => {
+    expect(asleepNote(agent('agent-alpha', 'sleeping'))).toBe('Asleep until you start a session');
+    expect(asleepNote(agent('agent-alpha', 'waking'))).toBe('Waking…');
+    expect(asleepNote(agent('agent-alpha', 'sleeping'), true)).toBe('Waking…');
+    expect(asleepNote(agent('agent-alpha', 'running'), true)).toBeNull();
+    for (const state of ['running', 'stopped', 'failed', 'starting'] as const) expect(asleepNote(agent('agent-alpha', state))).toBeNull();
   });
 
   it("start new sessions on the group's agent, else the first running one", () => {

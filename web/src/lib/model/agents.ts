@@ -1,6 +1,7 @@
-// Agents as the UI shows them. With one agent nothing names it (the UI looks as without agents);
-// with two or more, the session list is grouped by agent, sessions show theirs and New session
-// picks one. A session of an agent that doesn't run is its last saved summary (cached). An agent
+// Agents as the UI shows them. With one agent hardly anything names it (the UI looks as without
+// agents, except the first-run empty state and New session, which show the agent a session runs
+// on); with two or more, the session list is grouped by agent, sessions show theirs and New
+// session picks one. A session of an agent that doesn't run is its last saved summary (cached). An agent
 // whose VM doesn't run sleeps unless the user stopped it: anything sent to it wakes it, so it
 // takes calls like a running one, only slower.
 import type { Agent, ModelChoice, ModelProvider, SessionSummary } from '../protocol';
@@ -47,6 +48,17 @@ export function agentProblem(agent: Agent | undefined, named: boolean): string |
     default:
       return named ? `Can't reach ${agent.name}` : "Can't reach the agent";
   }
+}
+
+/**
+ * Beside `agent`'s name where a session is started on it (the first-run empty state, New session):
+ * that it sleeps until then, or wakes (also while a session being `started` on it wakes it). Null
+ * otherwise (running is quiet; agentProblem says the rest).
+ */
+export function asleepNote(agent: Agent, started = false): string | null {
+  if (agent.state === 'waking' || (started && agent.state === 'sleeping')) return 'Waking…';
+  if (agent.state === 'sleeping') return 'Asleep until you start a session';
+  return null;
 }
 
 /** The tooltip for `agent`'s state. */

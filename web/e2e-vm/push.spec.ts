@@ -16,7 +16,7 @@ test('push is enabled on a device', async ({ browser }) => {
     await navigator.serviceWorker.ready;
   });
 
-  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await settings.getByRole('tab', { name: 'Notifications' }).click();
   await settings.getByRole('button', { name: 'Enable', exact: true }).click();

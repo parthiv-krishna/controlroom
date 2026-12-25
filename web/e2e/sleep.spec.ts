@@ -6,7 +6,7 @@ import { Server } from './server';
 
 // Idle agents: a sleeping agent's sessions keep their actions (sending wakes it). With two or more
 // agents its section says "Sleeping" and its rows are dimmed as asleep; with one agent nothing does
-// (Settings › Agents and the Agent page say it, with Wake). Waking shows once, above the open
+// (New session, Settings › Agents and the Agent page say it, the last two with Wake). Waking shows once, above the open
 // session's composer.
 const VIEWPORTS = [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, mobile: false },
@@ -55,7 +55,7 @@ for (const v of VIEWPORTS) {
       await expect(page.locator('[data-cached]')).toHaveCount(0);
     });
 
-    test('one agent: it sleeps quietly, and says so only in Settings › Agents and on its page', async ({ page }) => {
+    test('one agent: it sleeps quietly, and says so only in New session, Settings › Agents and on its page', async ({ page }) => {
       await start(page, v.mobile ? undefined : S.blog);
       await emitState(page, [{ kind: 'agent_changed', agent: agent('agent-alpha', 'sleeping') }]);
       await expect(list(page).locator('[data-session]').first()).toBeVisible();
@@ -63,9 +63,10 @@ for (const v of VIEWPORTS) {
       await expect(page.locator('[data-agent-link]')).toHaveCount(0);
       await expect(page.locator('[data-agent-section]')).toHaveCount(0);
       await expect(page.getByText(/Sleeping|asleep|Waking/).filter({ visible: true })).toHaveCount(0);
-      // New session takes it: creating wakes it.
+      // New session takes it, and says it sleeps until then: creating wakes it.
       await page.getByRole('button', { name: 'New session', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'New session' });
+      await expect(dialog.locator('[data-agent="agent-alpha"] [data-agent-note]')).toHaveText('Asleep until you start a session');
       await expect(dialog.getByRole('status')).toHaveCount(0);
       await expect(dialog.getByRole('button', { name: /Create$/ })).toBeEnabled();
       await page.keyboard.press('Escape');
